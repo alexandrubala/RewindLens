@@ -1,0 +1,78 @@
+import { canonicalJson, digestOf } from "../core/canonical.ts";
+import type { RunInfo } from "../experiment/report.ts";
+import { describeFailure } from "../causal/diagnosis.ts";
+import type { BenchmarkBody, BenchmarkEvidence } from "./benchmark.ts";
+import { STAGES } from "./sample.ts";
+import type { Distribution } from "./statistics.ts";
+import { compare, summarize } from "./summary.ts";
+
+export interface BenchmarkReport {
+  readonly run: RunInfo;
+  /** Covers `body`, which holds no times. The same code, trace and settings on the same provider give the same one. */
+  readonly digest: string;
+  readonly body: BenchmarkBody;
+  /** Covers `run` and `evidence`, together with `digest`. */
+  readonly evidenceDigest: string;
+  readonly evidence: BenchmarkEvidence;
+}
+
+export function sealBenchmark(run: RunInfo, body: BenchmarkBody, evidence: BenchmarkEvidence): BenchmarkReport {
+  const digest = digestOf(body);
+  return { run, digest, body, evidenceDigest: digestOf({ digest, run, evidence }), evidence };
+}
+
+export function isIntactBenchmark({ run, digest, body, evidenceDigest, evidence }: BenchmarkReport): boolean {
+  return digestOf(body) === digest && digestOf({ digest, run, evidence }) === evidenceDigest;
+}
+
+/** Whether the figures follow from the raw samples beside them. A digest alone would not notice made-up ones. */
+export function followsFromSamples({ body, evidence }: BenchmarkReport): boolean {
+  const { samples, summary, comparison } = evidence;
+  return canonicalJson({ summary, comparison }) === canonicalJson({ summary: summarize(samples), comparison: compare(samples, body) });
+}
+
+const LABELS = { total: "total", start: "start", warmUp: "warm-up", capture: "capture", fork: "fork", replay: "replay", release: "release", cleanup: "cleanup" } as const;
+
+export function formatBenchmark({ run, body, digest, evidence }: BenchmarkReport): string {
+  const { trace, settings, plans } = body;
+  const out = [
+    `RewindLens benchmark${body.provider.live ? "" : ", NOT LIVE"}`,
+    `Provider     ${body.provider.label}`,
+    ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}`]),
+    `Incident     ${trace.title} (synthetic), ${describeFailure(trace.failure)}, seed ${trace.seed}`,
+    `Arms         fork: warm up once, capture, fork for each replay. restart: start and warm up again for each replay`,
+    `Samples      ${settings.pairs} pairs for each length, taking turns in going first, ${settings.parallel} replays at once`,
+  ];
+  const ms = (value: number | null) => (value === null ? "-" : value.toFixed(value < 100 ? 1 : 0)).padStart(8);
+  const line = (name: string, { n, median, p95, min, max }: Distribution) => `  ${name.padEnd(18)}${String(n).padStart(5)} ${ms(median)} ${ms(p95)} ${ms(min)} ${ms(max)}`;
+  for (const { workload, unit, selections } of plans) {
+    out.push("", `${workload === null ? "The incident's own warm-up" : `Warm-up of ${workload} ${unit}`}, ${selections.length} selections in both arms`);
+    const shown = evidence.summary.filter((each) => each.workload === workload);
+    if (shown.length === 0) {
+      out.push("  no pair was completed");
+      continue;
+    }
+    out.push(`  ${"ms".padEnd(18)}${"n".padStart(5)} ${["median", "p95", "min", "max"].map((head) => head.padStart(8)).join(" ")}`);
+    for (const { arm, total, stages } of shown) {
+      out.push(line(`${arm} total`, total));
+      for (const stage of STAGES) if (stages[stage] !== undefined) out.push(line(`  ${LABELS[stage]}`, stages[stage]));
+    }
+  }
+  out.push("", `No median from fewer than ${settings.medianFrom} values, and no p95 from fewer than ${settings.p95From}`);
+  const replays = evidence.samples.flatMap((sample) => sample.replays);
+  out.push(`Equivalence  ${body.equivalent ? `all ${replays.length} replays gave the verdict and the observation of the diagnosis, in both arms` : `NOT SHOWN, ${replays.filter(({ asPlanned }) => asPlanned).length} of ${replays.length} replays were as in the diagnosis`}`);
+  const { withheld, workloads } = evidence.comparison;
+  if (withheld !== null) out.push(`Comparison   withheld: ${withheld}`);
+  for (const each of workloads) {
+    out.push(`Comparison   ${each.workload === null ? "" : `${each.workload}: `}restart took ${each.restartOverFork} times as long as fork by the medians, and fork was faster in ${each.pairsWonByFork} of ${each.pairs} pairs`);
+  }
+  if (workloads.length > 0) out.push("             Measured for this trace, on this cluster, at this time. It promises nothing for others");
+  const removed = evidence.planning.removed + evidence.samples.flatMap((sample) => [...sample.cleanup.removed, ...sample.replays.flatMap((each) => each.cleanup.removed)]).length + evidence.cleanup.removed.length;
+  out.push(
+    `Cleanup      ${removed} removed, ${evidence.cleanup.left.length} left`,
+    `Outcome      ${body.outcome.toUpperCase()}${body.provider.live ? "" : ", not live"}`,
+    ...body.problems.map((problem) => `  - ${problem}`),
+    `Digest       ${digest}`,
+  );
+  return out.join("\n");
+}

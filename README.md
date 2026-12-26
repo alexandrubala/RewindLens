@@ -8,16 +8,34 @@ An agent that reads a log sees what came before a failure. It does not see what 
 is charged twice, and the recording holds a duplicate payment notice, the usual suspect. Replayed without it, the customer
 is still charged twice. Three other events are what it takes.
 
-*RewindLens is a working name. The folder, the repository, paths and labels still say ForkLab.*
+> **Verified on real Virtax:** memory, disk, isolation and egress smoke checks passed on a dedicated Linux host.
+> Checkout was reduced from 13 events to an exact 3-event witness; inventory from 12 to a 4-event 1-minimal witness.
+> Both incidents are synthetic. Each replay resumed a captured process on a real microVM. The benchmark is a separate
+> measurement, and its comparative timing is still pending. The local **MOCK** provider reconstructs state and is not
+> evidence of captured RAM or live speed.
 
-> **Status: milestone 3. No diagnosis has run on a real cluster.** It runs on a provider labelled **MOCK**: real local
-> processes, whose forks are rebuilt by replaying what led to the captured state. That shows the search, the judging and
-> the repairs at work, and **nothing about capturing memory**. The Virtax path is written against the documented SDK and
-> tested on simulated machines only. No live result is claimed anywhere.
+## Verified on real Virtax — 26 December 2026
 
-## Run it locally
+The incidents are **synthetic, deliberately constructed fixtures**, not production incidents or customer traffic. The microVMs and the in-flight RAM snapshots are real (Virtax 0.1.21, build `8c7846ee18fee6db`, Linux x86-64 on a dedicated 4-core/8-thread Xeon E5-1410 v2 host, 96 GB provisioned RAM, HDD). The smoke test ran at commit `2a8493e`; both diagnoses ran at `0ccf295`.
 
-Needs Node 22.18 or later in the 22 line, and no `npm install`.
+| Run | Evidence | Result | Replay count | Wall time | Resources left |
+|---|---|---|---:|---:|---:|
+| Memory/disk/egress smoke | `20261226T130609Z-d461a94f` | All four checks passed | — | — | 0 |
+| Checkout, double payment | `20261226T130742Z-415ba209` | 13 → 3; global minimum for this ordered trace, dependencies and seed. All 40 shorter admissible selections tried. | 99 | 222.932 s | 0 |
+| Inventory, oversell | `20261226T131741Z-ed130948` | 12 → 4; 1-minimal (each deletion tried twice). | 79 | 181.596 s | 0 |
+| Inventory, exact budget control | `20261226T131150Z-62eb37d6` | Budget exhausted at 200; no global minimum claimed. The 4-event witness remained 1-minimal. | 200 | — | 0 |
+
+All reported resource cleanup counts were independently read back through the Virtax API by run label. Checkout: 204 created resources removed; inventory completed: 164 removed; inventory budget control: 406 removed; smoke: 8 removed. All 8 smoke resources and all diagnosis resources were isolated test resources, not infrastructure resources.
+
+Checkout's correct fixture reuses the unknown reference. It passed the witness, full recording, ordinary business and fresh-start checks. An apparently correct repair passed the full recording but failed the witness; another passed fresh-start tests but failed the captured state. Deduplicating by amount broke legitimate orders. Inventory's correct fixture checks available units on write; dropping late refreshes passed fresh-start tests but failed the captured state; refusing during refresh introduced a regression.
+
+The benchmark is a separate measurement with identical selections, seeds, oracle and warm-up for both arms. The smoke's two fork-to-answer samples (1.7409 s and 1.2064 s) are individual observations, not median or benchmark claims.
+
+## Demo
+
+Needs Node 22.18 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
+
+**1. Find the events the failure needs.**
 
 ```bash
 node src/cli.ts diagnose --exact --parallel 4
@@ -41,19 +59,39 @@ Interventions [fixture]              witness  recorded ordinary clean test
   one-charge-per-customer-and-price  pass     FAIL     FAIL     FAIL      REGRESSION
 ```
 
-The second incident goes through the same engine:
+**2. Look at the evidence.** Put the run's directory, which the diagnosis printed, in place of `<run>`:
+
+```bash
+node src/cli.ts view .forklab/diagnoses/<run>
+```
+
+That writes one HTML file and prints its path. Open it in a browser. What to look at, from the top:
+
+- the **MOCK** banner, and 13 events going down to 3;
+- **Play the search**, then leave out `e09` and see the failure go. Tick any other combination: the page shows what its
+  replays found, or that nobody tried it;
+- **Why the short list holds**: every deletion that was tested, and the same count made again by the page;
+- **Which repair holds**: `one-reference-per-order` passes a clean test and fails on the captured state;
+- **Evidence and cleanup**: every replay, what was removed, and what was left.
+
+**3. Check the report.** This checks the digests, diagnoses again and compares:
+
+```bash
+node src/cli.ts verify .forklab/diagnoses/<run>
+```
+
+The other two incidents go through the same engine:
 
 ```bash
 node src/cli.ts diagnose --incident inventory --parallel 4
 ```
 
-Each diagnosis writes three files to `.forklab/diagnoses/<run>/`: `diagnosis.json` with the conclusions and the evidence,
-`counterfactuals.md` with every replay as a table, and `events.jsonl` with everything in the order it happened. Check the
-digests, diagnose again and compare (put the run's directory in place of `<run>`):
-
 ```bash
-node src/cli.ts verify .forklab/diagnoses/<run>
+node src/cli.ts diagnose --incident payouts --exact --parallel 4
 ```
+
+Each diagnosis writes three files to `.forklab/diagnoses/<run>/`: `diagnosis.json` with the conclusions and the evidence,
+`counterfactuals.md` with every replay as a table, and `events.jsonl` with everything in the order it happened.
 
 All options and exit codes:
 
@@ -71,9 +109,12 @@ npm ci
 npm run check
 ```
 
-## The two incidents
+The project was first called ForkLab. The data folder `.forklab`, the label `forklab-run` on a cluster and the schema
+names of older reports keep that name, so that evidence made earlier stays valid.
 
-Both are **synthetic**, with a planted bug. Their traces are written by hand and are no recordings of real traffic.
+## The three incidents
+
+All are **synthetic**, with a planted bug. Their traces are written by hand and are no recordings of real traffic.
 
 **Checkout** (`fixtures/incidents/checkout`). The payment gateway has taken customer A's money, and its answer is late. The
 capture is made right there: the checkout is a suspended function in memory, waiting for that answer. Then the wait times
@@ -84,6 +125,12 @@ others shop, and the gateway's notice comes late, and then once more.
 before it writes it. A buyer takes the console, the refresh puts the old number back, a second buyer takes it again, and
 the database writes both.
 
+**Payouts** (`fixtures/incidents/payouts`). A service that pays sellers builds its balances from a journal when it starts:
+every entry is read, checked against a chain of SHA-256 hashes and added up. Then one payout is suspended while the bank
+checks it, a second is asked for against the same balance, and both are paid. The journal is the **warm-up whose length
+can be chosen**, 20,000 entries unless told otherwise. It is work and no waiting, and nobody gets the right hash and
+balances without doing it. The oracle works both out a second time, outside the machine.
+
 What the repairs show, written in advance as fixtures:
 
 | Repair | What a usual test would say | What the captured state says |
@@ -92,6 +139,7 @@ What the repairs show, written in advance as fixtures:
 | Checkout: look again before charging | Passes on the recording | Fails on the witness. It worked only because a notice happened to come in time |
 | Checkout: never the same amount twice | The double charge is gone | A second, genuine order is refused |
 | Inventory: drop a late refresh | Passes a clean test | Fails. The refresh that is under way goes on in the old code |
+| Payouts: hold the money on request | Passes a clean test | Fails. The payout that is already waiting was never held |
 
 ## How a diagnosis goes
 
@@ -157,9 +205,80 @@ The **instance id** is drawn when the application starts. A fork of memory still
 show the source's id, the source's process id and the captured state before its replay counts. On MOCK the ids have to
 differ, and the report says that forks were rebuilt.
 
+## The evidence viewer
+
+`viewer/index.html` is one file with no dependencies. Two ways to use it:
+
+- `node src/cli.ts view <diagnosis> [<benchmark>]` writes a copy with the reports in it, to `.forklab/views/`. The copy
+  can be handed on as it is. It holds the whole report, so read a report from a cluster before you share it.
+- Open `viewer/index.html` itself, and choose or drop a `diagnosis.json`, a `benchmark.json`, or both.
+
+What it does and does not do:
+
+- **It has no network access.** Its content security policy forbids every request and allows exactly the style and the two
+  scripts in the file, by their SHA-256. Reports stay on your computer.
+- **It says first where a report comes from:** `MOCK`, `NOT LIVE` for simulated machines, or `LIVE`. That is what the
+  file says, and nothing signs it.
+- **It checks.** It works out both digests again and shows a changed file as changed. It refuses files that do not have
+  the schema and reports that contradict themselves, such as MOCK that claims to be live or a global minimum without its
+  proof. It counts deletions and shorter traces again from the replays in the file.
+- **Every number comes from the file.** The page has none of its own, and says nothing about combinations nobody replayed.
+- **Text stays text.** Whatever a report says is put in as text and never as markup, and characters that hide or reverse
+  text are written out.
+- It works by keyboard, on a phone, in light and dark, and stands still for those who ask for less motion.
+
+After a change to `viewer/index.html`, `npm run viewer:seal` renews the digests in its policy. A test fails without that.
+
+## The benchmark
+
+The question: is it quicker to fork a warm program for every replay, or to start again and warm up each time?
+
+```bash
+node src/cli.ts benchmark --workload 0,200000 --pairs 5
+```
+
+**On MOCK this compares nothing, and says so.** A MOCK fork is a new process that is warmed up again, so both arms do the
+same work. Such a run checks the benchmark itself. Its times are in the report, marked MOCK, and are not repeated here.
+
+| | Fork | Restart |
+| - | - | - |
+| Once per sample | Start a machine, warm it up, capture it | Nothing |
+| For every selection | Fork the point, replay, remove | Start a new machine, warm it up to the same state, replay, remove |
+
+**What makes it fair**
+
+- **Same questions.** A diagnosis runs first and is not timed as part of either arm. It fixes the selections: no event,
+  the full trace, every step of the reduction, and every deletion from the witness. Both arms then answer all of them, with
+  the same trace, seed, warm-up, image and number of branches at once.
+- **Same judge, and the same answers.** Every replay of both arms has to give the verdict and the observation of the
+  diagnosis. One that does not makes the benchmark inconclusive, and no figure is stated for that pair.
+- **Everything counts.** A sample runs from nothing to every selection answered and everything removed, by the clock on
+  the wall. The source machine, the capture and the cleanup are in it.
+- **Pairs take turns** in going first, and every length of the warm-up comes up once in each round.
+- **Raw values are kept:** every sample with every stage (`start`, `warmUp`, `capture`, `fork`, `replay`, `release`,
+  `cleanup`), and on a cluster the operations inside them.
+- **A median takes 5 values and a p95 takes 20.** Below that there is none. The default of 5 pairs gives a median of the
+  totals and no p95.
+- **The arms are compared only** on a live cluster with an accepted smoke proof, in a complete benchmark of 5 pairs or more.
+- **It is bounded** by `--pairs`, `--parallel` and `--time`, which is 10 minutes in all unless you say otherwise.
+
+The report goes to `.forklab/benchmarks/<run>/benchmark.json`. `verify` checks its digests and works every figure out again
+from the raw samples. `view` shows it, alone or beside a diagnosis.
+
+**What to know before reading a result**
+
+- **It can go against forks.** With a short warm-up a restart may well win. That is why the length is varied, and where it
+  turns is a result, whichever side it is on.
+- **The restart arm could be tuned.** Each of its machines gets its disk from the image anew, and is started by one more
+  command than a fork. Whoever keeps a warmed disk or a pool of machines would do better than this arm.
+- **It holds for this work,** one trace of 10 events with 9 selections, on that host and that build. It is no promise for
+  others.
+- **A real incident has no warm-up that could be repeated.** There the second arm does not exist, and no benchmark of
+  speed shows that.
+
 ## A trace of your own
 
-Like `fixtures/incidents/checkout/trace.json`, for one of the two applications:
+Like `fixtures/incidents/checkout/trace.json`, for one of the three applications:
 
 ```json
 {
@@ -184,7 +303,8 @@ rehearsals. The engine stays as it is.
 ## Run it on a Virtax server
 
 In this order. The **smoke test** shows on your cluster that a fork carries on with the memory and the disk of a running
-machine. Only its evidence opens the rest: a **diagnosis** on microVMs, and the earlier **experiment** with repairs.
+machine. Only its evidence opens the rest: a
+**diagnosis** on microVMs, the **benchmark**, and the earlier **experiment** with repairs.
 
 ### 1. Check the host
 
@@ -199,10 +319,10 @@ uname -r && ls -l /dev/kvm && grep -m1 "address sizes" /proc/cpuinfo
 
 On x86-64, look for **more than 36 bits physical**. This is not in the vendor's documentation. It was found while setting
 up this project: on an Ivy Bridge Xeon, KVM refused a guest-physical region of 68 GiB, and 36 bits reach 64 GiB. A machine
-that cannot start makes the smoke test fail with the cluster's own reason, and what was made is removed. So far that has
-been tried on a simulated cluster only.
+that cannot start makes the smoke test fail with the cluster's own reason. On a replacement Xeon E5 host with 46 physical
+address bits, all four live smoke checks and both diagnoses above passed. The original 36-bit host was not used for these results.
 
-### 2. Install ForkLab there
+### 2. Install RewindLens there
 
 Run it on the server itself, or on a machine in the cluster's own network: a bare address in `VIRTAX_API` is reached on
 port 7400 without TLS. Copy this repository there, then in its folder, with Node 22.18 or later:
@@ -228,7 +348,7 @@ export VIRTAX_API=<server address>
 export VIRTAX_API_KEY="$(cat <install folder>/.virtax-state/api-key)"
 ```
 
-ForkLab reads these two variables and nothing else: no file, no default, no `vx` session. It never writes or prints the
+RewindLens reads these two variables and nothing else: no file, no default, no `vx` session. It never writes or prints the
 key, and takes it out of any message that repeats it. Evidence holds the address only as a SHA-256, but **an error message
 from the cluster may name an address**, so read the evidence of a failed run before you share it.
 
@@ -264,7 +384,17 @@ The proof has to be whole, live, passed in every check with nothing left behind,
 the same `VIRTAX_API`, on the same cluster build, with the same image, SDK and capture code. All of that is checked before
 anything is made. The capture code has not changed since commit `2a8493e`, so a proof made with that commit is accepted.
 
-### 6. The earlier experiment on microVMs
+### 6. The benchmark on microVMs
+
+```bash
+node src/cli.ts benchmark --provider virtax --proof .forklab/live/<run>/smoke.json --workload 0,20000,200000,1000000 --pairs 5 --time 3600000
+```
+
+It takes the same proof. Each pair makes about twenty machines per length of the warm-up, one after another unless
+`--parallel` says more, and removes them. Try `--workload 20000 --pairs 1` first to see how long one pair takes on that
+host. If the time runs out, the report is inconclusive and keeps what was measured.
+
+### 7. The earlier experiment on microVMs
 
 ```bash
 node src/cli.ts run --provider virtax --proof .forklab/live/<run>/smoke.json
@@ -272,11 +402,11 @@ node src/cli.ts run --provider virtax --proof .forklab/live/<run>/smoke.json
 
 It takes the same proof.
 
-### 7. Check that nothing is left
+### 8. Check that nothing is left
 
-Everything ForkLab makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
-only what carries the label of its own run, then asks the cluster again and reports what is still there. If ForkLab itself
-was killed, look for yourself:
+Everything RewindLens makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
+only what carries the label of its own run, then asks the cluster again and reports what is still there. If RewindLens
+itself was killed, look for yourself:
 
 ```bash
 vx machine list --label forklab-run=<run>
@@ -324,8 +454,8 @@ vx network remove <id>
 | `proofs.memory` | `passed`: both forks carried on in the same process with the counter at 7. `failed`: a check says otherwise. `not-reached`: it was not shown either way | Anything about disks, isolation or egress, which have their own entries |
 
 - **`passed` is worked out from the checks**, all of which have to be there. A missing one counts as not shown.
-- **Timings are measured**, one sample each, by the clock of the machine ForkLab runs on, the way to the cluster included.
-  They are no benchmark.
+- **Timings are measured**, one sample each, by the clock of the machine RewindLens runs on, the way to the cluster
+  included. They are no benchmark.
 - **The disk proof** drops the fork's page cache before it reads the marker, since the cache comes along with the memory.
   If that was not possible, the summary says so.
 - **The egress proof** is what the cluster says of each machine's network, plus one attempt from each fork to connect to
@@ -341,7 +471,6 @@ node src/cli.ts run
 ```
 
 It judges three repairs of another broken shop, one that keeps its state in files, each on a branch of its own.
-
 
 `fixtures/checkout` is a **synthetic** shop with a planted bug. A customer pays, the payment gateway takes the money, and
 its answer is lost. The shop treats that as a failed attempt, so when the customer retries it reserves stock again and
@@ -392,17 +521,22 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         diagnose, run, verify, smoke
+src/cli.ts                         diagnose, benchmark, run, verify, view, smoke
 src/causal/trace.ts                traces, and which parts of one can happen
 src/causal/search.ts               the search and its claims, knows no application and no machine
 src/causal/diagnosis.ts            one diagnosis: capture, replays, fresh start, repairs, isolation
 src/causal/lab.ts                  the interface: start, capture, fork, send, release, cleanup
 src/causal/report.ts               digests, summary, table of replays
-src/incidents/                     the two incidents: warm-up, invariants, repairs, rehearsals
+src/benchmark/benchmark.ts         both arms, in pairs, against the answers of a diagnosis
+src/benchmark/summary.ts           which samples count, distributions, and when the arms may be compared
+src/benchmark/report.ts            digests, summary, and the figures worked out again
+src/viewer/viewer.ts               puts reports into the viewer, and seals it
+viewer/index.html                  the evidence viewer, one file
+src/incidents/                     the three incidents: warm-up, invariants, repairs, rehearsals
 src/providers/mock/mock-lab.ts     MOCK for diagnoses, forks rebuilt by replay
-src/providers/virtax/virtax-lab.ts microVMs for diagnoses, not yet run on a cluster
+src/providers/virtax/virtax-lab.ts microVMs for diagnoses, validated on a real cluster
 fixtures/rewind/                   what runs inside a machine: the application's host and scheduler, and the replayer
-fixtures/incidents/                the two applications and their traces
+fixtures/incidents/                the three applications and their traces
 src/experiment/run.ts              the experiment, knows no provider and no shop
 src/experiment/verdict.ts          verdicts, pure functions
 src/experiment/events.ts           event types and the JSON lines stream
@@ -424,6 +558,8 @@ candidates/                        repairs
 
 - **The search is a pure module.** It asks one question, "what do these events give?", and is tested against brute force on
   random traces with dependencies, events that hide the failure, and several causes.
+- **The viewer trusts nothing.** It has its own digests, schema and count, so an error in the engine's summary shows up as
+  a difference, and a file from somebody else can at worst be refused.
 - **Unfinished work is really unfinished.** Applications wait in suspended functions, which exist in memory only. The host
   inside the machine is the scheduler: one event at a time, no timers, no files, ties broken by the seed.
 - **Repairs meet the state as it is.** New code gets the old data, and work that is suspended goes on in the old code.
@@ -453,11 +589,13 @@ candidates/                        repairs
 
 | | |
 | - | - |
-| **Confirmed by tests here** | The search and its claims, against brute force. Both diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
+| **Confirmed by tests here** | The search and its claims, against brute force. The three diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. The benchmark on MOCK: equal answers in both arms, pairs, thresholds, and no comparison. The viewer: valid, changed, malformed, contradictory and hostile reports, on a stand-in for a browser's document. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
-| **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out |
+| **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared |
+| **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
-| **Not verified** | Anything on a real cluster: that a machine starts, capture and fork of a running microVM, memory carried into forks, any diagnosis, egress blocking, `node` found by `exec`, how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`), any speed |
+| **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
+| **Not yet verified live** | The benchmark comparison, the earlier experiment's distinct provider path, and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
 
 ## Limitations
 
@@ -477,35 +615,15 @@ candidates/                        repairs
 - **The outside world is not forked.** Whatever a captured program talks to has to be simulated or blocked.
 - **The digest is no signature.** It finds a changed report. It does not prove who made it.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
-- **A killed ForkLab cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster go by
+- **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster go by
   the label as above.
-- One subject, one capture per run, whole-file patches, macOS tested. Linux should work and has not been tried.
-
-## Planned benchmark
-
-**Nothing has been measured yet, and there are no numbers here for that reason.** The question: on real microVMs, does
-searching on forks reach a proven witness sooner than starting over each time, and does a cold test reach one at all?
-
-| Arm | Each replay starts from |
-| - | - |
-| Fork | A fork of the captured machine, as built here |
-| Clean restart | A new machine from the image, warmed up again. Not written yet |
-| Cold test | A new machine that is not warmed up |
-
-- **The same** traces, seeds, search, budget, concurrency, image and host for all arms, in alternating order, at least ten
-  times each.
-- **Reported:** time to a 1-minimal witness, time per replay split into start, replay and removal, number of replays, most
-  machines at once, and how many replays were `invalid`. Medians and spread, with every `diagnosis.json` beside them.
-- **It can go against forks.** The warm-ups here are five events or fewer and take milliseconds, so a restart may well win.
-  The length of the warm-up is therefore varied, and the point where it turns is a result, whichever side it is on.
-- **Only runs with `live: true` and an accepted smoke proof count.** Times from MOCK are never compared with anything.
+- One subject, one capture per run, whole-file patches. The mock provider was tested on macOS, and the smoke and diagnosis commands on Linux x86-64.
 
 ## Next steps
 
-1. **Run the smoke test** on a host whose processor can address more than 36 bits. Settle the `TODO(live)`.
-2. **Run both diagnoses** there with its proof, and keep the evidence folders.
-3. **Write the clean-restart arm** and run the benchmark.
-4. **Repairs by an AI agent** that is given the witness, against one that is given the log.
+1. **Run the benchmark** on the proven cluster and publish its measured report whichever arm it favours.
+2. **Verify the live timeout behavior** of the earlier experiment's exec path.
+3. **Repairs by an AI agent** that is given the witness, against one that is given the log.
 
 ## Sources
 

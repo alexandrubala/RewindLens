@@ -35,6 +35,8 @@ export interface Incident {
   readonly app: string;
   /** Digest of the module that judges, expectations included. */
   readonly oracleSha256: string;
+  /** Where the length of the warm-up can be chosen: how much ordinary work it does. The incident after it is the same. */
+  readonly workload?: { readonly size: number; readonly unit: string; readonly most: number; at(size: number): Incident };
   /** What happened before the capture. Ends with work under way. */
   readonly warmUp: readonly TraceEvent[];
   /** What the captured process has to be in the middle of. An empty or idle one would make the capture pointless. */

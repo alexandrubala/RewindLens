@@ -3,7 +3,7 @@ import { REPLAY_COMMAND, replayInput, serviceCommand, type Branch, type Captured
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
 
 const LIMITS = ["--max-old-space-size=128", "--permission"];
-/** Ends the service when ForkLab goes away, however it goes: its end of this pipe closes with it. */
+/** Ends the service when RewindLens goes away, however it goes: its end of this pipe closes with it. */
 const END_WITH_PARENT = `data:text/javascript,${encodeURIComponent('process.stdin.on("end", () => process.exit(0)).resume();')}`;
 const START_MS = 20_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;

@@ -1,20 +1,21 @@
 {
-  "name": "forklab",
+  "name": "rewindlens",
   "version": "0.1.0",
   "private": true,
-  "description": "Time-travel debugging and parallel repair experiments for AI coding agents.",
+  "description": "Finds out which events a failure needs, by replaying parts of a trace on forks of the moment before it.",
   "type": "module",
   "engines": {
     "node": ">=22.18 <23"
   },
   "bin": {
-    "forklab": "src/cli.ts"
+    "rewindlens": "src/cli.ts"
   },
   "scripts": {
-    "demo": "node src/cli.ts run",
+    "demo": "node src/cli.ts diagnose --exact --parallel 4",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "viewer:seal": "node src/viewer/seal.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

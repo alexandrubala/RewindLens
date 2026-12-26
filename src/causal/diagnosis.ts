@@ -411,14 +411,14 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   }
 }
 
-interface Held {
+export interface Held {
   readonly instance: string;
   readonly pid: number;
   readonly fingerprint: string;
 }
 
 /** A branch that is not the captured moment going on can say nothing about it, however its replay ends. */
-function assertContinues(lab: Lab, held: Held, seen: Replayed): void {
+export function assertContinues(lab: Lab, held: Held, seen: Replayed): void {
   if (fingerprintOf(seen.before) !== held.fingerprint) throw new Error("the branch did not start from the captured state");
   const same = seen.instance === held.instance;
   if (lab.forks === "memory" && !(same && seen.pid === held.pid)) throw new Error("the branch is not the captured process going on, but another one in the same state");
@@ -426,7 +426,7 @@ function assertContinues(lab: Lab, held: Held, seen: Replayed): void {
 }
 
 /** What a replay shows, by the raw books and out here. An exception never shows anything. */
-function classify(incident: Incident, failure: Failure, seen: Replayed, mayLeaveOut = false): { attempt: Attempt; broken: readonly Failure[] | null } {
+export function classify(incident: Incident, failure: Failure, seen: Replayed, mayLeaveOut = false): { attempt: Attempt; broken: readonly Failure[] | null } {
   if (seen.crash !== null) return { attempt: { verdict: "inconclusive", fingerprint: null, reason: `the application threw: ${seen.crash.split("\n")[0]}` }, broken: null };
   const fingerprint = digestOf({ after: fingerprintOf(seen.after), steps: seen.steps });
   const impossible = seen.steps.find((step) => !step.applied);

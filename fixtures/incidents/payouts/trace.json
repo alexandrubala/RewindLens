@@ -1,0 +1,19 @@
+{
+  "schema": "rewind.trace/1",
+  "incident": "payouts",
+  "title": "A seller is paid more than the account holds",
+  "seed": 5,
+  "failure": { "invariant": "no-overdraft", "subject": "SELLER-7", "found": 30000 },
+  "events": [
+    { "id": "p01", "action": "worker.beats" },
+    { "id": "p02", "action": "deposit.arrives", "args": { "deposit": "D-02", "account": "SELLER-9", "amount": 40000 } },
+    { "id": "p03", "action": "payout.requested", "args": { "payout": "P-02", "account": "SELLER-9", "amount": 15000 } },
+    { "id": "p04", "action": "statement.viewed", "args": { "account": "SELLER-7" } },
+    { "id": "p05", "action": "payout.requested", "args": { "payout": "P-03", "account": "SELLER-7", "amount": 60000 } },
+    { "id": "p06", "action": "bank.confirms", "deps": ["p02", "p03"], "args": { "payout": "P-02" } },
+    { "id": "p07", "action": "bank.confirms", "args": { "payout": "P-01" } },
+    { "id": "p08", "action": "rates.refresh" },
+    { "id": "p09", "action": "bank.confirms", "deps": ["p05"], "args": { "payout": "P-03" } },
+    { "id": "p10", "action": "statement.viewed", "args": { "account": "SELLER-7" } }
+  ]
+}

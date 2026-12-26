@@ -2,8 +2,9 @@ import { UsageError } from "../core/usage-error.ts";
 import { checkoutIncident } from "./checkout.ts";
 import { inventoryIncident } from "./inventory.ts";
 import type { Incident } from "./incident.ts";
+import { payoutsIncident } from "./payouts.ts";
 
-const INCIDENTS: readonly Incident[] = [checkoutIncident, inventoryIncident];
+const INCIDENTS: readonly Incident[] = [checkoutIncident, inventoryIncident, payoutsIncident];
 
 export const incidentIds = INCIDENTS.map(({ id }) => id);
 

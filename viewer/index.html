@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9izDR5THyL/W8J7ERGLxuFnrehenhkmTJPAfaw+XxxM=' 'sha256-wwAsLCyFhcwEApEGIUF6xD2eBP8hYkwEtgGaMh7ayeE='; style-src 'sha256-iXq/wwq+OKvaie+k/R6wIRiJXXZNYqPY7Y75M8NAp9g='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RewindLens evidence viewer</title>
+<!-- One file, no network: the policy above allows the style and the two scripts below, by their digests, and nothing else.
+     After a change to any of them run `npm run viewer:seal`, which writes the digests anew. -->
+<style>
+:root {
+  color-scheme: light;
+  --bg: #e9efed; --panel: #ffffff; --ink: #10231f; --muted: #4b5f5a; --line: #c9d5d1; --accent: #0a5f59; --on-accent: #ffffff;
+  --bad: #b5301a; --bad-soft: #fbe7e2; --good: #12663c; --good-soft: #dcf0e4; --idle: #566964; --idle-soft: #e3eae8; --warn: #7d5200; --warn-soft: #fbedc9;
+  --mock: #f4c41c; --mock-stripe: #e8b400; --on-mock: #241c00; --live: #0b6b3f; --on-live: #ffffff;
+  --fork: #257de0; --restart: #f47230;
+  --sans: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0c1513; --panel: #14211e; --ink: #e5efec; --muted: #a0b3ae; --line: #2c3e3a; --accent: #63cbbf; --on-accent: #05211e;
+    --bad: #ff917a; --bad-soft: #3b1c15; --good: #74d6a0; --good-soft: #14321f; --idle: #a0b3ae; --idle-soft: #1f2e2b; --warn: #f0c263; --warn-soft: #35290c;
+    --mock: #e0b11a; --mock-stripe: #d0a30f; --live: #74d6a0; --on-live: #05211e;
+    --fork: #338ced; --restart: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
+h1, h2, h3, p, ul, ol, dl, dd, figure, table { margin: 0; }
+h1, h2, h3 { line-height: 1.15; text-wrap: balance; letter-spacing: -0.015em; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1rem; letter-spacing: 0; }
+p { max-width: 70ch; text-wrap: pretty; }
+button, input, summary { font: inherit; color: inherit; }
+button, summary, label { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.mono { font-family: var(--mono); font-size: 0.86em; unicode-bidi: isolate; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.wrap { width: min(1180px, 100% - 2rem); margin-inline: auto; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.top { padding: 0.9rem 0; }
+.top .wrap { display: flex; align-items: center; gap: 0.75rem 1.25rem; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.01em; margin-right: auto; }
+.brand svg { width: 1.9rem; height: 1.9rem; flex: none; }
+.button { display: inline-flex; align-items: center; gap: 0.5rem; border: 1.5px solid var(--accent); background: transparent; color: var(--accent); border-radius: 999px; padding: 0.4rem 1rem; font-weight: 600; min-height: 2.5rem; }
+.button:hover { background: var(--accent); color: var(--on-accent); }
+.button.solid { background: var(--accent); color: var(--on-accent); }
+.button.solid:hover { filter: brightness(1.12); }
+.button:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.origin { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.25rem 1rem; padding: 0.55rem 1rem; border-radius: 10px; }
+.origin strong { font-size: 1.05rem; letter-spacing: 0.04em; }
+.origin p { max-width: none; font-size: 0.92rem; line-height: 1.4; }
+.origin.mock { color: var(--on-mock); background: repeating-linear-gradient(135deg, var(--mock) 0 14px, var(--mock-stripe) 14px 28px); }
+.origin.live { color: var(--on-live); background: var(--live); }
+.seal { margin-top: 0.6rem; font-size: 0.92rem; color: var(--muted); }
+.seal.broken { background: var(--bad-soft); color: var(--bad); border: 2px solid var(--bad); border-radius: 10px; padding: 0.7rem 1rem; font-weight: 600; max-width: none; }
+
+.alert { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+.alert p { max-width: none; }
+
+.empty { min-height: 68vh; display: grid; align-content: center; gap: 1.25rem; padding: 2rem 0 4rem; }
+.empty h1 { font-size: clamp(2.1rem, 5.5vw, 3.7rem); max-width: 17ch; }
+.empty ol { padding-left: 1.3rem; display: grid; gap: 0.7rem; max-width: 70ch; }
+.drop { border: 2px dashed var(--muted); border-radius: 14px; padding: 1.5rem; display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; max-width: 44rem; }
+.dragging .drop, .dragging .top { background: var(--good-soft); }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--idle-soft); padding: 0.1em 0.4em; border-radius: 5px; overflow-wrap: anywhere; }
+
+.hero { padding: 1.2rem 0 1.4rem; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.5rem 3rem; align-items: end; }
+.hero h1 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); }
+.hero .about { display: grid; gap: 0.6rem; }
+.counts { display: grid; grid-template-columns: auto auto auto; justify-content: end; align-items: center; gap: 0 1.1rem; font-variant-numeric: tabular-nums; }
+.counts b { font-size: clamp(3.6rem, 9vw, 6.4rem); line-height: 0.9; letter-spacing: -0.05em; }
+.counts .kept { color: var(--bad); }
+.counts .to { width: clamp(2.2rem, 5vw, 4rem); height: 3px; background: var(--ink); position: relative; }
+.counts .to::after { content: ""; position: absolute; right: 0; top: 50%; width: 12px; height: 12px; border: solid var(--ink); border-width: 3px 3px 0 0; transform: translateY(-50%) rotate(45deg); }
+.counts span { font-size: 0.95rem; color: var(--muted); }
+.claim { font-size: 1.08rem; }
+
+section { padding: 2.1rem 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+section > header { display: grid; gap: 0.4rem; }
+
+.trace { background: var(--panel); border-radius: 16px; border: 0; padding: 1.25rem; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.1rem 2rem; align-items: start; }
+.trace > header, .steps { grid-column: 1 / -1; }
+.steps { display: grid; gap: 0.6rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+.row > .name { color: var(--muted); font-size: 0.92rem; min-width: 8.5rem; }
+.chip { border: 1.5px solid var(--line); background: transparent; border-radius: 8px; padding: 0.28rem 0.7rem; min-height: 2.25rem; font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 600; }
+.events { list-style: none; padding: 0; position: relative; }
+.events::before { content: ""; position: absolute; left: 0.99rem; top: 1rem; bottom: 1rem; width: 2px; background: var(--line); }
+.event { position: relative; }
+.event label { display: grid; grid-template-columns: 2rem 2.6rem minmax(0, 1fr); align-items: center; gap: 0 0.35rem; padding: 0.3rem 0.5rem 0.3rem 0; min-height: 2.6rem; border-radius: 8px; transition: min-height 0.4s, padding 0.4s; }
+.event label:hover { background: var(--idle-soft); }
+.event input { appearance: none; width: 1.05rem; height: 1.05rem; margin: 0 0 0 0.5rem; border-radius: 50%; border: 2px solid var(--muted); background: var(--panel); position: relative; z-index: 1; transition: background 0.3s, transform 0.4s; }
+.event input:checked { background: var(--tone, var(--ink)); border-color: var(--tone, var(--ink)); }
+.event .what { display: block; font-weight: 600; transition: font-size 0.4s; }
+.event .args { color: var(--muted); font-weight: 400; }
+.event .note { display: block; font-size: 0.88rem; color: var(--muted); }
+.event.out label { min-height: 1.75rem; padding-block: 0.05rem; }
+.event.out input { transform: scale(0.65); }
+.event.out .what { font-size: 0.85rem; font-weight: 400; color: var(--muted); text-decoration: line-through; }
+.event.out .args, .event.out .note { display: none; }
+.reproduces { --tone: var(--bad); --soft: var(--bad-soft); }
+.clean, .fixes, .pass { --tone: var(--good); --soft: var(--good-soft); }
+.invalid, .inadmissible, .not-replayed { --tone: var(--idle); --soft: var(--idle-soft); }
+.other-failure, .inconclusive, .regression { --tone: var(--warn); --soft: var(--warn-soft); }
+.does-not-fix, .fail { --tone: var(--bad); --soft: var(--bad-soft); }
+
+.finding { background: var(--soft); border-radius: 12px; padding: 1.1rem; display: grid; gap: 0.7rem; position: sticky; top: 1rem; }
+.finding .verdict { color: var(--tone); font-size: 1.45rem; font-weight: 700; line-height: 1.15; display: flex; gap: 0.55rem; align-items: center; }
+.answer { align-self: stretch; }
+.sign { flex: none; display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; background: var(--tone); color: var(--panel); font: 700 0.75em/1 var(--sans); }
+.finding dl { display: grid; gap: 0.5rem; border-top: 1px solid color-mix(in srgb, var(--tone) 35%, transparent); padding-top: 0.7rem; }
+.finding dt { font-weight: 600; font-size: 0.92rem; }
+.finding dd { font-size: 0.88rem; color: var(--muted); }
+
+section h3 + * { margin-top: 0.6rem; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2rem; }
+.three > div { display: grid; gap: 0.35rem; align-content: start; }
+.tag { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--tone); font-weight: 700; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+.scroll.tall { max-height: 30rem; overflow: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.94rem; }
+caption { text-align: left; color: var(--muted); padding-bottom: 0.5rem; }
+caption span { display: block; max-width: min(70ch, 100vw - 2rem); }
+th { text-align: left; font-weight: 600; vertical-align: bottom; }
+th, td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--line); }
+td { vertical-align: top; }
+td .mono { overflow-wrap: normal; white-space: nowrap; }
+td .mono.wide { white-space: normal; display: block; min-width: 13rem; }
+.repairs th[scope="row"] { min-width: 17rem; }
+.repairs th .mono { font-weight: 400; color: var(--muted); }
+.tall thead th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.repairs td:not(:first-child), .repairs th:not(:first-child) { min-width: 7.5rem; }
+.repairs .cell { width: 100%; border: 2px solid transparent; background: var(--soft); color: var(--tone); border-radius: 8px; padding: 0.4rem 0.6rem; display: flex; gap: 0.5rem; align-items: center; font-weight: 700; min-height: 2.5rem; }
+.repairs .cell:hover, .repairs .cell[aria-pressed="true"] { border-color: var(--tone); }
+.detail { background: var(--panel); border-radius: 12px; padding: 1rem 1.1rem; display: grid; gap: 0.5rem; }
+
+.plot { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.4rem 1rem; align-items: center; background: var(--panel); border-radius: 12px; padding: 1rem 1.6rem 0.8rem 1.1rem; }
+.plot .name { font-size: 0.92rem; font-weight: 600; }
+.plot .name small { display: block; font-weight: 400; color: var(--muted); }
+.lane { position: relative; height: 2.6rem; border-bottom: 1px solid var(--line); }
+.dot { position: absolute; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; border-radius: 50%; }
+.dot::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--series); box-shadow: 0 0 0 1px var(--panel); opacity: 0.75; }
+.dot:hover::before, .dot:focus-visible::before { inset: 5px; opacity: 1; }
+.median { position: absolute; top: 4px; bottom: 4px; width: 3px; margin-left: -1.5px; background: var(--ink); border-radius: 2px; }
+.axis { grid-column: 2; position: relative; height: 1.3rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.axis span:first-child { transform: none; }
+.axis span:last-child { transform: translateX(-100%); }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--bg); padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.85rem; max-width: 18rem; }
+.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; font-size: 0.92rem; }
+.key span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--series); margin-right: 0.45rem; }
+.key .bar::before { width: 3px; height: 14px; border-radius: 2px; background: var(--ink); vertical-align: -2px; }
+.fork { --series: var(--fork); }
+.restart { --series: var(--restart); }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.9rem 2rem; }
+.facts dt { color: var(--muted); font-size: 0.9rem; }
+.facts dd { font-weight: 600; }
+details > summary { font-weight: 600; padding: 0.35rem 0; }
+details[open] > summary { margin-bottom: 0.6rem; }
+ul.plain { padding-left: 1.2rem; display: grid; gap: 0.3rem; max-width: 72ch; }
+footer { padding: 1.6rem 0 3rem; color: var(--muted); font-size: 0.92rem; border-top: 1px solid var(--line); }
+
+@media (max-width: 820px) {
+  .hero, .trace, .three { grid-template-columns: minmax(0, 1fr); }
+  .counts { justify-content: start; }
+  .trace { padding: 1rem 0.8rem; }
+  .answer { grid-row: 3; }
+  .finding { position: static; }
+  .repairs th[scope="row"] { min-width: 10.5rem; }
+  .repairs th .mono { white-space: normal; overflow-wrap: anywhere; }
+  .repairs td:not(:first-child), .repairs th:not(:first-child) { min-width: 6rem; }
+  .origin { grid-template-columns: 1fr; }
+  .row > .name { min-width: 100%; }
+  .plot { grid-template-columns: minmax(0, 1fr); }
+  .axis { grid-column: 1; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media print { .top .button, .drop, .steps { display: none; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2.5"></circle><path d="M16 9v14l-8-7zM25 9v14l-8-7z" fill="currentColor"></path></svg>
+      RewindLens
+    </div>
+    <label class="button">Open reports<input class="sr" type="file" accept=".json,application/json" multiple></label>
+  </div>
+</header>
+<div class="wrap">
+  <div id="problems" class="alert" role="alert" hidden></div>
+  <main id="main">
+    <div class="empty">
+      <h1>Which events did the failure need?</h1>
+      <p>This page reads the reports that RewindLens writes, checks their digests, and shows what every replay found. The files stay on this computer: the page has no network access.</p>
+      <div class="drop">
+        <label class="button solid">Open diagnosis.json<input class="sr" type="file" accept=".json,application/json" multiple></label>
+        <span>or drop it here. A benchmark.json can come with it.</span>
+      </div>
+      <ol>
+        <li>Make a diagnosis: <code>node src/cli.ts diagnose --exact --parallel 4</code></li>
+        <li>Open the <code>diagnosis.json</code> that it names.</li>
+      </ol>
+      <noscript><p>The page needs JavaScript to read a report.</p></noscript>
+    </div>
+  </main>
+  <footer>RewindLens evidence viewer. Every number on this page comes from the files you opened.</footer>
+</div>
+<div id="tip" class="tip" role="status" hidden></div>
+<script id="embedded" type="application/json">null</script>
+<script id="model">
+"use strict";
+/* The part without a page: reads reports, checks them, and answers questions about them. Tests run it in Node. */
+const RewindModel = (() => {
+  const MOST_BYTES = 20 * 1024 * 1024;
+  const MEDIAN_FROM = 5;
+  const P95_FROM = 20;
+  /** Beyond this many shorter traces, counting them again would keep the page busy for too long. */
+  const MOST_COUNTED = 300_000;
+  const SEARCHES = ["baseline", "confirm", "reduce", "recheck", "exact"];
+
+  /** Says what is wrong with a file, in words for whoever opened it. */
+  class ReportError extends Error {}
+
+  // SHA-256 is written out here because `crypto.subtle` is missing on some pages that are opened from a disk.
+  const primes = (count) => {
+    const found = [];
+    for (let n = 2; found.length < count; n++) if (found.every((prime) => n % prime !== 0)) found.push(n);
+    return found;
+  };
+  const fraction = (value) => ((value - Math.floor(value)) * 2 ** 32) | 0;
+  const ROUND = primes(64).map((prime) => fraction(Math.cbrt(prime)));
+  const START = primes(8).map((prime) => fraction(Math.sqrt(prime)));
+  function sha256(text) {
+    const bytes = new TextEncoder().encode(text);
+    const blocks = new Uint8Array(((bytes.length + 8) >> 6 << 6) + 64);
+    blocks.set(bytes);
+    blocks[bytes.length] = 0x80;
+    const view = new DataView(blocks.buffer);
+    view.setUint32(blocks.length - 8, Math.floor(bytes.length / 2 ** 29));
+    view.setUint32(blocks.length - 4, (bytes.length << 3) >>> 0);
+    const hash = [...START];
+    const w = new Int32Array(64);
+    const turn = (x, by) => (x >>> by) | (x << (32 - by));
+    for (let offset = 0; offset < blocks.length; offset += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getInt32(offset + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const [a, b] = [w[i - 15], w[i - 2]];
+        w[i] = (w[i - 16] + (turn(a, 7) ^ turn(a, 18) ^ (a >>> 3)) + w[i - 7] + (turn(b, 17) ^ turn(b, 19) ^ (b >>> 10))) | 0;
+      }
+      let [a, b, c, d, e, f, g, h] = hash;
+      for (let i = 0; i < 64; i++) {
+        const one = (h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + ROUND[i] + w[i]) | 0;
+        const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        [h, g, f, e, d, c, b, a] = [g, f, e, (d + one) | 0, c, b, a, (one + two) | 0];
+      }
+      [a, b, c, d, e, f, g, h].forEach((value, i) => (hash[i] = (hash[i] + value) | 0));
+    }
+    return hash.map((value) => (value >>> 0).toString(16).padStart(8, "0")).join("");
+  }
+
+  /** The same text as `canonicalJson` in src/core/canonical.ts, which the digests were made from. */
+  function canonicalJson(value) {
+    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+    if (typeof value === "object" && value !== null) {
+      const entries = Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+    }
+    return JSON.stringify(value);
+  }
+  const digestOf = (value) => sha256(canonicalJson(value));
+
+  // The shape of a report. Everything the page reads is named here, and what is not here is not read.
+  const fail = (path, why) => {
+    throw new ReportError(`${path} ${why}`);
+  };
+  const text = (value, path) => typeof value === "string" ? value.length <= 20_000 || fail(path, "is too long") : fail(path, "has to be a text");
+  const number = (value, path) => (typeof value === "number" && Number.isFinite(value)) || fail(path, "has to be a number");
+  const count = (value, path) => (Number.isSafeInteger(value) && value >= 0) || fail(path, "has to be a whole number from 0");
+  const time = (value, path) => (typeof value === "number" && Number.isFinite(value) && value >= 0) || fail(path, "has to be a time in milliseconds");
+  const flag = (value, path) => typeof value === "boolean" || fail(path, "has to be true or false");
+  const digest = (value, path) => (typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) || fail(path, "has to be a SHA-256 digest");
+  const anything = () => true;
+  const present = (value, path) => value !== undefined || fail(path, "is missing");
+  const nullable = (is) => (value, path) => value === null || is(value, path);
+  const optional = (is) => (value, path) => value === undefined || is(value, path);
+  const oneOf = (...allowed) => (value, path) => allowed.includes(value) || fail(path, `has to be ${allowed.map((each) => JSON.stringify(each)).join(" or ")}`);
+  const list = (is, most = 20_000) => (value, path) => {
+    if (!Array.isArray(value)) fail(path, "has to be a list");
+    if (value.length > most) fail(path, `has ${value.length} entries, and at most ${most} are read`);
+    value.forEach((item, index) => is(item, `${path}[${index}]`));
+  };
+  const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  const record = (is) => (value, path) => {
+    if (!isObject(value)) fail(path, "has to be an object");
+    for (const [key, item] of Object.entries(value)) is(item, `${path}.${key}`);
+  };
+  const shape = (fields) => (value, path) => {
+    if (!isObject(value)) fail(path, "has to be an object");
+    for (const [key, is] of Object.entries(fields)) is(Object.hasOwn(value, key) ? value[key] : undefined, `${path}.${key}`);
+  };
+
+  const ids = list(text, 200);
+  const VERDICT = oneOf("reproduces", "clean", "other-failure", "invalid", "inconclusive");
+  const FAILURE = shape({ invariant: text, subject: text, found: number });
+  const PROVIDER = shape({ kind: oneOf("mock", "virtax"), label: text, live: flag, capturesMemory: flag });
+  const RECEIPT = shape({ removed: list(text), left: list(shape({ id: text, why: text })) });
+  const CHECK = shape({ id: text, pass: flag, expected: present, actual: present });
+  const INCIDENT = shape({ id: text, title: text, synthetic: oneOf(true), appSha256: digest, oracleSha256: digest, guestSha256: digest });
+  const TRACE = shape({
+    schema: oneOf("rewind.trace/1"), incident: text, title: text, seed: count, failure: FAILURE,
+    events: list(shape({ id: text, action: text, deps: ids, args: record((value, path) => ["string", "number", "boolean"].includes(typeof value) || fail(path, "has to be a text, a number, true or false")) }), 200),
+  });
+  const RUN = shape({
+    id: text, startedAt: text, durationMs: time, maxParallel: count, node: text, platform: text,
+    live: optional(shape({ build: text, apiSha256: text, memoryProof: shape({ runId: text, digest: text, finishedAt: text }) })),
+  });
+  const REHEARSAL = shape({ pass: flag, reproduces: flag, failedChecks: list(CHECK, 200), skipped: ids, error: nullable(text) });
+  const STEP = shape({ id: text, action: text, applied: flag, why: nullable(text), resumed: list(text), notes: list(text) });
+  const BRANCH = shape({ name: text, id: nullable(text), disk: nullable(text) });
+  const RESET = { verdict: VERDICT, reason: nullable(text) };
+  const report = (body, evidence) => shape({ run: RUN, digest, body, evidenceDigest: digest, evidence });
+
+  const DIAGNOSIS = report(
+    shape({
+      schema: anything, provider: PROVIDER, forks: oneOf("memory", "rebuilt"), incident: INCIDENT, trace: TRACE,
+      captured: nullable(shape({ fingerprint: text, suspended: list(text), checks: list(CHECK) })),
+      settings: shape({ confirmRuns: count, maxRuns: count, maxMs: time, exact: flag }),
+      search: nullable(shape({
+        confirmed: flag, fullTrace: nullable(VERDICT), problem: nullable(text), witness: nullable(ids),
+        stopped: nullable(shape({ by: oneOf("budget", "time", "cancelled"), why: text })),
+        reductions: list(shape({ by: oneOf("subset", "complement", "deletion", "exact"), from: count, to: ids })),
+        oneMinimal: shape({ proven: flag, missing: list(text), deletions: list(shape({ event: text, removed: ids, kept: ids, verdict: VERDICT, runs: count, reason: nullable(text) }), 200) }),
+        exact: nullable(shape({ exhaustedThrough: number, evaluated: count, inadmissible: count, unresolved: list(ids), globalMinimum: flag })),
+      })),
+      claim: oneOf("global-minimum", "1-minimal", "reproduces", "none"),
+      timeline: nullable(list(STEP, 200)),
+      reset: nullable(shape({ strict: shape(RESET), lenient: shape({ ...RESET, skipped: ids }), recorded: shape({ ...RESET, skipped: ids }) })),
+      unrepaired: nullable(shape({ sound: flag, witness: REHEARSAL, ordinary: REHEARSAL, cleanRoom: REHEARSAL })),
+      interventions: list(shape({
+        id: text, title: text, hypothesis: text, provenance: text, patchedSha256: digest,
+        verdict: oneOf("fixes", "does-not-fix", "regression", "inconclusive"),
+        witness: REHEARSAL, recorded: REHEARSAL, ordinary: REHEARSAL, cleanRoom: REHEARSAL,
+      }), 100),
+      isolation: nullable(shape({ sourceUnchanged: flag, bystanderUnchanged: flag })),
+      outcome: oneOf("diagnosed", "not-reproduced", "inconclusive"), problems: list(text), cleanedUp: flag,
+    }),
+    shape({
+      sourceInstance: nullable(text), remembered: count, mostBranchesAtOnce: count, cleanup: RECEIPT,
+      counterfactuals: list(shape({
+        run: count, purpose: oneOf(...SEARCHES, "reset", "intervention", "control"), removed: ids, kept: ids, verdict: VERDICT, reason: nullable(text),
+        broken: nullable(list(FAILURE)), seed: count, branch: BRANCH, instance: nullable(text), startedAsCaptured: nullable(flag), fingerprint: nullable(text),
+        ms: shape({ fork: nullable(time), replay: nullable(time), release: nullable(time) }), cleanup: RECEIPT,
+      })),
+    }),
+  );
+
+  const ARM = oneOf("fork", "restart");
+  const STAGES = ["start", "warmUp", "capture", "fork", "replay", "release", "cleanup"];
+  const STAGE_TIMES = shape(Object.fromEntries(STAGES.map((stage) => [stage, optional(time)])));
+  const BENCHMARK = report(
+    shape({
+      schema: anything, provider: PROVIDER, forks: oneOf("memory", "rebuilt"), incident: INCIDENT, trace: TRACE,
+      settings: shape({ pairs: count, parallel: count, maxMs: time, medianFrom: count, p95From: count }),
+      plans: list(shape({ workload: nullable(count), unit: nullable(text), diagnosisDigest: digest, capturedFingerprint: text, selections: list(shape({ kept: ids, verdict: VERDICT, fingerprint: text }), 1000) }), 6),
+      equivalent: flag, outcome: oneOf("measured", "inconclusive"), problems: list(text), cleanedUp: flag,
+    }),
+    shape({
+      samples: list(shape({
+        workload: nullable(count), pair: count, arm: ARM, first: flag, totalMs: time, ms: STAGE_TIMES, sourceInstance: nullable(text), mostMachinesAtOnce: count, cleanup: RECEIPT, problem: nullable(text),
+        replays: list(shape({ selection: count, verdict: VERDICT, reason: nullable(text), fingerprint: nullable(text), asPlanned: flag, branch: BRANCH, instance: nullable(text), ms: STAGE_TIMES, cleanup: RECEIPT }), 1000),
+      }), 2400),
+      comparison: shape({ withheld: nullable(text), workloads: list(anything, 6) }),
+      planning: shape({ removed: count }), cleanup: RECEIPT,
+    }),
+  );
+
+  /** What no shape can say: parts of a report that contradict each other. */
+  function checkProvider({ body: { provider, forks }, run }) {
+    const { kind, live, capturesMemory } = provider;
+    if (kind === "mock" && (live || capturesMemory || forks !== "rebuilt")) fail("the report", "says it is from MOCK and claims live machines or forks of memory");
+    if (capturesMemory && !live) fail("the report", "claims forks of memory without a live cluster");
+    if (live && run.live === undefined) fail("the report", "claims to be live and names no smoke test");
+  }
+  function checkTrace({ events }) {
+    const known = new Set();
+    for (const { id, deps } of events) {
+      if (known.has(id)) fail("the trace", `has two events ${id}`);
+      if (!deps.every((dep) => known.has(dep))) fail("the trace", `has an event ${id} that depends on no earlier one`);
+      known.add(id);
+    }
+    return (chosen, where) => {
+      const wanted = new Set(chosen);
+      if (wanted.size !== chosen.length || events.filter(({ id }) => wanted.has(id)).some(({ id }, index) => id !== chosen[index]) || !chosen.every((id) => known.has(id))) fail(where, "is no part of the trace in its order");
+    };
+  }
+  function checkDiagnosis(found) {
+    const { body, evidence } = found;
+    checkProvider(found);
+    const isPart = checkTrace(body.trace);
+    const { search, claim } = body;
+    if ((search?.witness ?? null) === null) {
+      if (claim !== "none" || body.outcome === "diagnosed") fail("the report", "claims a diagnosis and has no witness");
+    } else {
+      isPart(search.witness, "the witness");
+      if (claim === "none") fail("the report", "has a witness and no claim about it");
+      if ((claim === "1-minimal" || claim === "global-minimum") && !search.oneMinimal.proven) fail("the report", "claims a minimal witness that its search did not prove");
+      if (claim === "global-minimum" && !(search.exact?.globalMinimum && search.exact.unresolved.length === 0)) fail("the report", "claims a global minimum that its search did not prove");
+      if (body.outcome === "diagnosed" && claim === "reproduces") fail("the report", "claims a diagnosis without a minimal witness");
+    }
+    search?.reductions.forEach(({ to }, index) => isPart(to, `reduction ${index + 1}`));
+    search?.oneMinimal.deletions.forEach(({ kept, event }) => isPart(kept, `the deletion of ${event}`));
+    for (const { purpose, kept, run } of evidence.counterfactuals) if (SEARCHES.includes(purpose)) isPart(kept, `replay ${run}`);
+  }
+  function checkBenchmark(found) {
+    const { body, evidence } = found;
+    checkProvider(found);
+    const isPart = checkTrace(body.trace);
+    body.plans.forEach(({ selections }) => selections.forEach(({ kept }, index) => isPart(kept, `selection ${index + 1}`)));
+    for (const { workload, replays } of evidence.samples) {
+      const plan = body.plans.find((each) => each.workload === workload) ?? fail("a sample", "is of a warm-up that was not planned");
+      if (replays.some(({ selection }) => selection >= plan.selections.length)) fail("a sample", "has a replay that was not planned");
+    }
+    if (evidence.comparison.withheld === null && !(body.provider.live && body.provider.capturesMemory && body.outcome === "measured")) fail("the report", "compares the arms, and only a complete benchmark on a live cluster can");
+  }
+
+  /** Reads one file. Throws a `ReportError` for anything that is not a whole report of a kind this page knows. */
+  function read(source) {
+    if (source.length > MOST_BYTES) throw new ReportError("It is larger than 20 MB, and no report is.");
+    let found;
+    try {
+      found = JSON.parse(source);
+    } catch {
+      throw new ReportError("It is not JSON.");
+    }
+    const schema = isObject(found) && isObject(found.body) ? found.body.schema : undefined;
+    const kind = new Map([["rewind.diagnosis/1", "diagnosis"], ["rewind.benchmark/1", "benchmark"]]).get(schema);
+    if (kind === undefined) throw new ReportError("It is no diagnosis.json and no benchmark.json from RewindLens.");
+    try {
+      if (kind === "diagnosis") {
+        DIAGNOSIS(found, "report");
+        checkDiagnosis(found);
+      } else {
+        BENCHMARK(found, "report");
+        checkBenchmark(found);
+      }
+      const { run, digest: stated, body, evidenceDigest, evidence } = found;
+      const intact = digestOf(body) === stated && digestOf({ digest: stated, run, evidence }) === evidenceDigest;
+      return { kind, report: found, intact };
+    } catch (error) {
+      if (error instanceof RangeError) throw new ReportError("It is nested too deeply to be a report.");
+      throw error;
+    }
+  }
+
+  /** What a reader has to know first: where it ran, and whether that was real. */
+  function origin({ body: { provider }, run }) {
+    if (provider.kind === "mock") return { badge: "MOCK", tone: "mock", says: "Local processes on one computer. Each fork is a new process that was led to the same state again. No microVM ran, and no memory was captured." };
+    if (!provider.live) return { badge: "NOT LIVE", tone: "mock", says: "Simulated machines behind the vendor's fake control plane. No microVM ran." };
+    return { badge: "LIVE", tone: "live", says: `Virtax cluster, build ${run.live.build}. Smoke test ${run.live.memoryProof.runId} showed that forks carry memory there. This is what the file says, and nothing signs it.` };
+  }
+
+  const keyOf = (kept) => JSON.stringify(kept);
+  const searchRows = ({ evidence }) => evidence.counterfactuals.filter(({ purpose }) => SEARCHES.includes(purpose));
+
+  /** What the report has on exactly these events, from the captured state on. It never guesses at a combination nobody tried. */
+  function ask(found, chosen) {
+    const { events } = found.body.trace;
+    const kept = events.filter(({ id }) => chosen.has(id)).map(({ id }) => id);
+    const rows = searchRows(found).filter((row) => keyOf(row.kept) === keyOf(kept));
+    const missing = events.filter(({ id }) => chosen.has(id)).flatMap(({ id, deps }) => deps.filter((dep) => !chosen.has(dep)).map((dep) => ({ id, needs: dep })));
+    if (rows.length === 0) return { kept, rows, missing, verdict: missing.length > 0 ? "inadmissible" : "not-replayed", reason: null, broken: [] };
+    const answers = rows.filter(({ verdict }) => verdict !== "inconclusive");
+    const agreed = answers.length > 0 && answers.every(({ verdict, fingerprint }) => verdict === answers[0].verdict && fingerprint === answers[0].fingerprint);
+    if (!agreed) return { kept, rows, missing, verdict: "inconclusive", reason: answers.length > 0 ? "its replays disagreed" : rows[0].reason, broken: [] };
+    return { kept, rows, missing, verdict: answers[0].verdict, reason: answers[0].reason, broken: answers[0].broken ?? [] };
+  }
+
+  /** The way from the full trace to the witness, each length once. */
+  function stepsOf({ body: { trace, search } }) {
+    const all = trace.events.map(({ id }) => id);
+    const steps = [all, ...(search?.reductions ?? []).map(({ to }) => to)];
+    if (search?.witness != null) steps.push(search.witness);
+    return steps.filter((kept, index) => index === 0 || keyOf(kept) !== keyOf(steps[index - 1]));
+  }
+
+  /** Counts again, from the replays in the file, what the claim rests on. */
+  function recount(found) {
+    const { trace, search, settings } = found.body;
+    if (search?.witness == null) return null;
+    const { events } = trace;
+    const rows = new Map();
+    for (const row of searchRows(found)) rows.set(keyOf(row.kept), [...(rows.get(keyOf(row.kept)) ?? []), row]);
+    const answers = (kept) => (rows.get(keyOf(kept)) ?? []).filter(({ verdict }) => verdict !== "inconclusive");
+    const never = (kept) => answers(kept).every(({ verdict }) => verdict !== "reproduces");
+    const without = (id) => {
+      const gone = new Set([id]);
+      for (const event of events) if (search.witness.includes(event.id) && event.deps.some((dep) => gone.has(dep))) gone.add(event.id);
+      return search.witness.filter((each) => !gone.has(each));
+    };
+    const deletions = search.witness.map(without);
+    const again = (kept, verdictIsRight) => answers(kept).length >= settings.confirmRuns && verdictIsRight(kept);
+    const needed = again(search.witness, (kept) => answers(kept).every(({ verdict }) => verdict === "reproduces")) && deletions.every((kept) => again(kept, never));
+
+    let shorter = null;
+    let possible = 1;
+    let combinations = 0;
+    for (let size = 0; size < search.witness.length; size++) {
+      combinations += possible;
+      possible = (possible * (events.length - size)) / (size + 1);
+    }
+    if (combinations <= MOST_COUNTED) {
+      shorter = { admissible: 0, answered: 0, reproduced: 0 };
+      const visit = (from, kept) => {
+        shorter.admissible++;
+        if (answers(kept).length > 0) shorter.answered++;
+        if (!never(kept)) shorter.reproduced++;
+        if (kept.length === search.witness.length - 1) return;
+        // An event can only join when all it depends on is in already, so every trace reached here can happen.
+        for (let next = from; next < events.length; next++) if (events[next].deps.every((dep) => kept.includes(dep))) visit(next + 1, [...kept, events[next].id]);
+      };
+      if (search.witness.length > 0) visit(0, []);
+    }
+    return { needed, shorter, none: shorter !== null && shorter.answered === shorter.admissible && shorter.reproduced === 0 };
+  }
+
+  /** Repairs that one kind of test alone would have let through. */
+  function letThrough({ body: { interventions } }) {
+    const wrong = interventions.filter(({ verdict }) => verdict === "does-not-fix" || verdict === "regression");
+    return { byCleanTest: wrong.filter(({ cleanRoom }) => cleanRoom.pass).map(({ id }) => id), byRecording: wrong.filter(({ recorded }) => recorded.pass).map(({ id }) => id) };
+  }
+
+  /** From the values themselves. No median from fewer than 5, and no 95th percentile from fewer than 20. */
+  function distribution(values) {
+    if (values.length === 0) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = sorted.length >> 1;
+    const median = sorted.length < MEDIAN_FROM ? null : Math.round((sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) * 10) / 10;
+    return { n: sorted.length, min: sorted[0], max: sorted[sorted.length - 1], median, p95: sorted.length < P95_FROM ? null : sorted[Math.ceil(sorted.length * 0.95) - 1] };
+  }
+
+  /** The measured times of a diagnosis, by what was done. */
+  function timesOf({ evidence }) {
+    // Some replays start from a program that was just started, and that is no fork.
+    const of = (step) => evidence.counterfactuals.filter(({ startedAsCaptured, ms }) => ms[step] !== null && (step !== "fork" || startedAsCaptured === true)).map((row) => ({ value: row.ms[step], run: row.run }));
+    return [
+      { id: "fork", label: "Fork", values: of("fork") },
+      { id: "replay", label: "Replay on it", values: of("replay") },
+      { id: "release", label: "Remove it", values: of("release") },
+    ];
+  }
+
+  /** Whole pairs only, and every figure worked out here from the raw samples. */
+  function armsOf({ body, evidence: { samples } }) {
+    const counts = ({ problem }) => problem === null;
+    const paired = samples.filter((sample) => counts(sample) && samples.some((other) => counts(other) && other.arm !== sample.arm && other.pair === sample.pair && other.workload === sample.workload));
+    return body.plans.map(({ workload, unit, selections }) => ({
+      workload,
+      unit,
+      selections: selections.length,
+      arms: ["fork", "restart"].map((arm) => {
+        const own = paired.filter((sample) => sample.workload === workload && sample.arm === arm);
+        const stages = STAGES.map((stage) => [stage, distribution(own.flatMap(({ ms, replays }) => [ms[stage], ...replays.map((each) => each.ms[stage])]).filter((value) => value !== undefined))]).filter(([, found]) => found !== null);
+        return { arm, samples: own.map(({ totalMs, pair, first }) => ({ value: totalMs, pair, first })), total: distribution(own.map(({ totalMs }) => totalMs)), stages };
+      }),
+    }));
+  }
+
+  /** The two medians of a live benchmark side by side, worked out here. Null wherever the report must not compare. */
+  function comparisonOf(found) {
+    if (found.evidence.comparison.withheld !== null) return null;
+    return armsOf(found).map(({ workload, unit, arms: [fork, restart] }) => {
+      if (fork.total?.median == null || restart.total?.median == null) return { workload, unit, ratio: null, won: 0, pairs: 0 };
+      const won = fork.samples.filter(({ value, pair }) => value < restart.samples.find((other) => other.pair === pair).value).length;
+      return { workload, unit, ratio: Math.round((restart.total.median / fork.total.median) * 100) / 100, won, pairs: fork.samples.length };
+    });
+  }
+
+  /** Round values for an axis from 0 on, the last at or beyond the largest value. */
+  function ticksTo(most) {
+    if (!(most > 0)) return [0, 1];
+    const rough = most / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((each) => each * power).find((each) => each >= rough);
+    return Array.from({ length: Math.ceil(most / step - 1e-9) + 1 }, (_, index) => Number((index * step).toPrecision(12)));
+  }
+
+  /** Makes characters visible that could turn text around or hide in it, so that a report reads as it is. */
+  const visible = (value) => String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+  return Object.freeze({ MOST_BYTES, ReportError, sha256, canonicalJson, digestOf, read, origin, ask, stepsOf, recount, letThrough, distribution, timesOf, armsOf, comparisonOf, ticksTo, visible });
+})();
+</script>
+<script id="app">
+"use strict";
+/* The page. All that comes from a report becomes a text node or a checked number, and never markup, a style or a link. */
+const RewindApp = (() => {
+  const M = RewindModel;
+  const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const failure = ({ invariant, subject, found }) => `${invariant} of ${subject}, found ${found}`;
+  const ms = (value) => (value === null || value === undefined ? "–" : `${value < 100 ? Math.round(value * 10) / 10 : Math.round(value)} ms`);
+  const brief = (value) => {
+    const json = M.canonicalJson(value);
+    return json.length > 600 ? `${json.slice(0, 600)} …` : json;
+  };
+
+  const VERDICTS = {
+    reproduces: ["!", "The failure happens"],
+    clean: ["✓", "No failure"],
+    "other-failure": ["?", "Something else breaks"],
+    invalid: ["–", "Cannot happen"],
+    inadmissible: ["–", "Cannot happen"],
+    "not-replayed": ["?", "Never replayed"],
+    inconclusive: ["?", "No answer"],
+    fixes: ["✓", "Fixes it"],
+    "does-not-fix": ["!", "Does not fix it"],
+    regression: ["!", "Breaks something else"],
+  };
+  const PURPOSES = {
+    baseline: "nothing replayed", confirm: "full trace", reduce: "shrinking", recheck: "leaving one out", exact: "shorter traces",
+    reset: "fresh start", control: "without a repair", intervention: "repair",
+  };
+  const STAGES = { start: "Start a machine", warmUp: "Warm it up", capture: "Capture it", fork: "Fork", replay: "Replay", release: "Remove the branch", cleanup: "Final cleanup" };
+
+  function start({ document, window }) {
+    const loaded = { diagnosis: null, benchmark: null };
+    const main = document.getElementById("main");
+    const problems = document.getElementById("problems");
+    const tip = document.getElementById("tip");
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let playing = null;
+
+    /** Puts children in place of what is there. Texts go in as text nodes, with hidden characters made visible. */
+    function fill(target, ...children) {
+      const wanted = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false);
+      target.replaceChildren(...wanted.map((child) => (typeof child === "object" ? child : document.createTextNode(M.visible(child)))));
+      return target;
+    }
+    /** The one place that makes elements. */
+    function h(tag, props, ...children) {
+      const made = document.createElement(tag);
+      for (const [key, value] of Object.entries(props ?? {})) {
+        if (value === null || value === undefined || value === false) continue;
+        if (key === "on") for (const [type, listener] of Object.entries(value)) made.addEventListener(type, listener);
+        else if (key === "css") for (const [name, each] of Object.entries(value)) made.style.setProperty(name, each);
+        else if (key === "checked") made.checked = value;
+        else made.setAttribute(key, value === true ? "" : M.visible(value));
+      }
+      return fill(made, children);
+    }
+    const mono = (value) => h("span", { class: "mono" }, value);
+    const sign = (verdict) => h("span", { class: "sign", "aria-hidden": "true" }, VERDICTS[verdict][0]);
+    const tag = (verdict, says = VERDICTS[verdict][1]) => h("span", { class: `tag ${verdict}` }, sign(verdict), says);
+    const table = (props, caption, heads, rows) =>
+      h("table", props, h("caption", null, h("span", null, caption)), h("thead", null, h("tr", null, heads.map((head) => h("th", { scope: "col", class: head.num ? "num" : null }, head.num ?? head)))), h("tbody", null, rows));
+
+    function originOf({ report, intact }, about) {
+      const { badge, tone, says } = M.origin(report);
+      return h("div", null,
+        h("div", { class: `origin ${tone}`, role: "note", "aria-label": `Where the ${about} ran` }, h("strong", null, badge), h("p", null, says)),
+        intact
+          ? h("p", { class: "seal" }, `The ${about} matches both digests in it. That finds a changed file, and is no signature.`)
+          : h("p", { class: "seal broken" }, `Changed file: this ${about} does not match its digests. Do not rely on anything below.`));
+    }
+
+    function claimOf(report) {
+      const { body: { claim, trace, search, settings, outcome, problems: why } } = report;
+      const counted = M.recount(report);
+      if (claim === "none") return outcome === "not-reproduced" ? `The recorded events do not give the declared failure. ${why.join(" ")}` : `There is no diagnosis. ${why.join(" ")}`;
+      if (claim === "reproduces") return `These events give the failure. That each of them is needed was not shown: ${why.join(" ")}`;
+      const each = `${plural(search.witness.length, "event")} of ${trace.events.length} ${search.witness.length === 1 ? "is" : "are"} enough to give the failure, and without any one of them it is gone.`;
+      if (claim === "global-minimum") return `${each} No shorter part of the recording gives it either: all ${search.exact.evaluated} that can happen were replayed${counted?.none ? "" : ", says the report"}.`;
+      return `${each} That some other, shorter part of the recording gives it was not ruled out.`;
+    }
+
+    function hero(report) {
+      const { trace, search } = report.body;
+      const witness = search?.witness ?? null;
+      return h("div", { class: "hero" },
+        h("div", { class: "about" },
+          h("h1", null, trace.title),
+          h("p", { class: "claim" }, claimOf(report)),
+          h("p", { class: "muted" }, "For each replay, RewindLens took the program to the moment just before the incident, played part of the recording, and judged the outcome outside the program."),
+          h("p", { class: "muted" }, "Synthetic incident. Declared failure: ", mono(failure(trace.failure)), ". Seed ", mono(trace.seed), ".")),
+        h("div", { class: "counts" },
+          h("b", null, trace.events.length),
+          witness && h("i", { class: "to", "aria-hidden": "true" }),
+          witness && h("b", { class: "kept" }, witness.length),
+          h("span", null, "events recorded"), witness && h("span"), witness && h("span", null, report.body.claim === "reproduces" ? "still give it" : "are needed")));
+    }
+
+    function traceView(report) {
+      const { trace, search, timeline } = report.body;
+      const steps = M.stepsOf(report);
+      const all = steps[0];
+      const chips = [];
+      const list = h("ol", { class: "events" });
+      const finding = h("div", { class: "answer", "aria-live": "polite" });
+      const notes = new Map((timeline ?? []).map((step) => [step.id, step.notes]));
+      const rows = trace.events.map(({ id, action, deps, args }) => {
+        const box = h("input", { type: "checkbox", on: { change: () => { stop(); show(new Set(rows.filter((row) => row.box.checked).map((row) => row.id))); } } });
+        const note = h("span", { class: "note" }, (notes.get(id) ?? []).join("; "));
+        const line = h("li", { class: "event" },
+          h("label", null, box, mono(id), h("span", null, h("span", { class: "what" }, action, " ", h("span", { class: "args" }, Object.values(args).join(" "), deps.length > 0 && ` (needs ${deps.join(", ")})`)), note)));
+        list.append(line);
+        return { id, box, line, note };
+      });
+
+      function show(chosen) {
+        const found = M.ask(report, chosen);
+        const key = JSON.stringify(found.kept);
+        const isWitness = key === JSON.stringify(search?.witness ?? null);
+        for (const { id, box, line, note } of rows) {
+          box.checked = chosen.has(id);
+          line.className = `event ${found.verdict}${chosen.has(id) ? "" : " out"}`;
+          note.hidden = !isWitness || !notes.get(id)?.length;
+        }
+        for (const { chip, kept } of chips) chip.setAttribute("aria-pressed", String(JSON.stringify(kept) === key));
+        fill(finding, findingOf(found));
+      }
+
+      function findingOf({ kept, rows: replays, missing, verdict, reason, broken }) {
+        const says = {
+          inadmissible: missing.map(({ id, needs }) => `${id} needs ${needs}, which is left out.`).join(" "),
+          "not-replayed": "no branch in this report tried exactly these events, so nothing is said about them.",
+          reproduces: broken.map(failure).join(", "),
+          clean: "every invariant held, judged by the raw books and outside the program.",
+        }[verdict] ?? reason;
+        return h("div", { class: `finding ${verdict}` },
+          h("p", { class: "verdict" }, sign(verdict), VERDICTS[verdict][1]),
+          h("p", null, `${kept.length === 0 ? "That moment alone, with no event" : `With ${plural(kept.length, "event")} of ${trace.events.length}`}: `, says),
+          replays.length > 0 && h("p", { class: "muted" }, replays.length === 1 ? "Replayed once, on a branch of its own." : `Replayed ${replays.length} times, each on a branch of its own.`),
+          replays.length > 0 && h("dl", null, replays.slice(0, 6).map((row) => h("div", null,
+            h("dt", null, `Replay ${row.run}, ${PURPOSES[row.purpose]}`),
+            h("dd", null, "branch ", mono(row.branch.id ?? row.branch.name), ", process ", mono(row.instance?.slice(0, 8) ?? "none"), `. Fork ${ms(row.ms.fork)}, replay ${ms(row.ms.replay)}, removal ${ms(row.ms.release)}. ${row.cleanup.left.length === 0 ? "Nothing left." : "NOT REMOVED."}`)))));
+      }
+
+      const chip = (says, kept) => {
+        const made = h("button", { type: "button", class: "chip", "aria-pressed": "false", on: { click: () => { stop(); show(new Set(kept)); } } }, says);
+        chips.push({ chip: made, kept });
+        return made;
+      };
+      const play = h("button", { type: "button", class: "button solid", on: { click: () => (playing === null ? run(0) : stop()) } }, "Play the search");
+      function stop() {
+        if (playing !== null) window.clearTimeout(playing);
+        playing = null;
+        play.textContent = "Play the search";
+      }
+      function run(index) {
+        play.textContent = "Pause";
+        show(new Set(steps[index]));
+        playing = index === steps.length - 1 ? null : window.setTimeout(() => run(index + 1), 1100);
+        if (playing === null) stop();
+      }
+
+      const deletions = search?.oneMinimal.deletions ?? [];
+      const view = h("section", { class: "trace", "aria-labelledby": "trace-title" },
+        h("header", null,
+          h("h2", { id: "trace-title" }, "What happened, and what the failure needs"),
+          h("p", { class: "muted" }, "Tick events on and off. The panel shows what was found for exactly that combination, or that nobody tried it.")),
+        h("div", { class: "steps" },
+          h("div", { class: "row" }, h("span", { class: "name" }, "How it shrank"), steps.map((kept, index) => chip(index === 0 ? `all ${kept.length}` : String(kept.length), kept)), steps.length > 1 && play),
+          h("div", { class: "row" }, h("span", { class: "name" }, "Leave out"), deletions.map(({ removed, kept }) => chip(removed.join(" + "), kept)), chip("everything", []))),
+        list, finding);
+      if (steps.length > 1 && !calm) run(0);
+      else show(new Set(steps[steps.length - 1] ?? all));
+      return view;
+    }
+
+    function proof(report) {
+      const { search, reset, captured, trace } = report.body;
+      if (search?.witness == null) return null;
+      const counted = M.recount(report);
+      const { shorter, needed } = counted;
+      return h("section", { "aria-labelledby": "proof-title" },
+        h("header", null, h("h2", { id: "proof-title" }, "Why the short list holds"),
+          captured?.suspended.length > 0 && h("p", null, "That moment is in the middle of something. Suspended there: ", captured.suspended.flatMap((task, index) => [index > 0 && ", ", mono(task)]), ".")),
+        search.oneMinimal.deletions.length > 0 && h("div", { class: "scroll" }, table(null, "Every single event of the witness, left out together with what depends on it", ["Left out", "Then", "Replays", "Why"],
+          search.oneMinimal.deletions.map(({ removed, verdict, runs, reason }) => h("tr", null, h("td", null, mono(removed.join(" "))), h("td", null, tag(verdict)), h("td", null, runs), h("td", null, reason ?? "every invariant held"))))),
+        h("p", null, h("strong", null, "Counted again on this page, from the replays in the file: "),
+          needed ? "the witness gave the failure and no deletion did, each with enough replays that agree. " : "the replays in the file do not show that every event of the witness is needed. ",
+          shorter === null ? "There are too many shorter traces to count here." : `Of ${plural(shorter.admissible, "shorter trace")} that can happen, ${shorter.answered} ${shorter.answered === 1 ? "was" : "were"} replayed and ${shorter.reproduced === 0 ? "none" : shorter.reproduced} gave the failure.`),
+        reset && h("div", null, h("h3", null, "The same events on a program that was just started"),
+          h("div", { class: "three" },
+            [["The witness", reset.strict, []], ["The witness, without what cannot happen there", reset.lenient, reset.lenient.skipped], [`All ${trace.events.length} events, without what cannot happen there`, reset.recorded, reset.recorded.skipped]].map(([name, { verdict, reason }, skipped]) =>
+              h("div", null, h("p", null, name), tag(verdict), h("p", { class: "muted" }, skipped.length > 0 ? `Left out: ${skipped.join(" ")}` : reason ?? ""))))));
+    }
+
+    function repairs(report) {
+      const { interventions, trace } = report.body;
+      if (interventions.length === 0) return null;
+      const tests = [["witness", "Shortest failing trace"], ["recorded", "Whole recording"], ["ordinary", "Ordinary business"], ["cleanRoom", "Test on a fresh start"]];
+      const detail = h("div", { class: "detail", "aria-live": "polite" });
+      const cells = [];
+      const show = (repair, test, name) => {
+        const result = repair[test];
+        for (const each of cells) each.cell.setAttribute("aria-pressed", String(each.repair === repair && each.test === test));
+        fill(detail,
+          h("h3", null, `${repair.title}: ${name.toLowerCase()}`),
+          h("p", { class: "muted" }, repair.hypothesis),
+          result.error !== null ? h("p", null, `It could not be judged: ${result.error}`)
+            : result.pass ? h("p", null, "All checks passed.")
+            : h("ul", { class: "plain" }, result.failedChecks.map(({ id, expected, actual }) => h("li", null, mono(id), ": expected ", mono(brief(expected)), ", found ", mono(brief(actual))))),
+          result.skipped.length > 0 && h("p", { class: "muted" }, `Could not happen any more: ${result.skipped.join(" ")}`));
+      };
+      const rows = interventions.map((repair) => h("tr", null,
+        h("th", { scope: "row" }, repair.title, h("br"), mono(repair.id)),
+        tests.map(([test, name]) => {
+          const { pass, error } = repair[test];
+          const [kind, mark, says] = error !== null ? ["inconclusive", "?", "No answer"] : pass ? ["pass", "✓", "Pass"] : ["fail", "!", "Fail"];
+          const cell = h("button", { type: "button", class: `cell ${kind}`, "aria-pressed": "false", "aria-label": `${says}: ${repair.id}, ${name}`, on: { click: () => show(repair, test, name) } }, h("span", { class: "sign", "aria-hidden": "true" }, mark), says);
+          cells.push({ cell, repair, test });
+          return h("td", null, cell);
+        }),
+        h("td", null, tag(repair.verdict))));
+      const { byCleanTest, byRecording } = M.letThrough(report);
+      const [repair, [test, name]] = interventions.flatMap((each) => tests.map((one) => [each, one])).find(([each, [one]]) => !each[one].pass) ?? [interventions[0], tests[0]];
+      show(repair, test, name);
+      return h("section", { "aria-labelledby": "repairs-title" },
+        h("header", null, h("h2", { id: "repairs-title" }, "Which repair holds"),
+          h("p", null, "Each repair was put into the running program at that moment, without a restart, and tried four ways."),
+          byCleanTest.length > 0 && h("p", null, "A test on a fresh start alone would have let through ", byCleanTest.flatMap((id, index) => [index > 0 && " and ", mono(id)]), "."),
+          byRecording.length > 0 && h("p", null, "The recording alone would have let through ", byRecording.flatMap((id, index) => [index > 0 && " and ", mono(id)]), ".")),
+        h("div", { class: "scroll" }, table({ class: "repairs" }, `${interventions.every(({ provenance }) => provenance === "fixture") ? "Fixtures: these repairs were written in advance, with the bug known." : `Origin of the repairs, by the report: ${[...new Set(interventions.map(({ provenance }) => provenance))].join(", ")}.`} Choose a cell for its checks.`, ["Repair", ...tests.map(([, title]) => title), "Verdict"], rows)),
+        detail);
+    }
+
+    /** Dots on lanes over one axis from 0. Each dot is one measured value from the file. */
+    function plot(label, lanes, most) {
+      const ticks = M.ticksTo(most);
+      const at = (value) => `${(value / ticks[ticks.length - 1]) * 100}%`;
+      const place = (target, says) => {
+        const { left, top, width } = target.getBoundingClientRect();
+        tip.textContent = M.visible(says);
+        tip.hidden = false;
+        tip.style.setProperty("left", `${Math.min(left + width, window.innerWidth - 200)}px`);
+        tip.style.setProperty("top", `${Math.max(top - 34, 4)}px`);
+      };
+      const hide = () => (tip.hidden = true);
+      return h("figure", { class: "plot", "aria-label": label },
+        lanes.map(({ name, small, series, values, median }) => [
+          h("div", { class: "name" }, name, h("small", null, small)),
+          h("div", { class: `lane ${series}` },
+            values.slice(0, 400).map(({ value, says }) => {
+              const dot = h("span", { class: "dot", css: { left: at(value) } });
+              dot.addEventListener("pointerenter", () => place(dot, says));
+              dot.addEventListener("pointerleave", hide);
+              return dot;
+            }),
+            median !== null && h("span", { class: "median", css: { left: at(median) } })),
+        ]),
+        h("div", { class: "axis", "aria-hidden": "true" }, ticks.map((tick) => h("span", { css: { left: at(tick) } }, tick === 0 ? "0" : `${tick} ms`))));
+    }
+    const numbers = (caption, first, rows) =>
+      h("details", null, h("summary", null, "The numbers"), h("div", { class: "scroll" }, table(null, caption, [...first, { num: "n" }, { num: "median" }, { num: "p95" }, { num: "min" }, { num: "max" }],
+        rows.map(({ cells, found }) => h("tr", null, cells.map((cell) => h("td", null, cell)), h("td", { class: "num" }, found.n), [found.median, found.p95, found.min, found.max].map((value) => h("td", { class: "num" }, ms(value))))))));
+    const RULE = "A median needs 5 values and a p95 needs 20. Below that there is a dash.";
+
+    function times(report) {
+      const steps = M.timesOf(report).filter(({ values }) => values.length > 0);
+      if (steps.length === 0) return null;
+      const { badge } = M.origin(report);
+      const found = steps.map((step) => ({ ...step, found: M.distribution(step.values.map(({ value }) => value)) }));
+      return h("section", { "aria-labelledby": "times-title" },
+        h("header", null, h("h2", { id: "times-title" }, "Measured times"),
+          h("p", null, h("strong", null, badge), badge === "LIVE" ? ". One dot is one measurement in this report." : ". One dot is one measurement in this report. These are no times of microVMs.")),
+        h("div", { class: "key" }, h("span", { class: "fork" }, "one replay"), h("span", { class: "bar" }, "median")),
+        plot(`Measured times, ${badge}`, found.map(({ label, values, found: { n, median } }) => ({ name: label, small: `${n} values, median ${ms(median)}`, series: "fork", median, values: values.map(({ value, run }) => ({ value, says: `replay ${run}: ${ms(value)}` })) })), Math.max(...found.map((each) => each.found.max))),
+        numbers(RULE, ["Step"], found.map((each) => ({ cells: [each.label], found: each.found }))));
+    }
+
+    function evidenceView(report) {
+      const { body: { isolation, problems: why }, evidence, run, digest } = report;
+      const { cleanup, counterfactuals } = evidence;
+      const unchanged = (is) => (is ? "same process, same state as before" : "CHANGED");
+      const facts = [
+        ["Source program", isolation ? unchanged(isolation.sourceUnchanged) : "not checked"],
+        ["Branch that was left alone", isolation ? unchanged(isolation.bystanderUnchanged) : "not checked"],
+        ["Replays", `${counterfactuals.length}, at most ${evidence.mostBranchesAtOnce} at once`],
+        ["Removed", plural(cleanup.removed.length, "resource")],
+        ["Left behind", cleanup.left.length === 0 ? "nothing" : cleanup.left.map(({ id, why: reason }) => `${id}: ${reason}`).join("; ")],
+        ["Run", `${run.id}, Node ${run.node}, ${run.platform}`],
+      ];
+      const purposes = [...new Set(counterfactuals.map(({ purpose }) => purpose))];
+      const body = h("tbody");
+      const more = h("button", { type: "button", class: "button", on: { click: () => list(chosen, shown + 200) } }, "Show more");
+      let chosen = null;
+      let shown = 0;
+      const buttons = [null, ...purposes].map((purpose) => ({ purpose, chip: h("button", { type: "button", class: "chip", on: { click: () => list(purpose, 200) } }, purpose === null ? `all ${counterfactuals.length}` : `${PURPOSES[purpose]} ${counterfactuals.filter((row) => row.purpose === purpose).length}`) }));
+      function list(purpose, count) {
+        chosen = purpose;
+        shown = count;
+        const rows = counterfactuals.filter((row) => purpose === null || row.purpose === purpose);
+        for (const each of buttons) each.chip.setAttribute("aria-pressed", String(each.purpose === purpose));
+        more.hidden = rows.length <= count;
+        fill(body, rows.slice(0, count).map((row) => h("tr", null,
+          h("td", { class: "num" }, row.run), h("td", null, PURPOSES[row.purpose]), h("td", null, h("span", { class: "mono wide" }, row.kept.join(" ") || "none")),
+          h("td", null, tag(row.verdict), row.reason !== null && h("div", { class: "muted" }, row.reason)),
+          h("td", null, mono(row.branch.id ?? row.branch.name), row.branch.disk !== null && [" ", mono(row.branch.disk)]), h("td", null, mono(row.instance ?? "none")), h("td", null, mono(row.fingerprint?.slice(0, 12) ?? "none")),
+          h("td", { class: "num" }, `${ms(row.ms.fork)} / ${ms(row.ms.replay)} / ${ms(row.ms.release)}`),
+          h("td", null, row.cleanup.left.length === 0 ? `${row.cleanup.removed.length} removed` : `LEFT: ${row.cleanup.left.map(({ id }) => id).join(" ")}`))));
+      }
+      list(null, 200);
+      const heads = [{ num: "Replay" }, "Purpose", "Events replayed", "Result", "Branch", "Process", "Observation", { num: "Fork / replay / removal" }, "Cleanup"];
+      return h("section", { "aria-labelledby": "evidence-title" },
+        h("header", null, h("h2", { id: "evidence-title" }, "Evidence and cleanup")),
+        h("dl", { class: "facts" }, facts.map(([name, value]) => h("div", null, h("dt", null, name), h("dd", null, value)))),
+        why.length > 0 && h("div", null, h("h3", null, "Problems in the report"), h("ul", { class: "plain" }, why.map((each) => h("li", null, each)))),
+        h("details", null, h("summary", null, `Every replay (${counterfactuals.length})`),
+          h("div", { class: "row" }, buttons.map(({ chip }) => chip)),
+          h("div", { class: "scroll tall", tabindex: "0", role: "region", "aria-label": "Every replay" }, h("table", null, h("thead", null, h("tr", null, heads.map((head) => h("th", { scope: "col", class: head.num ? "num" : null }, head.num ?? head)))), body)), more),
+        h("details", null, h("summary", null, "Digests"), h("p", null, "Conclusions: ", mono(digest)), h("p", null, "Evidence: ", mono(report.evidenceDigest)), h("p", null, "Source process: ", mono(evidence.sourceInstance ?? "none"))));
+    }
+
+    function benchmarkView(item) {
+      const { report } = item;
+      const { body, evidence } = report;
+      const { badge } = M.origin(report);
+      const parts = M.armsOf(report);
+      const most = Math.max(0, ...parts.flatMap(({ arms }) => arms.flatMap(({ samples }) => samples.map(({ value }) => value))));
+      const comparison = M.comparisonOf(report);
+      const nameOf = ({ workload, unit }) => (workload === null ? "The incident's own warm-up" : `Warm-up of ${workload.toLocaleString("en-US")} ${unit ?? ""}`);
+      const measured = parts.filter(({ arms }) => arms.every(({ total }) => total !== null));
+      const replays = evidence.samples.flatMap((sample) => sample.replays);
+      const left = [...evidence.cleanup.left, ...evidence.samples.flatMap((sample) => [...sample.cleanup.left, ...sample.replays.flatMap((each) => each.cleanup.left)])];
+      return h("section", { "aria-labelledby": "benchmark-title" },
+        h("header", null, h("h2", { id: "benchmark-title" }, "Benchmark: fork a warm program, or start again each time"), originOf(item, "benchmark"),
+          h("p", null, `${body.trace.title}. ${plural(body.settings.pairs, "pair")} of samples for each warm-up, taking turns in going first, ${body.settings.parallel} at once. A sample runs from nothing to every selection answered and everything removed.`)),
+        comparison === null
+          ? h("p", null, h("strong", null, "Not compared: "), evidence.comparison.withheld, ".")
+          : h("ul", { class: "plain" }, comparison.map((each) => h("li", null, `${nameOf(each)}: `, each.ratio === null ? "too few pairs to compare." : `starting again took ${each.ratio} times as long by the medians, and forking was faster in ${each.won} of ${each.pairs} pairs. Measured for this trace on this cluster, and no promise for others.`))),
+        measured.length > 0 && h("div", { class: "key" }, h("span", { class: "fork" }, "fork, one sample"), h("span", { class: "restart" }, "start again, one sample"), h("span", { class: "bar" }, "median")),
+        measured.map((part) => h("div", null, h("h3", null, `${nameOf(part)}, ${plural(part.selections, "selection")}`),
+          plot(`${nameOf(part)}, total time of a sample, ${badge}`, part.arms.map(({ arm, samples, total }) => ({
+            name: arm === "fork" ? "Fork" : "Start again", small: `${total.n} samples, median ${ms(total.median)}`, series: arm, median: total.median,
+            values: samples.map(({ value, pair, first }) => ({ value, says: `pair ${pair}, ${first ? "first" : "second"}: ${ms(value)}` })),
+          })), most))),
+        measured.length > 0 && numbers(`Total and stages, worked out here from the raw samples. ${RULE}`, ["Warm-up", "Arm", "Stage"], measured.flatMap((part) => part.arms.flatMap(({ arm, total, stages }) => [["Total", total], ...stages.map(([stage, found]) => [STAGES[stage], found])].map(([stage, found]) => ({ cells: [part.workload === null ? "own" : part.workload.toLocaleString("en-US"), arm === "fork" ? "Fork" : "Start again", stage], found }))))),
+        h("p", null, body.equivalent && replays.every(({ asPlanned }) => asPlanned) ? `Both arms gave the same answers: all ${replays.length} replays had the verdict and the observation of the diagnosis before them.` : "It was not shown that both arms give the same answers.", ` ${left.length === 0 ? "Nothing was left behind." : `${left.length} resources were not removed when they should have been.`}`),
+        body.problems.length > 0 && h("ul", { class: "plain" }, body.problems.map((each) => h("li", null, each))));
+    }
+
+    function limits() {
+      return h("section", { "aria-labelledby": "limits-title" }, h("header", null, h("h2", { id: "limits-title" }, "What this does not show")),
+        h("ul", { class: "plain" },
+          h("li", null, "Needed is not guilty. An event can be needed for the failure without being the bug."),
+          h("li", null, "It holds for parts of this trace, in this order, from this state and with this seed. Another trace can have another cause."),
+          h("li", null, "The incidents are synthetic, and the programs are written for the tool's scheduler. It does not debug any program on its own."),
+          h("li", null, "A digest finds a changed file. It does not say who wrote it.")));
+    }
+
+    function render() {
+      if (playing !== null) window.clearTimeout(playing);
+      playing = null;
+      const { diagnosis, benchmark } = loaded;
+      if (diagnosis === null && benchmark === null) return;
+      const parts = diagnosis === null ? [h("h1", { class: "sr" }, "RewindLens benchmark")] : [originOf(diagnosis, "diagnosis"), hero(diagnosis.report), traceView(diagnosis.report), proof(diagnosis.report), repairs(diagnosis.report), times(diagnosis.report)];
+      if (benchmark !== null) parts.push(benchmarkView(benchmark));
+      if (diagnosis !== null) parts.push(evidenceView(diagnosis.report));
+      fill(main, parts, limits());
+    }
+
+    /** Takes what it can read. A file that cannot be read says why, and leaves what is on the page alone. */
+    function take(files) {
+      const refused = [];
+      for (const { name, source } of files) {
+        try {
+          const { kind, report, intact } = M.read(source);
+          loaded[kind] = { report, intact };
+        } catch (error) {
+          refused.push(h("p", null, h("strong", null, name), " was not opened. ", error instanceof M.ReportError ? error.message : "It could not be read."));
+        }
+      }
+      fill(problems, refused);
+      problems.hidden = refused.length === 0;
+      render();
+    }
+    async function open(files) {
+      const read = [...files].slice(0, 8).map(async (file) => ({ name: file.name, source: file.size > M.MOST_BYTES ? " ".repeat(M.MOST_BYTES + 1) : await file.text() }));
+      take(await Promise.all(read));
+    }
+
+    for (const input of document.querySelectorAll("input[type=file]")) {
+      input.addEventListener("change", async () => {
+        await open(input.files);
+        input.value = "";
+      });
+    }
+    const hover = (event, over) => {
+      event.preventDefault();
+      document.body.classList.toggle("dragging", over);
+    };
+    document.addEventListener("dragover", (event) => hover(event, true));
+    document.addEventListener("dragleave", (event) => hover(event, false));
+    document.addEventListener("drop", (event) => {
+      hover(event, false);
+      void open(event.dataTransfer.files);
+    });
+
+    const embedded = JSON.parse(document.getElementById("embedded").textContent);
+    if (embedded !== null) take(embedded);
+    return { take, open };
+  }
+
+  return Object.freeze({ start });
+})();
+if (typeof document !== "undefined") RewindApp.start({ document, window });
+</script>
+</body>
+</html>

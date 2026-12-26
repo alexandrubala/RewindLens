@@ -5,7 +5,7 @@ import type { FileSet } from "../core/manifest.ts";
 import { assertRelativePath } from "../core/paths.ts";
 
 /**
- * Where a repair came from. ForkLab reports what the manifest declares and cannot check it: `fixture` means written in
+ * Where a repair came from. RewindLens reports what the manifest declares and cannot check it: `fixture` means written in
  * advance with the repository, and says nothing about what an agent can repair.
  */
 export type Provenance =

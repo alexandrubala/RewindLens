@@ -3,6 +3,7 @@ import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
 import type { SmokeCheck } from "../live/smoke.ts";
+import type { Sample } from "../benchmark/sample.ts";
 import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
 import type { Reduction } from "../causal/search.ts";
 import type { Failure } from "../causal/trace.ts";
@@ -39,6 +40,11 @@ export interface EventData {
   "intervention.judged": InterventionResult;
   "isolation.checked": { sourceUnchanged: boolean; bystanderUnchanged: boolean };
   "diagnosis.finished": { outcome: "diagnosed" | "not-reproduced" | "inconclusive"; digest: string };
+  /** From a benchmark, beside those of the diagnosis that plans it. */
+  "benchmark.started": { incident: string; workloads: (number | null)[]; pairs: number; parallel: number };
+  "benchmark.planned": { workload: number | null; selections: number; diagnosisDigest: string };
+  "sample.finished": Sample;
+  "benchmark.finished": { outcome: "measured" | "inconclusive"; digest: string };
   "run.finished": { outcome: "conclusive" | "inconclusive"; accepted: string[]; digest: string };
 }
 

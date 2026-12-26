@@ -20,9 +20,9 @@ export interface VirtaxProviderOptions extends VirtaxRunOptions {
 /**
  * Virtax, through the calls its TypeScript SDK documents (virtax 0.1.21) and no others.
  *
- * NOT YET RUN AGAINST A CLUSTER. It compiles against the published types and passes its tests on the vendor's fake
- * control plane, which has no machines behind it. `forklab smoke --live` is what settles, on a cluster, whether memory
- * and disk are carried into a fork, whether `node` is found by `exec`, and whether egress is closed. Still open then:
+ * The earlier experiment's specific provider path is not yet tried live. The shared capture/fork path passed the smoke test
+ * on a real cluster; the causal diagnosis path also ran checkout and inventory. The vendor fake has no machines.
+ * Still open:
  *
  * TODO(live): how `exec` reports a command its own `timeout` ended. See `VirtaxRun.exec` for what is assumed.
  */

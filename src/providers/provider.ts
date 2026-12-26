@@ -45,7 +45,7 @@ export interface CleanupReceipt {
 }
 
 /**
- * What ForkLab needs of a place that runs machines. Paths are relative to the machine's workspace, which is also the
+ * What RewindLens needs of a place that runs machines. Paths are relative to the machine's workspace, which is also the
  * directory commands run in. Every method rejects on an infrastructure failure; a command that merely exits non-zero,
  * or runs out of time, is an ordinary `ExecResult`.
  */
