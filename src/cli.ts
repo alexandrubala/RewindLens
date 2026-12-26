@@ -20,6 +20,7 @@ import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
 import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { redact } from "./core/redact.ts";
+import { interruptible, outliveReaders } from "./core/interruptible.ts";
 import { UsageError } from "./core/usage-error.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
@@ -29,7 +30,8 @@ import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, type Incident } from "./incidents/incident.ts";
 import { DEFAULT_IMAGE, settingsFrom } from "./live/settings.ts";
-import { ContainerLab, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
+import { CONTAINER_LABEL, ContainerLab, containersOf, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
+import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers.ts";
 import { MockLab } from "./providers/mock/mock-lab.ts";
 import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
@@ -60,6 +62,7 @@ and finds out which events the failure needs.
   node src/cli.ts publish <diagnosis>      write a copy of a diagnosis without the names of machines, processes and clusters.
                                            Words of your own in it have to be read first: --reviewed <digest of the draft>
   node src/cli.ts smoke --live [options]   on a real Virtax cluster: show that forks carry RAM and disk
+  node src/cli.ts leftovers [options]      list what carries the label of any run, here in Docker or on a cluster. It removes nothing
 
 Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
@@ -86,7 +89,10 @@ Options for diagnose, reproduce, benchmark and run
 Options for smoke
   --live                required. The test makes three microVMs on the cluster, and removes them
 
-Options for all of them
+Options for leftovers
+  --provider <name>     container (default) or virtax
+
+Options for all that run something
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
   --image <reference>   with a cluster: an OCI image with Node 22 (default ${DEFAULT_IMAGE}).
@@ -98,7 +104,7 @@ A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment,
 Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
-  2  refused, and nothing was done          4  something could not be removed
+  2  refused, and nothing was done          4  something could not be removed, or leftovers found something
   3  inconclusive, or ended early, or       5  verify found a difference
      verify could not compare the two`;
 
@@ -135,23 +141,6 @@ const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")
 const clean = <Value>(value: Value): Value => redact(value, process.env["VIRTAX_API_KEY"]);
 
 const toStdout: EventSink = (event) => void process.stdout.write(`${JSON.stringify(clean(event))}\n`);
-
-/** Turns the first Ctrl-C into a request to stop, so that what was made is removed. */
-async function interruptible<Result>(work: (signal: AbortSignal) => Promise<Result>): Promise<Result> {
-  const stop = new AbortController();
-  const onInterrupt = () => {
-    console.error("\nStopping: running commands end first, then everything is removed.");
-    stop.abort(new Error("the run was stopped"));
-  };
-  process.once("SIGINT", onInterrupt);
-  process.once("SIGTERM", onInterrupt);
-  try {
-    return await work(stop.signal);
-  } finally {
-    process.off("SIGINT", onInterrupt);
-    process.off("SIGTERM", onInterrupt);
-  }
-}
 
 /** Opens a provider, and keeps a directory with every event of the run until `work` is done with it. */
 async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
@@ -216,7 +205,8 @@ async function loadLive() {
       import("./providers/virtax/virtax-lab.ts"),
       import("./providers/virtax/pristine-disk.ts"),
     ]);
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine };
+    const { RUN_LABEL } = await import("./providers/virtax/virtax-run.ts");
+    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, RUN_LABEL };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
@@ -508,6 +498,26 @@ async function smoke(args: string[]): Promise<number> {
   });
 }
 
+/** What killed runs may have left behind. It is a list to read, and there is no option that removes anything. */
+async function leftovers(args: string[]): Promise<number> {
+  const { values } = parse(args, false);
+  const list = async (): Promise<[found: Labelled[], where: string, label: string]> => {
+    if (values.provider === "container" || values.provider === "mock") return [await containersOf(), "this computer", CONTAINER_LABEL];
+    if (values.provider !== "virtax") throw new UsageError(`leftovers takes --provider container or virtax, not ${values.provider}`);
+    const settings = settingsFrom(process.env);
+    const live = await loadLive();
+    const { client } = await live.openCluster(settings);
+    try {
+      return [await labelledOn(client, live.RUN_LABEL), "the cluster", live.RUN_LABEL];
+    } finally {
+      await client.close();
+    }
+  };
+  const [found, where, label] = await list();
+  console.log(clean(formatLabelled(found, where, label)));
+  return found.length === 0 ? EXIT.ok : EXIT.leftovers;
+}
+
 async function verify(args: string[]): Promise<number> {
   const { values, positionals } = parse(args, true);
   const [given, ...extra] = positionals;
@@ -735,6 +745,7 @@ async function main([command, ...args]: string[]): Promise<number> {
   if (command === "verify") return await verify(args);
   if (command === "view") return await view(args);
   if (command === "smoke") return await smoke(args);
+  if (command === "leftovers") return await leftovers(args);
   if (command === undefined || command === "help" || command === "--help" || command === "-h") {
     console.log(HELP);
     return EXIT.ok;
@@ -742,6 +753,7 @@ async function main([command, ...args]: string[]): Promise<number> {
   throw new UsageError(`no such command: ${command}`);
 }
 
+outliveReaders();
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {

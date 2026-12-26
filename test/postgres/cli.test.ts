@@ -74,7 +74,7 @@ describe("the PostgreSQL incident on the command line", { concurrency: 3, skip: 
     assert.match(output, /there is no image rewindlens-no-such-image:none on this computer\. Build it first: npm run guest:build/);
   });
 
-  for (const [signal, how] of [["SIGINT", "removes what it made, and says that nothing was found"], ["SIGKILL", "can clean up nothing, and the containers end by themselves"]] as const) {
+  for (const [signal, how] of [["SIGINT", "removes what it made, and says that nothing was found"], ["SIGHUP", "does the same as Ctrl-C"], ["SIGKILL", "can clean up nothing, and the containers end by themselves"]] as const) {
     test(`${signal} in the middle of it: the command ${how}`, async () => {
       let killed = false;
       const { code, output } = await start(["diagnose", "--incident", "orders", "--provider", "container", "--parallel", "2", "--json"], (output, kill) => {
@@ -83,7 +83,7 @@ describe("the PostgreSQL incident on the command line", { concurrency: 3, skip: 
         kill(signal);
       });
       assert.ok(killed, output);
-      if (signal === "SIGINT") {
+      if (signal !== "SIGKILL") {
         assert.equal(code, 3, output);
         assert.match(output, /INCONCLUSIVE/);
         assert.deepEqual(containersOf(runOf(output)), []);

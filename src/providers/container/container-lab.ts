@@ -5,6 +5,7 @@ import type { Adapter } from "../../causal/adapter.ts";
 import type { Branch } from "../../causal/lab.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { END_WITH_PARENT, ended, RebuiltLab } from "../mock/rebuilt-lab.ts";
+import type { Labelled } from "../leftovers.ts";
 import type { CleanupReceipt, ProviderInfo } from "../provider.ts";
 
 const run = promisify(execFile);
@@ -12,6 +13,8 @@ const run = promisify(execFile);
 /** What `npm run guest:build` makes from guest/postgres. Images made before it had users of its own have another name. */
 export const LOCAL_GUEST_IMAGE = "rewindlens-guest-postgres:hardened";
 export const CONTAINER_LABEL = "rewindlens-run";
+/** Longest wait for an answer of Docker itself. One that hangs would keep a run from ever ending. */
+const ASKING_MS = 20_000;
 /** Not published: only what runs in the container can reach it. */
 const PORT = 8080;
 
@@ -112,15 +115,28 @@ export class ContainerLab extends RebuiltLab {
   }
 }
 
+/** The containers of any run on this computer. It only asks. */
+export async function containersOf(): Promise<Labelled[]> {
+  const { stdout } = await run("docker", ["ps", "--all", "--no-trunc", "--format", `{{.ID}} {{.Names}} {{.State}} {{.Label "${CONTAINER_LABEL}"}}`, "--filter", `label=${CONTAINER_LABEL}`], { timeout: ASKING_MS }).catch(notAnswering);
+  return stdout.split("\n").filter((line) => line !== "").map((line) => {
+    const [id = "", name = "", state = "", ...label] = line.split(" ");
+    return { run: label.join(" "), type: "container", id, name, state };
+  });
+}
+
+const notAnswering = (error: unknown): never => {
+  const { code, stderr } = error as { code?: unknown; stderr?: string };
+  if (code === "ENOENT") throw new UsageError("this needs Docker, and there is no `docker` command here");
+  throw new UsageError(`Docker does not answer: ${(stderr || String(error)).trim().split("\n")[0]}`);
+};
+
 /** The id of the image, which is a digest of all that is in it. Says what to do when there is no image or no Docker. */
 export async function localImage(image: string): Promise<string> {
   usable("image reference", IMAGE, image);
   try {
-    return (await run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { timeout: 20_000 })).stdout.trim();
+    return (await run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { timeout: ASKING_MS })).stdout.trim();
   } catch (error) {
-    const { code, stderr } = error as { code?: unknown; stderr?: string };
-    if (code === "ENOENT") throw new UsageError("this needs Docker, and there is no `docker` command here");
-    if (/no such image/i.test(stderr ?? "")) throw new UsageError(`there is no image ${image} on this computer. Build it first: npm run guest:build`);
-    throw new UsageError(`Docker does not answer: ${(stderr ?? String(error)).trim().split("\n")[0]}`);
+    if (/no such image/i.test((error as { stderr?: string }).stderr ?? "")) throw new UsageError(`there is no image ${image} on this computer. Build it first: npm run guest:build`);
+    return notAnswering(error);
   }
 }

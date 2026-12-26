@@ -178,18 +178,45 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.ok([noEnv, notLive, elsewhere, unreachable].every(({ output }) => !output.includes(KEY)));
   });
 
-  test("Ctrl-C and even kill -9 leave no process behind", async () => {
-    for (const signal of ["SIGINT", "SIGKILL"] as const) {
+  test("Ctrl-C, kill, a hang-up and even kill -9 leave no process behind", async () => {
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGKILL"] as const) {
       let sent = false;
       const { code, output, pid } = await start({}, ["diagnose", "--json"], (seen, group) => {
         if (sent || !seen.includes('"counterfactual.finished"')) return;
         sent = true;
         // Ctrl-C reaches the whole group. A kill reaches only the command, which then cannot clean up.
         process.kill(signal === "SIGINT" ? -group : group, signal);
+        // A terminal that closes sends one, and so does the shell in it.
+        if (signal === "SIGHUP") setTimeout(() => process.kill(group, signal), 5);
       });
-      assert.equal(code, signal === "SIGINT" ? 3 : null, output.slice(-2000));
-      if (signal === "SIGINT") assert.match(output, /the run was stopped/);
+      assert.equal(code, signal === "SIGKILL" ? null : 3, output.slice(-2000));
+      if (signal !== "SIGKILL") {
+        assert.match(output, /the run was stopped/);
+        assert.match(output, /"type":"cleanup\.finished"[^\n]*"left":\[\]/);
+        assert.match(output, /Outcome +INCONCLUSIVE/);
+      }
       assert.equal(await gone(pid), true, signal);
     }
+  });
+
+  test("a terminal that goes away with its output does not keep a run from cleaning up", async () => {
+    const child = spawn(process.execPath, [join(ROOT, "src/cli.ts"), "diagnose", "--json"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
+    let seen = "";
+    await new Promise<void>((resolve) =>
+      child.stdout.on("data", (chunk) => {
+        seen += chunk;
+        if (seen.includes('"counterfactual.finished"')) resolve();
+      }),
+    );
+    // Nobody reads any more, so every write from here on fails.
+    child.stdout.destroy();
+    child.stderr.destroy();
+    process.kill(child.pid!, "SIGHUP");
+    assert.equal(await ended, 3);
+    assert.equal(await gone(child.pid!), true);
+    const { runId } = JSON.parse(seen.split("\n")[0]!) as { runId: string };
+    const log = await readFile(join(ROOT, ".forklab/diagnoses", runId, "events.jsonl"), "utf8");
+    assert.match(log, /"type":"cleanup\.finished"[^\n]*"left":\[\]/);
   });
 });

@@ -71,7 +71,8 @@ still works and can still be repaired. It runs in local containers.
 - **An address without `https` is not encrypted.** `VIRTAX_API` with a bare address goes to port 7400 as plain text, the key
   included. Use it from the server itself or a private network, and keep that port closed to everybody else.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.
-- **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax go by the run's label.
+- **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax go by the run's label:
+  `node src/cli.ts leftovers --provider virtax` lists what has one, and removes nothing.
 
 ## Before a report gets out
 

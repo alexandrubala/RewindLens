@@ -505,8 +505,16 @@ It takes the same proof.
 ### 8. Check that nothing is left
 
 Everything RewindLens makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
-only what carries the label of its own run, then asks the cluster again and reports what is still there. If RewindLens
-itself was killed, look for yourself:
+only what carries the label of its own run, then asks the cluster again and reports what is still there. It runs after
+Ctrl-C, after `kill`, and when the terminal or the SSH connection goes away. If RewindLens itself was killed with `kill -9`,
+or the computer went down, look for yourself:
+
+```bash
+node src/cli.ts leftovers --provider virtax
+```
+
+It lists what carries the label of any run, those that are still going included, and removes nothing. Exit code 4 says that
+there is something. Without `--provider` it lists the containers on this computer. The same with the vendor's own command:
 
 ```bash
 vx machine list --label forklab-run=<run>
