@@ -27,7 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/alexandrubala/rewindlens-guest-postgres:pg17.12-node22.24.0-${GITHUB_SHA:0:12}"
-          docker build --platform linux/amd64 --build-arg SOURCE_DATE_EPOCH=0 --label org.opencontainers.image.source=https://github.com/alexandrubala/RewindLens --tag "$image" guest/postgres
+          # ECR returned HTTP 429 on the hosted runner; Docker Hub has the identical pinned digests.
+          sed s@public.ecr.aws/docker/library/@docker.io/library/@g guest/postgres/Dockerfile | docker build --file - --platform linux/amd64 --build-arg SOURCE_DATE_EPOCH=0 --label org.opencontainers.image.source=https://github.com/alexandrubala/RewindLens --tag "$image" guest/postgres
           docker run --rm --network none "$image" node --version
           docker run --rm --network none "$image" postgres --version
           echo "IMAGE=$image" >> "$GITHUB_ENV"
