@@ -79,7 +79,12 @@ Reports under `.forklab/` are private. They name machines, processes, connection
 
 `publish` writes a copy field by field. It publishes on its own only when every word in it is known to be made up: the
 application, the data beside it, the trace, the repairs and the errors have to be those of this repository, which are held by
-digests in [`src/evidence/known.ts`](src/evidence/known.ts). For anything else, such as an incident of your own, it writes a draft to
+digests in [`src/evidence/known.ts`](src/evidence/known.ts). Then every single text in the copy, down to a note, a reason, a
+check or a run's id, has to be one that these applications and RewindLens itself are known to write. The sentences are in
+[`src/evidence/words.ts`](src/evidence/words.ts). What has no name in the copy's own form is left out, and a value of another
+kind than its name says refuses the whole. A digest that fits decides nothing here: anybody can seal a changed report anew.
+
+For anything else, such as an incident of your own, it writes a draft to
 `.forklab/drafts/` and says what it does not know. Read all of it. Then `--reviewed <digest>` publishes that very text and no other.
 
 In both cases it refuses what looks like an address, a path, an id, a token or a password. **That search knows forms, not

@@ -2,9 +2,9 @@ import type { DiagnosisReport } from "../causal/report.ts";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { incidentIds, incidentOf } from "../incidents/index.ts";
 import { patched, readTrace, tracePath, type Incident } from "../incidents/incident.ts";
-import { ContainerLab } from "../providers/container/container-lab.ts";
-import { MockLab } from "../providers/mock/mock-lab.ts";
 import type { Trace } from "../causal/trace.ts";
+import type { Vocabulary } from "./reading.ts";
+import { vocabularyOf } from "./words.ts";
 
 /**
  * The four incidents of this repository, whose every word was made up and read before it was written here. `words` is a digest
@@ -29,11 +29,6 @@ const REVIEWED: Readonly<Record<string, { readonly words: string; readonly guest
   },
 };
 
-/** What the engine itself says when it ends early. Any other problem can hold the words of a cluster, a program or a file. */
-const OWN_WORDS = /^the search ended early: the (?:budget of \d+ replays|limit of \d+ ms) is used up$/;
-
-const LABELS: readonly string[] = [new MockLab().info.label, ContainerLab.label, "Virtax cluster"];
-
 const about = ({ id, title, hypothesis, provenance }: { id: string; title: string; hypothesis: string; provenance: string }) => ({ id, title, hypothesis, provenance });
 
 export const wordsOf = ({ id, title, app, interventions }: Incident, trace: Trace): string => digestOf({ id, title, app: sha256(app), trace, interventions: interventions.map((each) => ({ ...about(each), edits: each.edits })) });
@@ -44,14 +39,21 @@ export const isReviewed = (id: string): boolean => Object.hasOwn(REVIEWED, id) &
 /** Whether what runs beside the application, with this digest, was read too. */
 export const isReviewedGuest = (id: string, guestSha256: string): boolean => Object.hasOwn(REVIEWED, id) && REVIEWED[id]!.guests.includes(guestSha256);
 
+/** Every word that a report about this incident can hold and that was read. Null for an incident that is not one of ours, or not any more. */
+export const wordsReadOf = (id: string): Vocabulary | null => (isReviewed(id) ? vocabularyOf(incidentOf(id), readTrace(tracePath(id))) : null);
+
 /**
  * Where a report has words that nobody is known to have read: an application, a trace, a repair or an error of somebody's own.
  * They can hold a customer's name, an address or a secret in a form that no filter knows. None means that all of its words
  * come from the four incidents of this repository.
+ *
+ * This compares what a report is about as a whole. Each single text in what would be published is held against
+ * `wordsReadOf` as well, by `release`, which alone decides.
  */
 export function unreviewedIn({ body, evidence }: DiagnosisReport): string[] {
   const { incident, trace } = body;
-  if (!isReviewed(incident.id)) return ["the incident is none of this repository's, or was changed here"];
+  const words = wordsReadOf(incident.id);
+  if (words === null) return ["the incident is none of this repository's, or was changed here"];
   const ours = incidentOf(incident.id);
   const recording = readTrace(tracePath(ours.id));
   const found: string[] = [];
@@ -61,11 +63,11 @@ export function unreviewedIn({ body, evidence }: DiagnosisReport): string[] {
   same("the application is another one than this repository's", incident.synthetic === true && incident.title === ours.title && incident.appSha256 === sha256(ours.app));
   same("what runs beside the application, with its data, is another version than those that were read", isReviewedGuest(ours.id, incident.guestSha256));
   const known = new Set(recording.events.map((event) => canonicalJson(event)));
-  same("the trace is not a part of this repository's", trace.title === recording.title && canonicalJson(trace.failure) === canonicalJson(recording.failure) && trace.events.every((event) => known.has(canonicalJson(event))));
+  same("the trace is not a part of this repository's", canonicalJson({ ...trace, events: [] }) === canonicalJson({ ...recording, events: [] }) && trace.events.every((event) => known.has(canonicalJson(event))));
   const repairs = new Set(ours.interventions.map((each) => canonicalJson({ ...about(each), patchedSha256: sha256(patched(ours.app, each)) })));
   same("a repair is not one of this repository's", body.interventions.every((each) => repairs.has(canonicalJson({ ...about(each), patchedSha256: each.patchedSha256 }))));
-  same("where it ran has a name that is not one of RewindLens's own", LABELS.includes(body.provider.label));
-  same("it names a problem in words that are not RewindLens's own", body.problems.every((problem) => OWN_WORDS.test(problem)) && (body.search?.problem ?? null) === null);
+  same("where it ran has a name that is not one of RewindLens's own", words.provider(body.provider.label));
+  same("it names a problem in words that are not RewindLens's own", body.problems.every(words.problem) && (body.search?.problem ?? null) === null);
   const reset = body.reset === null ? [] : [body.reset.strict, body.reset.lenient, body.reset.recorded];
   same("a replay ended in an error, and its reason is in there", [...evidence.counterfactuals, ...reset].every(({ verdict, reason }) => verdict !== "inconclusive" || reason === null));
   return found;
