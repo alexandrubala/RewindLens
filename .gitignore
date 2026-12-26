@@ -1,0 +1,7 @@
+node_modules/
+.npm-cache/
+.forklab/
+.env
+.env.*
+*.log
+.DS_Store

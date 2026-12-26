@@ -1,0 +1,15 @@
+{
+  "id": "dedupe-by-amount",
+  "title": "Skip a payment that looks like a duplicate",
+  "hypothesis": "Customers are charged twice for the same amount, so a charge that matches the customer and the amount must be a duplicate.",
+  "provenance": {
+    "kind": "fixture",
+    "note": "written in advance as a ForkLab test fixture, with the planted bug known; no agent produced it from the incident"
+  },
+  "files": [
+    {
+      "path": "app/checkout.mjs",
+      "from": "checkout.mjs"
+    }
+  ]
+}

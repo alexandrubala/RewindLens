@@ -1,0 +1,24 @@
+{
+  "name": "forklab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Time-travel debugging and parallel repair experiments for AI coding agents.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18 <23"
+  },
+  "bin": {
+    "forklab": "src/cli.ts"
+  },
+  "scripts": {
+    "demo": "node src/cli.ts run",
+    "typecheck": "tsc",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "virtax": "0.1.21"
+  }
+}

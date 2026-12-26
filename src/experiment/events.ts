@@ -1,0 +1,69 @@
+import { closeSync, openSync, writeSync } from "node:fs";
+import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
+import type { Provenance } from "./candidate.ts";
+import type { ScenarioResult, Verdict } from "./verdict.ts";
+
+/** What each event type carries. Adding a type here is all it takes to emit it. */
+export interface EventData {
+  "run.started": { subject: string; candidates: string[]; maxParallel: number; provider: ProviderInfo };
+  "source.provisioned": { machine: string };
+  "source.incident-reached": { fingerprint: string };
+  "point.captured": { point: string; of: string };
+  "branch.forked": { machine: string; fingerprint: string; matchesBaseline: boolean };
+  "candidate.patched": { files: string[]; provenance: Provenance["kind"] };
+  "scenario.finished": { result: ScenarioResult; durationMs: number; stderr: string };
+  "control.judged": { reproduced: boolean; problems: string[] };
+  "candidate.judged": { verdict: Verdict; reasons: string[] };
+  "baseline.rechecked": { sourceUnchanged: boolean; lateForkMatches: boolean };
+  "cleanup.finished": CleanupReceipt;
+  "run.failed": { message: string };
+  "run.finished": { outcome: "conclusive" | "inconclusive"; accepted: string[]; digest: string };
+}
+
+export type EventType = keyof EventData;
+
+export type ForkLabEvent = {
+  [Type in EventType]: {
+    readonly v: 1;
+    readonly seq: number;
+    readonly at: string;
+    readonly runId: string;
+    /** On every line, so no excerpt of a stream can pass for a live run. */
+    readonly provider: ProviderInfo["kind"];
+    readonly live: boolean;
+    readonly type: Type;
+    readonly branch?: string;
+    readonly data: EventData[Type];
+  };
+}[EventType];
+
+export type EventSink = (event: ForkLabEvent) => void;
+export type Emit = <Type extends EventType>(type: Type, data: EventData[Type], branch?: string) => void;
+
+export function eventStream(
+  options: { runId: string; provider: ProviderInfo; now?: () => Date },
+  sinks: readonly EventSink[],
+): Emit {
+  const now = options.now ?? (() => new Date());
+  let seq = 0;
+  return (type, data, branch) => {
+    const event = {
+      v: 1,
+      seq: ++seq,
+      at: now().toISOString(),
+      runId: options.runId,
+      provider: options.provider.kind,
+      live: options.provider.live,
+      type,
+      ...(branch === undefined ? {} : { branch }),
+      data,
+    } as ForkLabEvent;
+    for (const sink of sinks) sink(event);
+  };
+}
+
+/** Appends one JSON object per line. Writes are synchronous, so a crash loses no event already emitted. */
+export function jsonlFile(path: string): { sink: EventSink; close: () => void } {
+  const file = openSync(path, "a");
+  return { sink: (event) => void writeSync(file, `${JSON.stringify(event)}\n`), close: () => closeSync(file) };
+}

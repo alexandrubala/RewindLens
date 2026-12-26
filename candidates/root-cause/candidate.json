@@ -1,0 +1,15 @@
+{
+  "id": "root-cause",
+  "title": "Resume an attempt whose outcome is unknown",
+  "hypothesis": "A lost gateway response is treated as a failed attempt, so the retry reserves stock again and charges under a new reference. The retry must resume the same attempt.",
+  "provenance": {
+    "kind": "fixture",
+    "note": "written in advance as a ForkLab test fixture, with the planted bug known; no agent produced it from the incident"
+  },
+  "files": [
+    {
+      "path": "app/checkout.mjs",
+      "from": "checkout.mjs"
+    }
+  ]
+}

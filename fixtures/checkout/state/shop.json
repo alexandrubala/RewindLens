@@ -1,0 +1,10 @@
+{
+  "catalog": {
+    "LAMP": { "price": 4200 },
+    "MUG": { "price": 1200 },
+    "TEAPOT": { "price": 3000 }
+  },
+  "stock": { "LAMP": 5, "MUG": 10, "TEAPOT": 10 },
+  "attempts": {},
+  "orders": []
+}

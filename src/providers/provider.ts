@@ -1,0 +1,63 @@
+import type { FileSet, Manifest } from "../core/manifest.ts";
+
+export interface ProviderInfo {
+  readonly kind: "mock" | "virtax";
+  /** Shown to people wherever results appear. */
+  readonly label: string;
+  /** True only when machines are real microVMs on a real cluster. */
+  readonly live: boolean;
+  /** Whether a point holds memory and running processes, or files alone. */
+  readonly capturesMemory: boolean;
+}
+
+export interface Machine {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface Point {
+  readonly id: string;
+  readonly name: string;
+  readonly of: string;
+}
+
+export interface ExecRequest {
+  readonly command: readonly string[];
+  readonly input?: string;
+  readonly timeoutMs: number;
+}
+
+export interface ExecResult {
+  /** Null when the command was ended by a signal, a timeout included. */
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly timedOut: boolean;
+}
+
+export interface CleanupReceipt {
+  readonly removed: string[];
+  /** What could not be removed, and why. Never empty silently: a leak has to be visible. */
+  readonly left: { readonly id: string; readonly why: string }[];
+}
+
+/**
+ * What ForkLab needs of a place that runs machines. Paths are relative to the machine's workspace, which is also the
+ * directory commands run in. Every method rejects on an infrastructure failure; a command that merely exits non-zero,
+ * or runs out of time, is an ordinary `ExecResult`.
+ */
+export interface ForkProvider {
+  readonly info: ProviderInfo;
+  /** Makes the source machine with these files in its workspace. */
+  provision(name: string, files: FileSet): Promise<Machine>;
+  /** Freezes the machine as it is now. The point never changes afterwards. */
+  capture(machine: Machine, name: string): Promise<Point>;
+  /** Starts an independent machine that carries on from the point. */
+  fork(point: Point, name: string): Promise<Machine>;
+  write(machine: Machine, files: FileSet): Promise<void>;
+  exec(machine: Machine, request: ExecRequest): Promise<ExecResult>;
+  /** Reads the workspace back from outside the command that ran in it. */
+  evidence(machine: Machine): Promise<Manifest>;
+  /** Removes everything this provider made, and nothing else. Safe to call twice. */
+  cleanup(): Promise<CleanupReceipt>;
+}

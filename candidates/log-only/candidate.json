@@ -1,0 +1,15 @@
+{
+  "id": "log-only",
+  "title": "Log payments without an answer",
+  "hypothesis": "The gateway is unreliable, and a warning will show how often it loses an answer. (Changes no behaviour.)",
+  "provenance": {
+    "kind": "fixture",
+    "note": "written in advance as a ForkLab test fixture, with the planted bug known; no agent produced it from the incident"
+  },
+  "files": [
+    {
+      "path": "app/checkout.mjs",
+      "from": "checkout.mjs"
+    }
+  ]
+}

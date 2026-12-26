@@ -1,0 +1,75 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { TestContext } from "node:test";
+import type { Candidate } from "../../src/experiment/candidate.ts";
+import { loadCandidates } from "../../src/experiment/candidate.ts";
+import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
+import { runExperiment, type ExperimentOptions } from "../../src/experiment/run.ts";
+import { MockProvider } from "../../src/providers/mock/mock-provider.ts";
+import type { ForkProvider } from "../../src/providers/provider.ts";
+import { checkoutSubject } from "../../src/subjects/checkout.ts";
+
+export const ROOT = resolve(import.meta.dirname, "../..");
+export const CANDIDATES = join(ROOT, "candidates");
+
+/** A directory of the test's own, inside the project, removed when the test ends. */
+export async function temporary(t: TestContext): Promise<string> {
+  const base = join(ROOT, ".forklab/test");
+  await mkdir(base, { recursive: true });
+  // Named after the test, so that a directory left behind says which test left it.
+  const directory = await mkdtemp(join(base, `${t.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").slice(0, 50)}-`));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+export async function mock(t: TestContext): Promise<MockProvider> {
+  return await MockProvider.create(await temporary(t));
+}
+
+/** The same provider with some of its methods replaced, to make infrastructure misbehave. */
+export function altered(provider: ForkProvider, changes: Partial<ForkProvider>): ForkProvider {
+  return {
+    info: provider.info,
+    provision: (...args) => provider.provision(...args),
+    capture: (...args) => provider.capture(...args),
+    fork: (...args) => provider.fork(...args),
+    write: (...args) => provider.write(...args),
+    exec: (...args) => provider.exec(...args),
+    evidence: (...args) => provider.evidence(...args),
+    cleanup: () => provider.cleanup(),
+    ...changes,
+  };
+}
+
+export async function experiment(provider: ForkProvider, options: Partial<Omit<ExperimentOptions, "provider" | "emit">> = {}) {
+  const events: ForkLabEvent[] = [];
+  const result = await runExperiment({
+    provider,
+    subject: options.subject ?? (await checkoutSubject()),
+    candidates: options.candidates ?? (await loadCandidates(CANDIDATES)),
+    maxParallel: options.maxParallel ?? 3,
+    execTimeoutMs: options.execTimeoutMs ?? 20_000,
+    emit: eventStream({ runId: "test", provider: provider.info }, [(event) => events.push(event)]),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  return { ...result, events };
+}
+
+export function candidate(id: string, files: Record<string, string>): Candidate {
+  return {
+    id,
+    title: id,
+    hypothesis: "made for a test",
+    provenance: { kind: "fixture", note: "made for a test" },
+    files: new Map(Object.entries(files).map(([path, text]) => [path, Buffer.from(text)])),
+  };
+}
+
+export async function originalCheckout(): Promise<string> {
+  return Buffer.from((await checkoutSubject()).files.get("app/checkout.mjs")!).toString("utf8");
+}
+
+export function replaceOnce(source: string, from: string, to: string): string {
+  if (source.split(from).length !== 2) throw new Error(`expected exactly one ${JSON.stringify(from)}`);
+  return source.replace(from, () => to);
+}
