@@ -1,44 +1,108 @@
-name: Build PostgreSQL guest image
+name: Publish the PostgreSQL guest image
 
+# Only ever started by a person. The image that is pushed is the file that was tested and scanned, and the job that may
+# push runs nothing but Docker.
 on:
-  push:
-    branches: [v3-postgres, v3-hardening]
-    paths:
-      - 'guest/postgres/**'
-      - '.github/workflows/guest-postgres.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Type "publish" to push the image. With anything else it is built, tested and scanned, and stays here.
+        required: true
+        default: "no"
 
 permissions:
   contents: read
 
 jobs:
-  guest:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  build:
+    name: Build, test and scan
+    needs: check
     if: github.repository == 'alexandrubala/RewindLens'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.keep.outputs.sha256 }}
+    env:
+      LOCAL: rewindlens-guest-postgres:hardened
+      # Trivy 0.77.0, for x86-64.
+      SCANNER: ghcr.io/aquasecurity/trivy@sha256:2549d88efbca87517ad102cbd43e741624b5ecd04cb86fa17798774f5a80844c
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and verify public-software-only guest
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/alexandrubala/rewindlens-guest-postgres:pg17.12-node22.24.0-${GITHUB_SHA:0:12}"
-          # ECR returned HTTP 429 on the hosted runner; Docker Hub has the identical pinned digests.
-          sed s@public.ecr.aws/docker/library/@docker.io/library/@g guest/postgres/Dockerfile | docker build --file - --platform linux/amd64 --build-arg SOURCE_DATE_EPOCH=0 --label org.opencontainers.image.source=https://github.com/alexandrubala/RewindLens --tag "$image" guest/postgres
-          docker run --rm --network none "$image" node --version
-          docker run --rm --network none "$image" postgres --version
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
-      - name: Publish immutable-tag image
+          # AWS's mirror answered hosted runners with 429. Docker Hub has the same images under the same digests.
+          sed s@public.ecr.aws/docker/library/@docker.io/library/@g guest/postgres/Dockerfile | docker build --file - --platform linux/amd64 --build-arg SOURCE_DATE_EPOCH=0 --label org.opencontainers.image.source=https://github.com/alexandrubala/RewindLens --tag "$LOCAL" guest/postgres
+      - name: The versions are the ones its tag will name
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The scanner does not see these two, since they are no packages in the image.
+          test "$(docker run --rm --network none "$LOCAL" node --version)" = "v22.24.0"
+          test "$(docker run --rm --network none "$LOCAL" postgres --version)" = "postgres (PostgreSQL) 17.12"
+      - name: Test this very image
+        run: npm run test:postgres
+      - name: Keep it as one file
+        id: keep
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir out
+          docker save --output out/image.tar "$LOCAL"
+          echo "sha256=$(sha256sum out/image.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Scan it, and list what is in it
+        shell: bash
+        run: |
+          set -euo pipefail
+          trivy() { docker run --rm --volume "$PWD/out:/out" "$SCANNER" image --input /out/image.tar "$@"; }
+          trivy --format cyclonedx --output /out/sbom.cdx.json
+          # Any finding of any severity stops this. A clean list says that nothing is known, and not that nothing is there.
+          trivy --scanners vuln --format json --output /out/findings.json --exit-code 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: guest-postgres
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Push
+    needs: build
+    if: inputs.publish == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guest-postgres
+          path: out
+      - name: Push what was scanned, under a tag that is not there yet
         shell: bash
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SCANNED: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
+          image="ghcr.io/alexandrubala/rewindlens-guest-postgres:pg17.12-node22.24.0-${GITHUB_SHA:0:12}"
+          echo "$SCANNED  out/image.tar" | sha256sum --check
+          docker load --input out/image.tar
+          docker tag rewindlens-guest-postgres:hardened "$image"
+          trap 'docker logout ghcr.io' EXIT
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE"
-          docker buildx imagetools inspect "$IMAGE"
-          docker logout ghcr.io
+          if docker manifest inspect "$image" > /dev/null 2>&1; then echo "$image is there already, and is not replaced"; exit 1; fi
+          docker push "$image"
+          docker buildx imagetools inspect "$image" | tee -a "$GITHUB_STEP_SUMMARY"

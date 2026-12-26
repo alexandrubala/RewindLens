@@ -21,6 +21,7 @@ import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { redact } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
+import { runtimeProblem } from "./core/runtime.ts";
 import { UsageError } from "./core/usage-error.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
@@ -735,6 +736,8 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 async function main([command, ...args]: string[]): Promise<number> {
+  const old = runtimeProblem(process.versions.node);
+  if (old !== null) throw new UsageError(old);
   if (command !== "publish" && args.some((arg) => arg === "--reviewed" || arg.startsWith("--reviewed="))) throw new UsageError("--reviewed belongs to publish");
   if (command !== "benchmark" && args.some((arg) => arg === "--boot" || arg.startsWith("--boot="))) throw new UsageError("--boot belongs to benchmark");
   if (command === "run") return await run(args);

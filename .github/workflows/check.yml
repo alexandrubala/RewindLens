@@ -1,0 +1,50 @@
+name: Check
+
+# Everything that can be shown without a cluster and without the private reports, for every push and pull request.
+# It reads the repository and nothing else: no secret, no package, nothing is published from here.
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: Types, tests, pages in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run demo:check
+      - run: npm run test:local
+        env:
+          # The pages are tested in the Chrome of the runner. Without one this fails, and does not skip.
+          REWIND_BROWSER: required
+
+  postgres:
+    name: Tests on a real PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      # AWS's mirror answered hosted runners with 429. Docker Hub has the same images under the same digests.
+      - run: sed s@public.ecr.aws/docker/library/@docker.io/library/@g guest/postgres/Dockerfile | docker build --file - --build-arg SOURCE_DATE_EPOCH=0 --tag rewindlens-guest-postgres:hardened guest/postgres
+      # Fails without Docker or the image, and does not skip.
+      - run: npm run test:postgres

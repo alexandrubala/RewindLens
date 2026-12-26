@@ -60,7 +60,7 @@ node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/librar
 
 The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its public projection can be rebuilt with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included. The full test suite, including 18 new tests for the projection and recorded-result lookup, passed 197/197.
 
-Needs Node 22.18 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
+Needs Node 22.24.0 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
 
 **1. Find the events the failure needs.**
 
@@ -425,7 +425,7 @@ address bits, all four live smoke checks and both diagnoses above passed. The or
 ### 2. Install RewindLens there
 
 Run it on the server itself, or on a machine in the cluster's own network: a bare address in `VIRTAX_API` is reached on
-port 7400 without TLS. Copy this repository there, then in its folder, with Node 22.18 or later:
+port 7400 without TLS. Copy this repository there, then in its folder, with Node 22.24.0 or later:
 
 ```bash
 npm ci --omit=dev

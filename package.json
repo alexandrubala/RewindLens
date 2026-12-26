@@ -5,7 +5,7 @@
   "description": "Finds out which events a failure needs, by replaying parts of a trace on forks of the moment before it.",
   "type": "module",
   "engines": {
-    "node": ">=22.18 <23"
+    "node": ">=22.24.0 <23"
   },
   "bin": {
     "rewindlens": "src/cli.ts"
@@ -16,8 +16,10 @@
     "guest:build": "docker build --build-arg SOURCE_DATE_EPOCH=0 --tag rewindlens-guest-postgres:hardened guest/postgres",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:local": "node --test \"test/{unit,integration,browser}/*.test.ts\"",
     "test:postgres": "REWIND_POSTGRES=required node --test \"test/postgres/*.test.ts\"",
     "check": "npm run typecheck && npm test",
+    "demo:check": "node scripts/build-demo.ts --check",
     "viewer:seal": "node src/viewer/seal.ts"
   },
   "devDependencies": {
