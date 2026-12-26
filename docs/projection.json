@@ -1,0 +1,2171 @@
+{
+  "schema": "rewind.public-projection/1",
+  "notice": "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof",
+  "incidents": [
+    {
+      "id": "checkout",
+      "title": "Customer A is charged twice for one lamp",
+      "synthetic": true,
+      "origin": {
+        "runId": "20261226T130742Z-415ba209",
+        "startedAt": "2026-12-26T13:07:42.121Z",
+        "durationMs": 222932,
+        "sourceDigest": "9c44724869d72e7b8f2881da6b5aaf71e90c232e719fbd159f29aee2d5c9f0a7",
+        "smokeRunId": "20261226T130609Z-d461a94f"
+      },
+      "seed": 7,
+      "failure": {
+        "invariant": "one-charge-per-order",
+        "subject": "O-1001",
+        "found": 2
+      },
+      "events": [
+        {
+          "id": "e01",
+          "action": "catalog.viewed",
+          "about": "customer-c",
+          "needs": []
+        },
+        {
+          "id": "e02",
+          "action": "customer.submits",
+          "about": "O-1002 customer-b MUG",
+          "needs": []
+        },
+        {
+          "id": "e03",
+          "action": "payment.times-out",
+          "about": "O-1001",
+          "needs": []
+        },
+        {
+          "id": "e04",
+          "action": "risk.approves",
+          "about": "O-1002",
+          "needs": [
+            "e02"
+          ]
+        },
+        {
+          "id": "e05",
+          "action": "health.checked",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "e06",
+          "action": "customer.submits",
+          "about": "O-1001 customer-a LAMP",
+          "needs": []
+        },
+        {
+          "id": "e07",
+          "action": "gateway.answers",
+          "about": "O-1002",
+          "needs": [
+            "e04"
+          ]
+        },
+        {
+          "id": "e08",
+          "action": "gateway.notifies",
+          "about": "O-1001#1",
+          "needs": []
+        },
+        {
+          "id": "e09",
+          "action": "risk.approves",
+          "about": "O-1001",
+          "needs": [
+            "e06"
+          ]
+        },
+        {
+          "id": "e10",
+          "action": "gateway.notifies",
+          "about": "O-1001#1",
+          "needs": [
+            "e08"
+          ]
+        },
+        {
+          "id": "e11",
+          "action": "stock.reported",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "e12",
+          "action": "gateway.answers",
+          "about": "O-1001",
+          "needs": [
+            "e09"
+          ]
+        },
+        {
+          "id": "e13",
+          "action": "customer.submits",
+          "about": "O-1001 customer-a LAMP",
+          "needs": []
+        }
+      ],
+      "suspended": [
+        "checkout of O-1001 by customer-a"
+      ],
+      "claim": "global-minimum",
+      "witness": [
+        "e03",
+        "e06",
+        "e09"
+      ],
+      "reductions": [
+        [
+          "e01",
+          "e02",
+          "e03",
+          "e04",
+          "e05",
+          "e06",
+          "e07",
+          "e08",
+          "e09"
+        ],
+        [
+          "e02",
+          "e03",
+          "e04",
+          "e05",
+          "e06",
+          "e07",
+          "e08",
+          "e09"
+        ],
+        [
+          "e03",
+          "e05",
+          "e06",
+          "e08",
+          "e09"
+        ],
+        [
+          "e03",
+          "e06",
+          "e08",
+          "e09"
+        ],
+        [
+          "e03",
+          "e06",
+          "e09"
+        ]
+      ],
+      "deletions": [
+        {
+          "event": "e03",
+          "kept": [
+            "e06",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 2
+        },
+        {
+          "event": "e06",
+          "kept": [
+            "e03"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "e09",
+          "kept": [
+            "e03",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        }
+      ],
+      "shorter": {
+        "possible": 40,
+        "replayed": 40,
+        "failed": 0
+      },
+      "steps": [
+        {
+          "id": "e03",
+          "notes": [
+            "O-1001 got no answer about O-1001#1 and can be tried again"
+          ]
+        },
+        {
+          "id": "e06",
+          "notes": [
+            "O-1001 asks for a risk check"
+          ]
+        },
+        {
+          "id": "e09",
+          "notes": [
+            "the gateway takes 4200 for O-1001#2"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "kept": [],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e02"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 2,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e06",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e08",
+            "e10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e08",
+            "e11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e08",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e11",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e03",
+            "e04"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04",
+            "e07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e05",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e05",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e06",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e06",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04",
+            "e05",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04",
+            "e06",
+            "e07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e03",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e08",
+            "e10",
+            "e11",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e05",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e05",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e03",
+            "e05",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e04",
+            "e07",
+            "e08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04",
+            "e06",
+            "e07",
+            "e08",
+            "e09"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e05",
+            "e06",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e08",
+            "e10",
+            "e11",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e03",
+            "e04",
+            "e06",
+            "e07",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e06",
+            "e08",
+            "e09",
+            "e10",
+            "e11",
+            "e12",
+            "e13"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e06",
+            "e11",
+            "e13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e06",
+            "e07",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e05",
+            "e06",
+            "e08",
+            "e09",
+            "e10",
+            "e11",
+            "e12",
+            "e13"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e06",
+            "e07",
+            "e08",
+            "e09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "e02",
+            "e04",
+            "e06",
+            "e07",
+            "e08",
+            "e09",
+            "e10",
+            "e11",
+            "e12",
+            "e13"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+        },
+        {
+          "kept": [
+            "e01",
+            "e02",
+            "e03",
+            "e04",
+            "e05",
+            "e06",
+            "e07",
+            "e08",
+            "e09",
+            "e10",
+            "e11",
+            "e12",
+            "e13"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        }
+      ],
+      "freshStart": {
+        "strict": {
+          "verdict": "invalid",
+          "reason": "e03 cannot happen: nothing was waiting for payment:O-1001",
+          "skipped": []
+        },
+        "lenient": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "e03"
+          ]
+        },
+        "recorded": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "e03",
+            "e08"
+          ]
+        }
+      },
+      "repairs": [
+        {
+          "id": "reuse-unknown-reference",
+          "title": "Ask again under the same reference when an outcome is unknown",
+          "hypothesis": "The second charge is possible only because the retry gives the gateway a reference it has never seen.",
+          "verdict": "fixes",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "look-again-before-charging",
+          "title": "Check once more that the order is unpaid, right before charging",
+          "hypothesis": "The gateway's notice had arrived before the second charge, and the checkout did not look.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": false,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "one-reference-per-order",
+          "title": "Drop the attempt number, so that an order has one reference for good",
+          "hypothesis": "With a single reference per order the gateway cannot charge it twice.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": true
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "one-charge-per-customer-and-price",
+          "title": "Never charge a customer the same amount twice",
+          "hypothesis": "A second charge of the same amount to the same customer is a double charge.",
+          "verdict": "regression",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": false,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": false,
+              "reproduces": false
+            }
+          }
+        }
+      ],
+      "replays": {
+        "total": 99,
+        "byPurpose": {
+          "baseline": 2,
+          "confirm": 2,
+          "reduce": 42,
+          "recheck": 4,
+          "exact": 27,
+          "reset": 3,
+          "control": 3,
+          "intervention": 16
+        },
+        "byVerdict": {
+          "reproduces": 14,
+          "clean": 72,
+          "other-failure": 2,
+          "invalid": 11,
+          "inconclusive": 0
+        },
+        "mostAtOnce": 4
+      },
+      "cleanup": {
+        "removed": 204,
+        "left": 0
+      },
+      "isolation": {
+        "sourceUnchanged": true,
+        "bystanderUnchanged": true
+      }
+    },
+    {
+      "id": "inventory",
+      "title": "The last console is sold twice",
+      "synthetic": true,
+      "origin": {
+        "runId": "20261226T131741Z-ed130948",
+        "startedAt": "2026-12-26T13:17:41.303Z",
+        "durationMs": 181596,
+        "sourceDigest": "b284ea1f1c3bbb5617af2919b59849ce739dbc9a9a158398338ffeddde0cfe4f",
+        "smokeRunId": "20261226T130609Z-d461a94f"
+      },
+      "seed": 11,
+      "failure": {
+        "invariant": "no-oversell",
+        "subject": "CONSOLE",
+        "found": 2
+      },
+      "events": [
+        {
+          "id": "i01",
+          "action": "worker.beats",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "i02",
+          "action": "channel.reserves",
+          "about": "R-10 CABLE",
+          "needs": []
+        },
+        {
+          "id": "i03",
+          "action": "channel.reserves",
+          "about": "R-11 CONSOLE",
+          "needs": []
+        },
+        {
+          "id": "i04",
+          "action": "price.changes",
+          "about": "CABLE",
+          "needs": []
+        },
+        {
+          "id": "i05",
+          "action": "cache.refresh-arrives",
+          "about": "CONSOLE",
+          "needs": []
+        },
+        {
+          "id": "i06",
+          "action": "page.viewed",
+          "about": "CONSOLE",
+          "needs": []
+        },
+        {
+          "id": "i07",
+          "action": "channel.reserves",
+          "about": "R-12 CONSOLE",
+          "needs": []
+        },
+        {
+          "id": "i08",
+          "action": "cache.refresh-starts",
+          "about": "CABLE",
+          "needs": []
+        },
+        {
+          "id": "i09",
+          "action": "database.commits",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "i10",
+          "action": "cache.refresh-arrives",
+          "about": "CABLE",
+          "needs": [
+            "i08"
+          ]
+        },
+        {
+          "id": "i11",
+          "action": "channel.reserves",
+          "about": "R-13 STAND",
+          "needs": []
+        },
+        {
+          "id": "i12",
+          "action": "database.commits",
+          "about": "",
+          "needs": []
+        }
+      ],
+      "suspended": [
+        "refresh of CONSOLE"
+      ],
+      "claim": "1-minimal",
+      "witness": [
+        "i03",
+        "i05",
+        "i07",
+        "i09"
+      ],
+      "reductions": [
+        [
+          "i01",
+          "i02",
+          "i03",
+          "i04",
+          "i05",
+          "i06",
+          "i07",
+          "i08",
+          "i09"
+        ],
+        [
+          "i02",
+          "i03",
+          "i04",
+          "i05",
+          "i06",
+          "i07",
+          "i08",
+          "i09"
+        ],
+        [
+          "i03",
+          "i04",
+          "i05",
+          "i06",
+          "i07",
+          "i08",
+          "i09"
+        ],
+        [
+          "i03",
+          "i05",
+          "i06",
+          "i07",
+          "i08",
+          "i09"
+        ],
+        [
+          "i03",
+          "i05",
+          "i07",
+          "i08",
+          "i09"
+        ],
+        [
+          "i03",
+          "i05",
+          "i07",
+          "i09"
+        ]
+      ],
+      "deletions": [
+        {
+          "event": "i03",
+          "kept": [
+            "i05",
+            "i07",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "i05",
+          "kept": [
+            "i03",
+            "i07",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "i07",
+          "kept": [
+            "i03",
+            "i05",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "i09",
+          "kept": [
+            "i03",
+            "i05",
+            "i07"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        }
+      ],
+      "shorter": {
+        "possible": 243,
+        "replayed": 23,
+        "failed": 0
+      },
+      "steps": [
+        {
+          "id": "i03",
+          "notes": [
+            "R-11 gets a CONSOLE, the cache now has 0"
+          ]
+        },
+        {
+          "id": "i05",
+          "notes": [
+            "the refresh sets the cache to 1 CONSOLE"
+          ]
+        },
+        {
+          "id": "i07",
+          "notes": [
+            "R-12 gets a CONSOLE, the cache now has 0"
+          ]
+        },
+        {
+          "id": "i09",
+          "notes": [
+            "2 reservations to write",
+            "R-12 is written, the database now has 0 CONSOLE",
+            "R-11 is written, the database now has -1 CONSOLE"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "kept": [],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i04"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02",
+            "i03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i04",
+            "i05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i05",
+            "i06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i06",
+            "i07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i07",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i04",
+            "i05",
+            "i06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i05",
+            "i07",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i07",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i05",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i08",
+            "i10",
+            "i11",
+            "i12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04",
+            "i05",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i06",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04",
+            "i05",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i07",
+            "i08",
+            "i09",
+            "i10",
+            "i11",
+            "i12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i04",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02",
+            "i03",
+            "i04",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i11",
+            "i12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i07",
+            "i08",
+            "i09",
+            "i10",
+            "i11",
+            "i12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09",
+            "i10",
+            "i11",
+            "i12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "i01",
+            "i02",
+            "i03",
+            "i04",
+            "i05",
+            "i06",
+            "i07",
+            "i08",
+            "i09",
+            "i10",
+            "i11",
+            "i12"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        }
+      ],
+      "freshStart": {
+        "strict": {
+          "verdict": "invalid",
+          "reason": "i05 cannot happen: nothing was waiting for refresh:CONSOLE",
+          "skipped": []
+        },
+        "lenient": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "i05"
+          ]
+        },
+        "recorded": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "i05"
+          ]
+        }
+      },
+      "repairs": [
+        {
+          "id": "check-units-on-write",
+          "title": "Let the database refuse a reservation it has no unit for",
+          "hypothesis": "However the cache came to be wrong, only the write can sell a unit twice.",
+          "verdict": "fixes",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "drop-late-refresh",
+          "title": "Drop a refresh when a reservation was made since it read the database",
+          "hypothesis": "The refresh brings back a number from before the last unit was taken.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": true
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "refuse-while-refreshing",
+          "title": "Sell nothing whose cache entry is being refreshed",
+          "hypothesis": "Without reservations during a refresh, the refresh cannot undo one.",
+          "verdict": "regression",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": false,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        }
+      ],
+      "replays": {
+        "total": 79,
+        "byPurpose": {
+          "baseline": 2,
+          "confirm": 2,
+          "reduce": 52,
+          "recheck": 5,
+          "exact": 0,
+          "reset": 3,
+          "control": 3,
+          "intervention": 12
+        },
+        "byVerdict": {
+          "reproduces": 15,
+          "clean": 63,
+          "other-failure": 0,
+          "invalid": 1,
+          "inconclusive": 0
+        },
+        "mostAtOnce": 4
+      },
+      "cleanup": {
+        "removed": 164,
+        "left": 0
+      },
+      "isolation": {
+        "sourceUnchanged": true,
+        "bystanderUnchanged": true
+      }
+    }
+  ],
+  "smoke": {
+    "runId": "20261226T130609Z-d461a94f",
+    "startedAt": "2026-12-26T13:06:10.658Z",
+    "sourceDigest": "4cd063c77758ac972c232f261e2cfb155eb22df098f354be0f3d824a7d2338d9",
+    "proofs": {
+      "memory": "passed",
+      "disk": "passed",
+      "isolation": "passed",
+      "egress": "passed"
+    },
+    "checksPassed": 18,
+    "counters": {
+      "before": [
+        7,
+        7,
+        7
+      ],
+      "after": [
+        7,
+        12,
+        7
+      ]
+    },
+    "cleanup": {
+      "removed": 8,
+      "left": 0
+    }
+  },
+  "benchmark": {
+    "origin": {
+      "runId": "20261226T144108Z-eea9dd6f",
+      "startedAt": "2026-12-26T14:41:08.966Z",
+      "durationMs": 1409425,
+      "sourceDigest": "77fffcbb6fcd1ec9a910d06b9ef6a01748359ad710e1a61dda66a9034c42b262",
+      "smokeRunId": "20261226T143954Z-f6cf7113"
+    },
+    "incident": "payouts",
+    "title": "A seller is paid more than the account holds",
+    "events": 10,
+    "selections": 9,
+    "workload": 1000000,
+    "unit": "journal entries",
+    "parallel": 2,
+    "mostMachinesAtOnce": {
+      "fork": 3,
+      "restart": 2
+    },
+    "pairs": [
+      {
+        "forkMs": 67901.3,
+        "restartMs": 163318.6,
+        "first": "fork"
+      },
+      {
+        "forkMs": 66751.6,
+        "restartMs": 185993.2,
+        "first": "restart"
+      },
+      {
+        "forkMs": 67637.4,
+        "restartMs": 224259.6,
+        "first": "fork"
+      },
+      {
+        "forkMs": 69046.2,
+        "restartMs": 163220.7,
+        "first": "restart"
+      },
+      {
+        "forkMs": 69203.4,
+        "restartMs": 189396.2,
+        "first": "fork"
+      }
+    ],
+    "medianMs": {
+      "fork": 67901.3,
+      "restart": 185993.2
+    },
+    "eachReplayMs": {
+      "fork": 1254.4,
+      "restartStart": 31922,
+      "restartImageDisk": 28778.7,
+      "restartWarmUp": 8877.1
+    },
+    "restartOverFork": 2.74,
+    "pairsWonByFork": 5,
+    "replays": {
+      "total": 90,
+      "asInDiagnosis": 90
+    },
+    "cleanup": {
+      "removed": 282,
+      "left": 0
+    }
+  }
+}

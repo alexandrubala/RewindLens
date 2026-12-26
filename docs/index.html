@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AAIdgxfc5j0r+1p7PYAagaQUsnz/LLvE5TSa6bOXyAY=' 'sha256-ZGJ7KbcYsFoqCdO2rOlmh0AK8Fts4KDUM8YVCWF4rMg='; style-src 'sha256-y6ssyigF925hg/B5ziFvKShDDbZdTNmzf81vuMYWe0c='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a1210">
+<meta name="referrer" content="no-referrer">
+<title>RewindLens: Don't restart. Rewind.</title>
+<meta name="description" content="A customer is charged twice for one lamp. Thirteen events came before it. Pick the ones that did it, and check yourself against recorded replays on real microVMs.">
+<meta property="og:title" content="RewindLens: Don't restart. Rewind.">
+<meta property="og:description" content="Thirteen events, one double charge. Pick the ones that did it, and check yourself against recorded replays on real microVMs.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1210'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23eaf3f0' stroke-width='4'/%3E%3Cpath d='M30 23v18L19 32zM42 23v18L31 32z' fill='%2363cbbf'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0a1210; --panel: #14211e; --raised: #1b2b27; --ink: #eaf3f0; --muted: #a5b8b2; --line: #2c3e3a; --edge: #5d746d;
+  --teal: #63cbbf; --hot: #ff917a; --hot-deep: #3b1c15; --good: #74d6a0; --good-deep: #14321f; --warn: #f0c263; --warn-deep: #33290f; --lamp: #ffd27d;
+  --sans: "Avenir Next", Avenir, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --wide: 1140px;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font: 500 18px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+main { overflow-x: clip; }
+h1, h2, h3 { font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(58px, 11.5vw, 148px); line-height: .94; letter-spacing: -.045em; }
+h2 { font-size: clamp(36px, 5.6vw, 68px); line-height: 1.02; letter-spacing: -.035em; max-width: 17ch; }
+h3 { font-size: clamp(22px, 2.6vw, 29px); line-height: 1.2; letter-spacing: -.015em; }
+p { max-width: 64ch; text-wrap: pretty; }
+a { color: var(--teal); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { color: var(--ink); }
+ul, ol { list-style: none; padding: 0; }
+svg { display: block; }
+code, .mono { font-family: var(--mono); font-variant-ligatures: none; font-size: .87em; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 8px; }
+[tabindex="-1"]:focus { outline: none; }
+.soft { color: var(--muted); } .teal { color: var(--teal); } .hot { color: var(--hot); } .good { color: var(--good); } .warn { color: var(--warn); }
+.whole { white-space: nowrap; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; left: 16px; top: -80px; z-index: 20; padding: 12px 20px; background: var(--lamp); color: var(--bg); border-radius: 10px; font-weight: 700; }
+.skip:focus { top: 12px; color: var(--bg); }
+
+.bar { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar > div { max-width: calc(var(--wide) + 48px); margin: auto; padding: 0 24px; height: 64px; display: flex; align-items: center; gap: 28px; }
+.brand { display: flex; align-items: center; gap: 11px; font-weight: 700; font-size: 20px; letter-spacing: -.02em; color: var(--ink); text-decoration: none; margin-right: auto; }
+.brand svg { width: 30px; height: 30px; }
+.bar nav { display: flex; gap: 22px; }
+.bar nav a { color: var(--muted); text-decoration: none; font-size: 16px; padding: 8px 0; }
+.bar nav a:hover { color: var(--ink); }
+.bar .out { font-size: 16px; font-weight: 600; text-decoration: none; color: var(--ink); border: 1px solid var(--edge); border-radius: 99px; padding: 7px 17px; white-space: nowrap; }
+.bar .out:hover { border-color: var(--ink); }
+
+main > section { max-width: calc(var(--wide) + 48px); margin: auto; padding: clamp(72px, 10vw, 128px) 24px 0; }
+main > section > h2 + p { margin-top: 22px; font-size: clamp(18px, 2vw, 21px); color: var(--muted); }
+.part { margin-top: clamp(40px, 5vw, 64px); }
+.part > h3 + * { margin-top: 18px; }
+
+.push { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 21px; border-radius: 99px; font-weight: 600; font-size: 17px; line-height: 1.2; text-decoration: none; border: 1.5px solid var(--edge); color: var(--ink); transition: background .15s, border-color .15s, transform .1s; }
+.push:hover { border-color: var(--ink); color: var(--ink); background: var(--raised); }
+.push:active { transform: scale(.97); }
+.push.main { background: var(--teal); border-color: var(--teal); color: #06201c; }
+.push.main:hover { background: #8ce0d6; border-color: #8ce0d6; }
+.push:disabled { opacity: .45; cursor: default; background: none; border-color: var(--line); transform: none; }
+.pushes { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* The opening. */
+main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); column-gap: 20px; align-items: end; padding-top: clamp(40px, 4.6vw, 66px); }
+.open h1 { grid-column: 1 / -1; }
+.open h1 span { display: block; }
+.open .lead { margin: 30px 0 28px; font-size: clamp(19px, 2.1vw, 23px); line-height: 1.45; max-width: 31em; }
+.scene { position: relative; height: 440px; margin-top: -150px; }
+.scene .lamp { position: absolute; left: -14%; bottom: 0; width: 96%; height: 100%; overflow: visible; }
+.scene::after { content: ""; position: absolute; left: -10%; right: -50vw; bottom: 0; height: 2px; background: var(--line); }
+.scene .slip { position: absolute; right: 0; }
+.scene .slip:nth-of-type(1) { top: 26px; rotate: -3deg; animation: drop .7s .35s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+.scene .slip:nth-of-type(2) { top: 216px; right: -8px; rotate: 4deg; animation: drop .7s 1.1s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+@keyframes drop { from { opacity: 0; translate: 0 -160px; } }
+.slip { width: 232px; padding: 18px 20px 24px; color: var(--bg); background: var(--ink); font: 500 16px/1.45 var(--mono); clip-path: polygon(0 0, 100% 0, 100% 94%, 95% 100%, 90% 94%, 85% 100%, 80% 94%, 75% 100%, 70% 94%, 65% 100%, 60% 94%, 55% 100%, 50% 94%, 45% 100%, 40% 94%, 35% 100%, 30% 94%, 25% 100%, 20% 94%, 15% 100%, 10% 94%, 5% 100%, 0 94%); }
+.slip.second { background: var(--hot); }
+.slip i { font-style: normal; }
+.slip span { display: flex; justify-content: space-between; gap: 10px; }
+.slip b { display: block; font-size: 42px; line-height: 1.25; letter-spacing: -.04em; }
+.glow { opacity: var(--on, 1); transition: opacity .35s; }
+.notice { grid-column: 1 / -1; display: flex; gap: 14px; align-items: baseline; max-width: none; margin-top: 30px; padding: 14px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 16px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+.notice i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); }
+
+/* The suspects. */
+.log { columns: 2; column-gap: 44px; margin-top: 34px; border-top: 1px solid var(--line); }
+.log li { break-inside: avoid; display: grid; grid-template-columns: 44px 1fr; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 17px; line-height: 1.4; }
+.log code { color: var(--muted); padding-top: 2px; }
+.choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.choice { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 16px; background: var(--panel); border: 1.5px solid var(--line); line-height: 1.35; transition: border-color .15s, background .15s; }
+.choice:hover { border-color: var(--edge); background: var(--raised); }
+.choice[aria-pressed="true"] { border-color: var(--teal); background: var(--raised); box-shadow: inset 0 0 0 1px var(--teal); }
+.choice b { font-size: 19px; line-height: 1.25; }
+.choice small { font-size: 15.5px; color: var(--muted); }
+.finding { margin-top: 18px; padding: 26px 28px; border-radius: 18px; background: var(--panel); min-height: 196px; display: grid; gap: 10px; align-content: center; justify-items: start; }
+.finding h4 { font-size: clamp(25px, 3vw, 34px); line-height: 1.12; letter-spacing: -.02em; }
+.finding .push { margin-top: 10px; }
+
+/* The experiment. */
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 32px; align-items: start; margin-top: 36px; }
+.lab .pushes { margin-bottom: 16px; }
+.event { display: grid; grid-template-columns: 26px 42px 1fr; gap: 12px; align-items: center; padding: 8px 14px; min-height: 48px; border-radius: 11px; cursor: pointer; line-height: 1.35; font-size: 17px; transition: background .12s; }
+.event:hover { background: var(--panel); }
+.event input { appearance: none; width: 24px; height: 24px; border: 2px solid var(--edge); border-radius: 7px; display: grid; place-content: center; cursor: pointer; margin: 0; }
+.event input:checked { background: var(--teal); border-color: var(--teal); }
+.event input:checked::after { content: ""; width: 7px; height: 12px; margin-top: -3px; border: solid #06201c; border-width: 0 3px 3px 0; rotate: 42deg; }
+.event code { color: var(--muted); }
+.event small { display: block; color: var(--muted); font: 500 13.5px/1.4 var(--mono); }
+.event.off .what { color: var(--muted); }
+.event.off .what b { font-weight: 500; }
+.event b { font-weight: 600; }
+.aside { position: sticky; top: 88px; }
+.result { border-radius: 22px; background: var(--panel); border: 1.5px solid var(--line); overflow: hidden; }
+.result .shows { position: relative; height: 218px; display: flex; justify-content: center; align-items: flex-start; gap: 14px; padding-top: 34px; background: #0e1916; overflow: hidden; }
+.result .shows .slip { width: 164px; padding: 13px 15px 18px; font-size: 13px; }
+.result .shows .slip b { font-size: 30px; }
+.result .shows .slip:nth-child(1) { rotate: -2deg; }
+.result .shows .slip:nth-child(2) { rotate: 3deg; margin-top: 14px; animation: drop .45s cubic-bezier(.2, 1.3, .4, 1); }
+.result .shows .sign { align-self: center; margin-top: -34px; width: 96px; height: 96px; }
+.result .says { padding: 22px 26px 24px; border-top: 5px solid var(--edge); }
+.result[data-tone="hot"] .says { border-color: var(--hot); } .result[data-tone="good"] .says { border-color: var(--good); } .result[data-tone="warn"] .says { border-color: var(--warn); }
+.result h4 { font-size: 31px; line-height: 1.1; letter-spacing: -.025em; }
+.result p { margin-top: 9px; font-size: 16.5px; line-height: 1.48; color: var(--muted); }
+.result .pushes { margin: 16px 0 0; }
+.result .push { font-size: 16px; min-height: 44px; padding: 8px 17px; }
+.best { margin-top: 14px; max-width: none; padding: 16px 20px; border-radius: 14px; border: 1px dashed var(--edge); font-size: 16.5px; line-height: 1.45; }
+.best.won { border: 1.5px solid var(--lamp); background: var(--warn-deep); }
+
+/* The proof. */
+.leap { display: flex; align-items: center; gap: clamp(16px, 4vw, 48px); font-weight: 700; font-size: clamp(120px, 26vw, 320px); line-height: .8; letter-spacing: -.065em; font-variant-numeric: tabular-nums; margin: 44px 0 0 -.03em; }
+.leap svg { width: .42em; height: .3em; flex: none; }
+.leap span:first-child { color: var(--edge); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.steps li { padding: 22px; border-radius: 16px; background: var(--panel); display: grid; gap: 8px; align-content: start; }
+.steps b { font-size: 19px; line-height: 1.28; }
+.steps code { color: var(--teal); }
+.steps p { font-size: 16.5px; line-height: 1.45; color: var(--muted); }
+.tiles { margin-top: 24px; display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; }
+.tiles li { height: 62px; border-radius: 10px; background: var(--good-deep); color: var(--good); font: 600 14px/1.25 var(--mono); display: grid; place-content: center; text-align: center; }
+.tiles li.not { background: none; border: 1.5px dashed var(--warn); color: var(--warn); }
+.tiles li.hot { background: var(--hot-deep); color: var(--hot); }
+.tiles.wait li { opacity: .12; }
+.tiles.go li { animation: lit .35s backwards; }
+@keyframes lit { from { opacity: .12; } }
+.key { display: flex; flex-wrap: wrap; gap: 8px 26px; margin-top: 16px; font-size: 16px; color: var(--muted); }
+.key li { display: flex; align-items: center; gap: 10px; }
+.key i { width: 20px; height: 20px; border-radius: 6px; background: var(--good-deep); box-shadow: inset 0 0 0 1.5px var(--good); }
+.key i.not { background: none; box-shadow: none; border: 1.5px dashed var(--warn); }
+.narrow { display: grid; gap: 7px; }
+.narrow li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: center; }
+.narrow b { text-align: right; font-size: 20px; font-variant-numeric: tabular-nums; }
+.narrow span { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
+.narrow i { height: 28px; border-radius: 6px; background: var(--teal); font: 600 12.5px/28px var(--mono); color: #06201c; text-align: center; overflow: hidden; }
+.narrow i.gone { background: none; box-shadow: inset 0 0 0 1px var(--line); color: #8aa199; }
+
+/* Restart or rewind. */
+.moment { display: grid; grid-template-columns: 380px 1fr; margin-top: 36px; border-radius: 24px; background: var(--panel); border: 1.5px solid var(--line); overflow: hidden; }
+.moment .lamp { width: 100%; background: #0c1613; }
+.moment > div { padding: 34px 36px 36px; min-height: 480px; }
+.moment .lamp { height: 100%; }
+.switch { display: inline-flex; padding: 5px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
+.switch button { min-height: 46px; padding: 8px 23px; border-radius: 99px; font-weight: 600; color: var(--muted); }
+.switch button:hover { color: var(--ink); }
+.switch button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.memory { margin-top: 24px; padding: 14px 18px; border-radius: 12px; border: 1.5px solid var(--lamp); }
+.memory.empty { border: 1.5px dashed var(--edge); color: var(--muted); }
+.memory small { display: block; font-size: 15px; color: var(--muted); }
+.outcomes { margin-top: 20px; display: grid; }
+.outcomes li { display: grid; grid-template-columns: 28px 1fr; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); line-height: 1.42; }
+.outcomes li:first-child { border: 0; }
+.outcomes b { display: block; }
+.outcomes small { color: var(--muted); font-size: 16px; }
+.icon { width: 26px; height: 26px; flex: none; }
+
+/* Repairs. */
+.repairs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.sheet { margin-top: 18px; border-radius: 20px; background: var(--panel); padding: 28px; }
+.sheet h4 { font-size: clamp(25px, 3vw, 34px); line-height: 1.12; letter-spacing: -.02em; }
+.sheet > p { margin-top: 10px; color: var(--muted); }
+.four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+.four li { padding: 16px; border-radius: 13px; background: var(--good-deep); display: grid; gap: 6px; align-content: start; line-height: 1.35; }
+.four li.no { background: var(--hot-deep); }
+.four b { display: flex; gap: 9px; align-items: center; font-size: 19px; }
+.four small { font-size: 15.5px; }
+
+details { border-top: 1px solid var(--line); margin-top: 26px; }
+summary { cursor: pointer; padding: 16px 0; font-weight: 600; color: var(--teal); min-height: 48px; }
+summary:hover { color: var(--ink); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 16px; line-height: 1.4; }
+#runs td { white-space: nowrap; }
+th, td { text-align: left; padding: 12px 18px 12px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+tbody th { font-weight: 600; }
+td { font-variant-numeric: tabular-nums; }
+td.id { font: 500 14px/1.6 var(--mono); }
+td .mark { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+td .icon { width: 19px; height: 19px; }
+
+/* Two claims, side by side. */
+.claims { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 38px; }
+.claims > li { padding: 28px; border-radius: 20px; background: var(--panel); display: grid; gap: 14px; align-content: start; }
+.claims .size { font-size: clamp(56px, 8vw, 92px); font-weight: 700; line-height: .9; letter-spacing: -.055em; white-space: nowrap; }
+.claims .size em { font-style: normal; color: var(--edge); }
+.claims p { font-size: 17px; line-height: 1.48; color: var(--muted); }
+.claims p strong { color: var(--ink); }
+.meter { height: 14px; border-radius: 99px; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--edge); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--teal); min-width: 5px; border-radius: 99px; }
+
+/* The measurement. */
+.timing { display: grid; grid-template-columns: 360px 1fr; gap: 48px; margin-top: 40px; align-items: center; }
+.figure { font-size: clamp(96px, 12vw, 148px); font-weight: 700; line-height: .85; letter-spacing: -.06em; }
+.figure + p { margin-top: 20px; }
+.races { display: grid; gap: 15px; }
+.races li { display: grid; grid-template-columns: 58px 1fr; gap: 14px; align-items: center; }
+.races li > span { color: var(--muted); font-size: 16px; }
+.race { display: grid; gap: 3px; }
+.race div { display: flex; align-items: center; gap: 10px; font-size: 15.5px; line-height: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.race i { height: 19px; width: calc((100% - 126px) * var(--part)); border-radius: 0 4px 4px 0; background: var(--teal); flex: none; }
+.race div + div i { background: #6d857e; }
+.limits { margin-top: 34px; padding: 24px 28px; border-radius: 18px; border: 1px solid var(--line); font-size: 17px; }
+.limits li { padding: 5px 0 5px 22px; position: relative; line-height: 1.48; max-width: 82ch; }
+.limits li::before { content: ""; position: absolute; left: 2px; top: 16px; width: 8px; height: 2px; background: var(--warn); }
+
+/* The evidence. */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.trio li { padding: 20px 22px; border-radius: 16px; background: var(--panel); }
+.trio b { display: flex; align-items: baseline; gap: 12px; font-size: 46px; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.trio b em { font-style: normal; color: var(--edge); font-size: 32px; }
+.trio li.moved { box-shadow: inset 0 0 0 1.5px var(--teal); }
+pre { overflow: auto; max-height: 420px; padding: 20px; border-radius: 14px; background: var(--panel); font: 500 13.5px/1.55 var(--mono); }
+.commands { display: grid; gap: 12px; }
+.commands li { display: grid; grid-template-columns: 1fr auto; gap: 8px 18px; align-items: center; padding: 16px 16px 16px 20px; border-radius: 14px; background: var(--panel); }
+.commands span { font-size: 16.5px; color: var(--muted); }
+.commands code { grid-column: 1; font-size: 16px; overflow-wrap: anywhere; user-select: all; }
+.commands .push { grid-column: 2; grid-row: 1 / 3; }
+footer { max-width: calc(var(--wide) + 48px); margin: clamp(80px, 10vw, 128px) auto 0; padding: 36px 24px 64px; border-top: 1px solid var(--line); display: grid; gap: 16px; font-size: 16px; color: var(--muted); }
+footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+
+@media (max-width: 1000px) {
+  .bar nav { display: none; }
+  .choices { grid-template-columns: 1fr 1fr; }
+  .timing { grid-template-columns: 1fr; gap: 34px; }
+  .four { grid-template-columns: 1fr 1fr; }
+  .moment { grid-template-columns: 260px 1fr; }
+}
+@media (max-width: 860px) {
+  main > .open { grid-template-columns: minmax(0, 1fr); }
+  .scene { height: 330px; margin-top: 34px; }
+  .scene .lamp { left: -16%; width: 80%; }
+  .scene .slip { width: 176px; font-size: 13.5px; padding: 13px 15px 18px; }
+  .scene .slip b { font-size: 31px; }
+  .scene .slip:nth-of-type(1) { top: 10px; } .scene .slip:nth-of-type(2) { top: 158px; right: 2px; }
+  .log { columns: 1; }
+  .lab { display: block; }
+  .aside { display: contents; }
+  .result { position: sticky; bottom: 10px; margin-top: 16px; box-shadow: 0 -14px 34px 10px var(--bg); }
+  .result .shows { display: none; }
+  .result .says { padding: 15px 18px 17px; }
+  .result h4 { font-size: 24px; }
+  .result p { font-size: 15.5px; margin-top: 5px; }
+  .result .pushes { margin-top: 11px; }
+  .moment { grid-template-columns: 1fr; }
+  .moment .lamp { height: 250px; }
+  .moment > div { padding: 24px 20px 26px; min-height: 0; }
+  .claims, .repairs { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(5, 1fr); }
+  .narrow span { gap: 3px; }
+  .narrow i { font-size: 0; height: 24px; }
+}
+@media (max-width: 560px) {
+  .bar .out span { display: none; }
+  body { font-size: 17px; }
+  .choices, .trio { grid-template-columns: 1fr; }
+  .choice { padding: 16px 18px; gap: 5px; }
+  .four { grid-template-columns: 1fr; }
+  .finding, .sheet, .claims > li { padding: 22px 20px; }
+  .event { padding: 7px 8px; gap: 9px; }
+  .switch { display: flex; }
+  .switch button { flex: 1; padding: 8px 10px; text-align: center; }
+  .commands li { grid-template-columns: 1fr; padding: 16px; }
+  .commands .push { grid-column: 1; grid-row: auto; justify-self: start; }
+  .limits { padding: 18px 18px; }
+  .races li { grid-template-columns: 1fr; gap: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .tiles.wait li { opacity: 1; }
+}
+@media (forced-colors: active) {
+  .event input:checked { background: Highlight; }
+  .narrow i:not(.gone), .meter i, .race i { background: Highlight; forced-color-adjust: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#suspects">Skip to the case</a>
+<svg width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd27d" stop-opacity=".4"/><stop offset="1" stop-color="#ffd27d" stop-opacity=".03"/></linearGradient>
+    <linearGradient id="spill" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd27d" stop-opacity=".26"/><stop offset="1" stop-color="#ffd27d" stop-opacity="0"/></linearGradient>
+    <linearGradient id="shade" gradientUnits="userSpaceOnUse" x1="0" y1="-370" x2="0" y2="-214"><stop offset="0" stop-color="#e9a94b"/><stop offset="1" stop-color="#ffe3a8"/></linearGradient>
+    <symbol id="lamp" viewBox="-340 -620 680 620" overflow="visible">
+      <path class="glow" d="M-70-372 70-372 190-620-190-620Z" fill="url(#spill)"/>
+      <path class="glow" d="M-122-214 122-214 330 0-330 0Z" fill="url(#cone)"/>
+      <path d="M-7-216h14v206h-14zM-71-14h142a7 7 0 0 1 7 7v7h-156v-7a7 7 0 0 1 7-7z" fill="#3a514b"/>
+      <path d="M-66-362 66-362 116-224-116-224Z" fill="#263a35" stroke="#263a35" stroke-width="18" stroke-linejoin="round"/>
+      <path class="glow" d="M-66-362 66-362 116-224-116-224Z" fill="url(#shade)" stroke="url(#shade)" stroke-width="18" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="mark" viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="#eaf3f0" stroke-width="4"/><path d="M30 21v22L17 32zM44 21v22L31 32z" fill="#63cbbf"/></symbol>
+    <symbol id="arrow" viewBox="0 0 84 60"><path d="M4 30h72M52 6l26 24-26 24" fill="none" stroke="#63cbbf" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="yes" viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#74d6a0"/><path d="M7.5 13.5l4 4 7-8.5" fill="none" stroke="#0a1210" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="no" viewBox="0 0 26 26"><path d="M8 1h10l7 7v10l-7 7H8l-7-7V8z" fill="#ff917a"/><path d="M9 9l8 8M17 9l-8 8" stroke="#0a1210" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="never" viewBox="0 0 26 26"><path d="M13 2l12 21H1z" fill="none" stroke="#f0c263" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 10v6M13 19.4v.2" stroke="#f0c263" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="unknown" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11.4" fill="none" stroke="#a5b8b2" stroke-width="2.2" stroke-dasharray="4.6 3.4"/><path d="M9.6 10a3.5 3.5 0 1 1 5 3.2c-1.1.6-1.6 1.2-1.6 2.3M13 19.2v.2" fill="none" stroke="#a5b8b2" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<header class="bar"><div>
+  <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>RewindLens</a>
+  <nav aria-label="Parts of this page"><a href="#lab">Experiment</a><a href="#proof">Proof</a><a href="#restart">Restart</a><a href="#repair">Repairs</a><a href="#speed">Speed</a><a href="#evidence">Evidence</a></nav>
+  <a class="out" href="https://github.com/alexandrubala/RewindLens"><span>Code on </span>GitHub</a>
+</div></header>
+
+<main id="top">
+  <section class="open">
+    <h1><span class="soft">Don’t restart.</span> <span class="teal">Rewind.</span></h1>
+    <div>
+      <p class="lead">A shop charges a customer twice for one lamp. RewindLens caught the running program just before it happened, memory included, and used 99 replays to find the events that did it and a repair that holds. Can you pick them first?</p>
+      <div class="pushes"><a class="push main" href="#suspects">Take the case</a><a class="push" href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">Watch the film on GitHub, 2:36</a></div>
+    </div>
+    <div class="scene" role="img" aria-label="A lit lamp, and two receipts for it: 42.00 for O-1001#1, and 42.00 again for O-1001#2">
+      <svg class="lamp" viewBox="-340 -620 680 620" preserveAspectRatio="xMidYMax meet"><use href="#lamp" x="-340" y="-620" width="680" height="620"/></svg>
+      <div class="slip"><span><i>LAMP</i><i>O-1001#1</i></span><b>42.00</b><span><i>customer-a</i><i>paid</i></span></div>
+      <div class="slip second"><span><i>LAMP</i><i>O-1001#2</i></span><b>42.00</b><span><i>customer-a</i><i>paid</i></span></div>
+    </div>
+    <p class="notice"><i></i><span id="notice"></span></p>
+  </section>
+
+  <section id="suspects">
+    <h2>One lamp. Two charges.</h2>
+    <p>The gateway has taken 42.00 for customer A’s order, and its answer is late. A’s checkout sits in memory, waiting for it. That is the moment RewindLens captured. Then these 13 things happened, and A paid twice.</p>
+    <ol class="log" id="log"></ol>
+    <div class="part">
+      <h3 id="blame">Which one would you blame?</h3>
+      <div class="choices" id="choices" role="group" aria-labelledby="blame"></div>
+      <div class="finding" id="finding" role="status"></div>
+    </div>
+  </section>
+
+  <section id="lab">
+    <h2>Take events away. Does A still pay twice?</h2>
+    <p>Tick what should happen. The answer comes from recorded replays, each on a fork of that same captured moment. Your goal is the smallest set that still charges A twice.</p>
+    <div id="lab-checkout"></div>
+  </section>
+
+  <section id="proof">
+    <h2>Only three had to happen.</h2>
+    <div class="leap" role="img" aria-label="From 13 events to 3"><span id="leap-from"></span><svg aria-hidden="true"><use href="#arrow"/></svg><span id="leap-to"></span></div>
+    <div class="part"><h3>What the program did with them</h3><ol class="steps" id="steps"></ol></div>
+    <div class="part">
+      <h3 id="tiles-title"></h3>
+      <p class="soft" id="tiles-says"></p>
+      <ul class="tiles" id="tiles" aria-labelledby="tiles-title"></ul>
+      <ul class="key"><li><i></i>Replayed, no double charge</li><li><i class="not"></i>Replayed, and it could not happen</li></ul>
+    </div>
+    <div class="part"><h3>How the search got there</h3><ol class="narrow" id="narrow"></ol><p class="soft part" id="spent"></p></div>
+  </section>
+
+  <section id="restart">
+    <h2>Restart, and the evidence is gone.</h2>
+    <p>The bug needs a checkout that is already waiting. A fresh start has the same code and the same events, and no such checkout.</p>
+    <div class="moment" id="moment"></div>
+  </section>
+
+  <section id="repair">
+    <h2>Four repairs look right. One is.</h2>
+    <p>Each was put into the program and tested four ways: three times on forks of the captured moment, and once the usual way, on a fresh start. All four were written by hand for this demo. Which would you ship?</p>
+    <div class="part"><div class="repairs" id="repairs" role="group" aria-label="Repairs to choose from"></div><div class="sheet" id="sheet" role="status"></div></div>
+    <details><summary>Compare all four</summary><div class="scroll" id="compare" tabindex="0" role="region" aria-label="All repairs and their tests"></div></details>
+  </section>
+
+  <section id="second">
+    <h2>The second case gets a smaller claim.</h2>
+    <p>A warehouse has one console left and sells it twice. The search took 12 events down to 4, then stopped at what it could show.</p>
+    <ul class="claims" id="claims"></ul>
+    <div class="part"><h3>What the four events do</h3><ol class="steps" id="second-steps"></ol></div>
+    <details id="second-lab"><summary>Experiment with the second case</summary><div id="lab-inventory"></div></details>
+    <details><summary>Its three repairs</summary><div class="scroll" id="second-repairs" tabindex="0" role="region" aria-label="Repairs of the second case and their tests"></div></details>
+  </section>
+
+  <section id="speed">
+    <h2>Warm up once, fork many times.</h2>
+    <p id="speed-says"></p>
+    <div class="timing"><div><div class="figure" id="ratio"></div><p id="ratio-says"></p></div><ol class="races" id="races"></ol></div>
+    <ul class="limits" id="speed-limits" aria-label="What this measurement does not say"></ul>
+  </section>
+
+  <section id="evidence">
+    <h2>What stands behind this page</h2>
+    <p>First, that a fork really carries memory. A counter that exists only in memory was captured at 7. One fork counted on to 12. The other two never noticed.</p>
+    <div class="part"><ul class="trio" id="counters"></ul><p class="soft part" id="smoke-says"></p></div>
+    <div class="part"><h3>The recorded runs</h3><div class="scroll" id="runs" tabindex="0" role="region" aria-label="The recorded runs"></div><p class="soft part" id="cleanup-says"></p></div>
+    <div class="part"><h3>What this page cannot tell you</h3><ul class="limits" id="page-limits"></ul></div>
+    <details><summary>All data of this page, as JSON</summary><pre id="raw" tabindex="0" role="region" aria-label="All data of this page"></pre></details>
+  </section>
+
+  <section id="run">
+    <h2>Run it yourself</h2>
+    <p>Needs Node 22.18 or later in the 22 line, and no <code>npm install</code>. On your computer it runs in MOCK mode: the same search on the same incidents, with state rebuilt instead of forked. It says MOCK on every report, because only a live run shows captured memory.</p>
+    <ol class="commands part" id="commands"></ol>
+    <p class="unseen" id="copied" role="status"></p>
+  </section>
+</main>
+
+<footer>
+  <p id="foot"></p>
+  <div class="links"><a href="https://github.com/alexandrubala/RewindLens">Code, tests and README</a><a href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">The film, 2:36</a><a href="projection.json">Data of this page</a><a href="#top">Back to the top</a></div>
+</footer>
+<noscript><p class="notice">This page needs its own scripts to look up the recorded replays. They are inside this file, and load nothing. The same results are in the README on GitHub.</p></noscript>
+
+<script id="projection" type="application/json">{"schema":"rewind.public-projection/1","notice":"Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof","incidents":[{"id":"checkout","title":"Customer A is charged twice for one lamp","synthetic":true,"origin":{"runId":"20261226T130742Z-415ba209","startedAt":"2026-12-26T13:07:42.121Z","durationMs":222932,"sourceDigest":"9c44724869d72e7b8f2881da6b5aaf71e90c232e719fbd159f29aee2d5c9f0a7","smokeRunId":"20261226T130609Z-d461a94f"},"seed":7,"failure":{"invariant":"one-charge-per-order","subject":"O-1001","found":2},"events":[{"id":"e01","action":"catalog.viewed","about":"customer-c","needs":[]},{"id":"e02","action":"customer.submits","about":"O-1002 customer-b MUG","needs":[]},{"id":"e03","action":"payment.times-out","about":"O-1001","needs":[]},{"id":"e04","action":"risk.approves","about":"O-1002","needs":["e02"]},{"id":"e05","action":"health.checked","about":"","needs":[]},{"id":"e06","action":"customer.submits","about":"O-1001 customer-a LAMP","needs":[]},{"id":"e07","action":"gateway.answers","about":"O-1002","needs":["e04"]},{"id":"e08","action":"gateway.notifies","about":"O-1001#1","needs":[]},{"id":"e09","action":"risk.approves","about":"O-1001","needs":["e06"]},{"id":"e10","action":"gateway.notifies","about":"O-1001#1","needs":["e08"]},{"id":"e11","action":"stock.reported","about":"","needs":[]},{"id":"e12","action":"gateway.answers","about":"O-1001","needs":["e09"]},{"id":"e13","action":"customer.submits","about":"O-1001 customer-a LAMP","needs":[]}],"suspended":["checkout of O-1001 by customer-a"],"claim":"global-minimum","witness":["e03","e06","e09"],"reductions":[["e01","e02","e03","e04","e05","e06","e07","e08","e09"],["e02","e03","e04","e05","e06","e07","e08","e09"],["e03","e05","e06","e08","e09"],["e03","e06","e08","e09"],["e03","e06","e09"]],"deletions":[{"event":"e03","kept":["e06","e09"],"verdict":"invalid","replays":2},{"event":"e06","kept":["e03"],"verdict":"clean","replays":2},{"event":"e09","kept":["e03","e06"],"verdict":"clean","replays":2}],"shorter":{"possible":40,"replayed":40,"failed":0},"steps":[{"id":"e03","notes":["O-1001 got no answer about O-1001#1 and can be tried again"]},{"id":"e06","notes":["O-1001 asks for a risk check"]},{"id":"e09","notes":["the gateway takes 4200 for O-1001#2"]}],"answers":[{"kept":[],"verdict":"clean","replays":2,"reason":null},{"kept":["e01"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03"],"verdict":"clean","replays":2,"reason":null},{"kept":["e05"],"verdict":"clean","replays":1,"reason":null},{"kept":["e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e02"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e03"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e05"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e03"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e04"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e05"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e05"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e06"],"verdict":"clean","replays":2,"reason":null},{"kept":["e03","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e05","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e05","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e05","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e05","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e06","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e06","e09"],"verdict":"invalid","replays":2,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e06","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e06","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e08","e10"],"verdict":"clean","replays":1,"reason":null},{"kept":["e08","e11"],"verdict":"clean","replays":1,"reason":null},{"kept":["e08","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e11","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e02","e03"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e03","e04"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e04","e07"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e05","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e05","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e06","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e06","e09"],"verdict":"reproduces","replays":2,"reason":null},{"kept":["e06","e08","e09"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e01","e02","e03","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e04","e05","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e04","e06","e07"],"verdict":"clean","replays":1,"reason":null},{"kept":["e03","e06","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e05","e06","e08","e09"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e08","e10","e11","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e05","e06","e08","e09"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e02","e03","e04","e05","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e05","e06","e08","e09"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e03","e05","e06","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e01","e02","e03","e04","e05","e06"],"verdict":"clean","replays":1,"reason":null},{"kept":["e01","e02","e03","e04","e07","e08"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e04","e06","e07","e08","e09"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e01","e02","e03","e05","e06","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e01","e02","e03","e08","e10","e11","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e03","e04","e06","e07","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e06","e08","e09","e10","e11","e12","e13"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e01","e02","e03","e04","e05","e06","e11","e13"],"verdict":"clean","replays":1,"reason":null},{"kept":["e02","e03","e04","e05","e06","e07","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e05","e06","e08","e09","e10","e11","e12","e13"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e01","e02","e03","e04","e05","e06","e07","e08","e09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["e02","e04","e06","e07","e08","e09","e10","e11","e12","e13"],"verdict":"invalid","replays":1,"reason":"e09 cannot happen: nothing was waiting for risk:O-1001"},{"kept":["e01","e02","e03","e04","e05","e06","e07","e08","e09","e10","e11","e12","e13"],"verdict":"reproduces","replays":2,"reason":null}],"freshStart":{"strict":{"verdict":"invalid","reason":"e03 cannot happen: nothing was waiting for payment:O-1001","skipped":[]},"lenient":{"verdict":"clean","reason":null,"skipped":["e03"]},"recorded":{"verdict":"clean","reason":null,"skipped":["e03","e08"]}},"repairs":[{"id":"reuse-unknown-reference","title":"Ask again under the same reference when an outcome is unknown","hypothesis":"The second charge is possible only because the retry gives the gateway a reference it has never seen.","verdict":"fixes","checks":{"witness":{"pass":true,"reproduces":false},"recorded":{"pass":true,"reproduces":false},"ordinary":{"pass":true,"reproduces":false},"cleanRoom":{"pass":true,"reproduces":false}}},{"id":"look-again-before-charging","title":"Check once more that the order is unpaid, right before charging","hypothesis":"The gateway's notice had arrived before the second charge, and the checkout did not look.","verdict":"does-not-fix","checks":{"witness":{"pass":false,"reproduces":true},"recorded":{"pass":true,"reproduces":false},"ordinary":{"pass":true,"reproduces":false},"cleanRoom":{"pass":false,"reproduces":false}}},{"id":"one-reference-per-order","title":"Drop the attempt number, so that an order has one reference for good","hypothesis":"With a single reference per order the gateway cannot charge it twice.","verdict":"does-not-fix","checks":{"witness":{"pass":false,"reproduces":true},"recorded":{"pass":false,"reproduces":true},"ordinary":{"pass":true,"reproduces":false},"cleanRoom":{"pass":true,"reproduces":false}}},{"id":"one-charge-per-customer-and-price","title":"Never charge a customer the same amount twice","hypothesis":"A second charge of the same amount to the same customer is a double charge.","verdict":"regression","checks":{"witness":{"pass":true,"reproduces":false},"recorded":{"pass":false,"reproduces":false},"ordinary":{"pass":false,"reproduces":false},"cleanRoom":{"pass":false,"reproduces":false}}}],"replays":{"total":99,"byPurpose":{"baseline":2,"confirm":2,"reduce":42,"recheck":4,"exact":27,"reset":3,"control":3,"intervention":16},"byVerdict":{"reproduces":14,"clean":72,"other-failure":2,"invalid":11,"inconclusive":0},"mostAtOnce":4},"cleanup":{"removed":204,"left":0},"isolation":{"sourceUnchanged":true,"bystanderUnchanged":true}},{"id":"inventory","title":"The last console is sold twice","synthetic":true,"origin":{"runId":"20261226T131741Z-ed130948","startedAt":"2026-12-26T13:17:41.303Z","durationMs":181596,"sourceDigest":"b284ea1f1c3bbb5617af2919b59849ce739dbc9a9a158398338ffeddde0cfe4f","smokeRunId":"20261226T130609Z-d461a94f"},"seed":11,"failure":{"invariant":"no-oversell","subject":"CONSOLE","found":2},"events":[{"id":"i01","action":"worker.beats","about":"","needs":[]},{"id":"i02","action":"channel.reserves","about":"R-10 CABLE","needs":[]},{"id":"i03","action":"channel.reserves","about":"R-11 CONSOLE","needs":[]},{"id":"i04","action":"price.changes","about":"CABLE","needs":[]},{"id":"i05","action":"cache.refresh-arrives","about":"CONSOLE","needs":[]},{"id":"i06","action":"page.viewed","about":"CONSOLE","needs":[]},{"id":"i07","action":"channel.reserves","about":"R-12 CONSOLE","needs":[]},{"id":"i08","action":"cache.refresh-starts","about":"CABLE","needs":[]},{"id":"i09","action":"database.commits","about":"","needs":[]},{"id":"i10","action":"cache.refresh-arrives","about":"CABLE","needs":["i08"]},{"id":"i11","action":"channel.reserves","about":"R-13 STAND","needs":[]},{"id":"i12","action":"database.commits","about":"","needs":[]}],"suspended":["refresh of CONSOLE"],"claim":"1-minimal","witness":["i03","i05","i07","i09"],"reductions":[["i01","i02","i03","i04","i05","i06","i07","i08","i09"],["i02","i03","i04","i05","i06","i07","i08","i09"],["i03","i04","i05","i06","i07","i08","i09"],["i03","i05","i06","i07","i08","i09"],["i03","i05","i07","i08","i09"],["i03","i05","i07","i09"]],"deletions":[{"event":"i03","kept":["i05","i07","i09"],"verdict":"clean","replays":2},{"event":"i05","kept":["i03","i07","i09"],"verdict":"clean","replays":2},{"event":"i07","kept":["i03","i05","i09"],"verdict":"clean","replays":2},{"event":"i09","kept":["i03","i05","i07"],"verdict":"clean","replays":2}],"shorter":{"possible":243,"replayed":23,"failed":0},"steps":[{"id":"i03","notes":["R-11 gets a CONSOLE, the cache now has 0"]},{"id":"i05","notes":["the refresh sets the cache to 1 CONSOLE"]},{"id":"i07","notes":["R-12 gets a CONSOLE, the cache now has 0"]},{"id":"i09","notes":["2 reservations to write","R-12 is written, the database now has 0 CONSOLE","R-11 is written, the database now has -1 CONSOLE"]}],"answers":[{"kept":[],"verdict":"clean","replays":2,"reason":null},{"kept":["i01"],"verdict":"clean","replays":1,"reason":null},{"kept":["i02"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03"],"verdict":"clean","replays":1,"reason":null},{"kept":["i04"],"verdict":"clean","replays":1,"reason":null},{"kept":["i05"],"verdict":"clean","replays":1,"reason":null},{"kept":["i06"],"verdict":"clean","replays":1,"reason":null},{"kept":["i07"],"verdict":"clean","replays":1,"reason":null},{"kept":["i08"],"verdict":"clean","replays":1,"reason":null},{"kept":["i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i02","i03"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i04"],"verdict":"clean","replays":1,"reason":null},{"kept":["i04","i05"],"verdict":"clean","replays":1,"reason":null},{"kept":["i05","i06"],"verdict":"clean","replays":1,"reason":null},{"kept":["i06","i07"],"verdict":"clean","replays":1,"reason":null},{"kept":["i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i05","i07"],"verdict":"clean","replays":2,"reason":null},{"kept":["i03","i05","i09"],"verdict":"clean","replays":2,"reason":null},{"kept":["i03","i07","i09"],"verdict":"clean","replays":2,"reason":null},{"kept":["i04","i05","i06"],"verdict":"clean","replays":1,"reason":null},{"kept":["i05","i07","i09"],"verdict":"clean","replays":2,"reason":null},{"kept":["i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i05","i07","i09"],"verdict":"reproduces","replays":2,"reason":null},{"kept":["i03","i05","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i05","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i08","i10","i11","i12"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i04","i05","i06","i07"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i04","i05","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i05","i06","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i05","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i03","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i05","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03","i04","i05","i06"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i02","i03","i04","i05","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i02","i05","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i04","i05","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i03","i04","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i05","i06","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i04","i05","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i07","i08","i09","i10","i11","i12"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03","i04","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i04","i05","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i02","i03","i04","i06","i07","i08","i09"],"verdict":"clean","replays":1,"reason":null},{"kept":["i03","i04","i05","i06","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i01","i02","i03","i04","i05","i06","i11","i12"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03","i05","i06","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i02","i03","i04","i05","i06","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i01","i02","i03","i04","i05","i06","i07","i08","i09"],"verdict":"reproduces","replays":1,"reason":null},{"kept":["i01","i02","i03","i07","i08","i09","i10","i11","i12"],"verdict":"clean","replays":1,"reason":null},{"kept":["i04","i05","i06","i07","i08","i09","i10","i11","i12"],"verdict":"clean","replays":1,"reason":null},{"kept":["i01","i02","i03","i04","i05","i06","i07","i08","i09","i10","i11","i12"],"verdict":"reproduces","replays":2,"reason":null}],"freshStart":{"strict":{"verdict":"invalid","reason":"i05 cannot happen: nothing was waiting for refresh:CONSOLE","skipped":[]},"lenient":{"verdict":"clean","reason":null,"skipped":["i05"]},"recorded":{"verdict":"clean","reason":null,"skipped":["i05"]}},"repairs":[{"id":"check-units-on-write","title":"Let the database refuse a reservation it has no unit for","hypothesis":"However the cache came to be wrong, only the write can sell a unit twice.","verdict":"fixes","checks":{"witness":{"pass":true,"reproduces":false},"recorded":{"pass":true,"reproduces":false},"ordinary":{"pass":true,"reproduces":false},"cleanRoom":{"pass":true,"reproduces":false}}},{"id":"drop-late-refresh","title":"Drop a refresh when a reservation was made since it read the database","hypothesis":"The refresh brings back a number from before the last unit was taken.","verdict":"does-not-fix","checks":{"witness":{"pass":false,"reproduces":true},"recorded":{"pass":false,"reproduces":true},"ordinary":{"pass":true,"reproduces":false},"cleanRoom":{"pass":true,"reproduces":false}}},{"id":"refuse-while-refreshing","title":"Sell nothing whose cache entry is being refreshed","hypothesis":"Without reservations during a refresh, the refresh cannot undo one.","verdict":"regression","checks":{"witness":{"pass":true,"reproduces":false},"recorded":{"pass":true,"reproduces":false},"ordinary":{"pass":false,"reproduces":false},"cleanRoom":{"pass":true,"reproduces":false}}}],"replays":{"total":79,"byPurpose":{"baseline":2,"confirm":2,"reduce":52,"recheck":5,"exact":0,"reset":3,"control":3,"intervention":12},"byVerdict":{"reproduces":15,"clean":63,"other-failure":0,"invalid":1,"inconclusive":0},"mostAtOnce":4},"cleanup":{"removed":164,"left":0},"isolation":{"sourceUnchanged":true,"bystanderUnchanged":true}}],"smoke":{"runId":"20261226T130609Z-d461a94f","startedAt":"2026-12-26T13:06:10.658Z","sourceDigest":"4cd063c77758ac972c232f261e2cfb155eb22df098f354be0f3d824a7d2338d9","proofs":{"memory":"passed","disk":"passed","isolation":"passed","egress":"passed"},"checksPassed":18,"counters":{"before":[7,7,7],"after":[7,12,7]},"cleanup":{"removed":8,"left":0}},"benchmark":{"origin":{"runId":"20261226T144108Z-eea9dd6f","startedAt":"2026-12-26T14:41:08.966Z","durationMs":1409425,"sourceDigest":"77fffcbb6fcd1ec9a910d06b9ef6a01748359ad710e1a61dda66a9034c42b262","smokeRunId":"20261226T143954Z-f6cf7113"},"incident":"payouts","title":"A seller is paid more than the account holds","events":10,"selections":9,"workload":1000000,"unit":"journal entries","parallel":2,"mostMachinesAtOnce":{"fork":3,"restart":2},"pairs":[{"forkMs":67901.3,"restartMs":163318.6,"first":"fork"},{"forkMs":66751.6,"restartMs":185993.2,"first":"restart"},{"forkMs":67637.4,"restartMs":224259.6,"first":"fork"},{"forkMs":69046.2,"restartMs":163220.7,"first":"restart"},{"forkMs":69203.4,"restartMs":189396.2,"first":"fork"}],"medianMs":{"fork":67901.3,"restart":185993.2},"eachReplayMs":{"fork":1254.4,"restartStart":31922,"restartImageDisk":28778.7,"restartWarmUp":8877.1},"restartOverFork":2.74,"pairsWonByFork":5,"replays":{"total":90,"asInDiagnosis":90},"cleanup":{"removed":282,"left":0}}}</script>
+<script id="model">
+"use strict";
+/* The part without a page: finds what the replays showed for a selection of events. Tests run it in Node.
+   It never works out an answer. What was not replayed has none. */
+const DemoModel = (() => {
+  const keyOf = (ids) => ids.join(" ");
+
+  /** Everything about one incident that is looked up often. Maps, so that no name from outside can reach an object's own. */
+  function open(incident) {
+    const events = new Map(incident.events.map((event, place) => [event.id, { ...event, place }]));
+    const answers = new Map(incident.answers.map((answer) => [keyOf(answer.kept), answer]));
+    return { incident, events, answers };
+  }
+
+  /** The ids in the order of the recording, each once. Null when anything in it is no event of this incident. */
+  function normal({ incident, events }, wanted) {
+    const list = Array.isArray(wanted) ? wanted : wanted instanceof Set ? [...wanted] : null;
+    if (list === null || !list.every((id) => typeof id === "string" && events.has(id))) return null;
+    const chosen = new Set(list);
+    return incident.events.filter(({ id }) => chosen.has(id)).map(({ id }) => id);
+  }
+
+  /**
+   * What is known about a selection:
+   *   recorded    it was replayed, and `answer` is what was seen
+   *   impossible  by the declared dependencies it cannot happen, so it was never tried. `missing` says why
+   *   unknown     nobody replayed it, or it is no selection of these events. There is no answer, and none is guessed
+   */
+  function look(index, wanted) {
+    const kept = normal(index, wanted);
+    if (kept === null) return { status: "unknown", why: "not-a-selection", kept: [], missing: [], answer: null };
+    const answer = index.answers.get(keyOf(kept)) ?? null;
+    if (answer !== null) return { status: "recorded", why: null, kept, missing: [], answer };
+    const missing = kept.flatMap((id) => index.events.get(id).needs.filter((need) => !kept.includes(need)).map((needs) => ({ id, needs })));
+    return { status: missing.length > 0 ? "impossible" : "unknown", why: missing.length > 0 ? "needs" : "never-replayed", kept, missing, answer: null };
+  }
+
+  /** The replayed selection that differs from this one in the fewest events, and then the shortest. */
+  function nearest(index, wanted) {
+    const kept = new Set(normal(index, wanted) ?? []);
+    let best = null;
+    for (const answer of index.answers.values()) {
+      const shared = answer.kept.filter((id) => kept.has(id)).length;
+      const apart = answer.kept.length + kept.size - 2 * shared;
+      if (best === null || apart < best.apart) best = { apart, answer };
+    }
+    return best;
+  }
+
+  /** What the replays say about leaving these events out: the longest replay without them that still failed, if there is one. */
+  function without(index, ids) {
+    const gone = normal(index, ids) ?? [];
+    const tried = [...index.answers.values()].filter(({ kept }) => !gone.some((id) => kept.includes(id)));
+    const failed = tried.filter(({ verdict }) => verdict === "reproduces");
+    return { tried: tried.length, failed: failed.length, longest: failed.sort((a, b) => b.kept.length - a.kept.length)[0] ?? null };
+  }
+
+  /** Every selection shorter than `length` that can happen, with its answer or null. Counted here, and not taken over. */
+  function shorter(index, length) {
+    const { events } = index.incident;
+    const found = [];
+    const visit = (from, kept) => {
+      found.push({ kept, answer: index.answers.get(keyOf(kept)) ?? null });
+      if (kept.length + 1 >= length) return;
+      for (let next = from; next < events.length; next++) if (events[next].needs.every((need) => kept.includes(need))) visit(next + 1, [...kept, events[next].id]);
+    };
+    if (length > 0) visit(0, []);
+    return found.sort((a, b) => a.kept.length - b.kept.length);
+  }
+
+  /** How many selections can happen at all. */
+  const possible = (index) => shorter(index, index.incident.events.length + 1).length;
+
+  return { open, look, nearest, without, shorter, possible };
+})();
+</script>
+<script id="app">
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("projection").textContent);
+  const M = DemoModel;
+  const $ = (id) => document.getElementById(id);
+
+  // Text goes in as text, always. Nothing here writes HTML.
+  const h = (tag, props = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(props)) {
+      if (name === "on") for (const [type, listener] of Object.entries(value)) node.addEventListener(type, listener);
+      else if (name === "css") for (const [property, each] of Object.entries(value)) node.style.setProperty(property, each);
+      else if (value === true) node.setAttribute(name, "");
+      else if (value !== false && value !== null) node.setAttribute(name, value);
+    }
+    node.append(...children.filter((child) => child !== null));
+    return node;
+  };
+  const icon = (name, className = "icon") => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", `#${name}`);
+    svg.setAttribute("class", className);
+    svg.setAttribute("aria-hidden", "true");
+    svg.append(use);
+    return svg;
+  };
+  const times = (count) => (count === 1 ? "once" : count === 2 ? "twice" : `${count} times`);
+  const many = (count, one, more = `${one}s`) => `${count} ${count === 1 ? one : more}`;
+  const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+  const seconds = (ms, digits = 1) => (ms / 1000).toFixed(digits);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+  // Words for people. Every fact beside them comes from the data.
+  const WORDS = {
+    checkout: {
+      events: {
+        e01: "Customer C looks around the shop", e02: "Customer B presses Pay for a mug", e03: "The wait for A’s payment answer times out", e04: "The risk check approves B",
+        e05: "A health check passes", e06: "Customer A presses Pay again", e07: "The gateway answers: B has paid", e08: "The gateway’s notice arrives: A has paid", e09: "The risk check approves A’s second try",
+        e10: "The same notice arrives again", e11: "The stock report runs", e12: "The gateway answers A’s second try", e13: "Customer A presses Pay a third time",
+      },
+      bad: "Charged twice", good: "No double charge", still: "still charges A twice", failure: "the double charge",
+      slips: { reproduces: [["LAMP", "O-1001#1", "42.00"], ["LAMP", "O-1001#2", "42.00"]], clean: [["LAMP", "O-1001#1", "42.00"]] },
+      steps: { e03: "The program gives up waiting and lets go of the lock against paying twice. The money was already taken.", e06: "With no lock, a second checkout begins for the same order.", e09: "The checkout makes up a new reference, so the gateway sees a new payment and takes 42.00 again." },
+      repairs: {
+        "reuse-unknown-reference": ["This one holds.", "Asked again under the first reference, the gateway knows that it has the money already. It passes all four."],
+        "look-again-before-charging": ["A still pays twice.", "It helps only if the gateway’s notice comes in time. In the whole recording it does. Leave the notice out, and the second charge is back."],
+        "one-reference-per-order": ["Green in the usual test. A still pays twice.", "On a fresh start it works. But the captured program already has a payment under the old kind of reference, so the new one is a stranger to the gateway."],
+        "one-charge-per-customer-and-price": ["It stops the double charge, and honest orders too.", "A customer who buys the same lamp again, on purpose, is turned away."],
+      },
+    },
+    inventory: {
+      events: {
+        i01: "A worker reports that it is alive", i02: "Order R-10 reserves a cable", i03: "Order R-11 reserves the last console", i04: "The cable gets a new price", i05: "The late refresh puts its old count into the cache",
+        i06: "Somebody opens the console’s page", i07: "Order R-12 reserves the console too", i08: "A refresh for cables starts", i09: "The database writes what is reserved", i10: "The refresh for cables arrives",
+        i11: "Order R-13 reserves a stand", i12: "The database writes again",
+      },
+      bad: "Sold twice", good: "Not sold twice", still: "still sells it twice", failure: "the double sale",
+      slips: { reproduces: [["CONSOLE", "R-11", "SOLD"], ["CONSOLE", "R-12", "SOLD"]], clean: [] },
+      steps: { i03: "The cache now says none are left.", i05: "This refresh read the database before the sale. It puts the old count back.", i07: "The cache says one is left, so a second buyer gets it.", i09: "Both are written. The database is now at minus one." },
+    },
+  };
+  const incidents = new Map(data.incidents.map((incident) => [incident.id, M.open(incident)]));
+  const first = incidents.get("checkout"), second = incidents.get("inventory");
+  const slip = ([what, reference, amount], again) => h("div", { class: again ? "slip second" : "slip" }, h("span", {}, h("i", {}, what), h("i", {}, reference)), h("b", {}, amount));
+
+  /** How a recorded answer is told. The words and the sign say it as well as the colour does. */
+  function tell(index, found) {
+    const words = WORDS[index.incident.id];
+    const { status, answer, kept, missing } = found;
+    const size = kept.length === 0 ? "No events at all" : many(kept.length, "event");
+    if (status === "recorded") {
+      const seen = `${size}, replayed ${times(answer.replays)} from the captured moment.`;
+      if (answer.verdict === "reproduces") return { tone: "hot", sign: "no", title: words.bad, text: seen };
+      if (answer.verdict === "clean") return { tone: "good", sign: "yes", title: words.good, text: seen };
+      if (answer.verdict === "invalid") return { tone: "warn", sign: "never", title: "This cannot happen", text: `${seen} The replay stopped: “${answer.reason}”.` };
+      if (answer.verdict === "other-failure") return { tone: "warn", sign: "never", title: "Something else broke", text: `${seen} It was another failure than ${words.failure}.` };
+      return { tone: "none", sign: "unknown", title: "No clear answer", text: `${seen} The replays did not settle it.` };
+    }
+    if (status === "impossible") return { tone: "warn", sign: "never", title: "Not a possible story", text: `${listed(missing.map(({ id, needs }) => `${id} needs ${needs}`))}. By the recording’s own rules this was never tried.` };
+    return { tone: "none", sign: "unknown", title: "Nobody tried this", text: `No recorded replay has exactly these ${many(kept.length, "event")}, so there is no answer. This page does not guess.` };
+  }
+
+  // The opening, and the log.
+  $("notice").textContent = `${data.notice}.`;
+  $("log").append(...first.incident.events.map(({ id }) => h("li", {}, h("code", {}, id), h("span", {}, WORDS.checkout.events[id]))));
+
+  // The suspects.
+  const SUSPECTS = [
+    { ids: ["e08", "e10"], title: "The repeated notice", text: "The gateway says the same thing twice. The usual suspect." },
+    { ids: ["e03"], title: "The timeout", text: "The answer takes too long, and the program stops waiting." },
+    { ids: ["e06"], title: "The second click", text: "Customer A gets impatient and presses Pay again." },
+    { ids: ["e02", "e04", "e07"], title: "The other customer", text: "B pays at the same moment, and things get mixed up." },
+  ];
+  const finding = $("finding");
+  const intoLab = () => h("a", { class: "push main", href: "#lab" }, "Find the whole answer");
+  const hint = h("p", { class: "soft" }, "Pick one. The recorded replays will tell you whether it was needed.");
+  finding.append(hint);
+  const choices = SUSPECTS.map(({ ids, title, text }) => {
+    const button = h("button", { class: "choice", type: "button", "aria-pressed": "false", on: { click: () => {
+      for (const each of choices) each.setAttribute("aria-pressed", String(each === button));
+      const { tried, failed, longest } = M.without(first, ids);
+      const alone = M.look(first, ids);
+      const it = ids.length > 1 ? "them" : "it";
+      const events = `${listed(ids)}`;
+      finding.replaceChildren(
+        h("h4", { class: longest ? "good" : "hot" }, longest ? "Not guilty." : "Part of it. Not all of it."),
+        h("p", {}, longest
+          ? `Leave out ${events}, and A can still be charged twice. ${many(failed, "recorded selection")} without ${it} ${failed === 1 ? "shows" : "show"} it.`
+          : `${tried} recorded selections leave out ${events}. Not one of them charges A twice, so it matters.`),
+        h("p", { class: "soft" }, alone.status === "recorded" ? `With nothing but ${events}: ${tell(first, alone).title.toLowerCase()}, replayed ${times(alone.answer.replays)}.` : `Nobody replayed ${events} without anything else, so there is no answer for that.`),
+        intoLab());
+    } } }, h("b", {}, title), h("small", {}, text), h("small", { class: "mono" }, ids.join(" ")));
+    return button;
+  });
+  $("choices").append(...choices);
+
+  /** Events to tick, and what their replays showed. Every change is drawn from `chosen` alone. */
+  function lab(index, place) {
+    const { incident } = index;
+    const words = WORDS[incident.id];
+    const all = incident.events.map(({ id }) => id);
+    let chosen = new Set(all);
+    let best = all.length;
+    const boxes = new Map();
+    const rows = incident.events.map(({ id, action, about }) => {
+      const box = h("input", { type: "checkbox", on: { change: () => { box.checked ? chosen.add(id) : chosen.delete(id); draw(); } } });
+      const row = h("label", { class: "event" }, box, h("code", {}, id), h("span", { class: "what" }, h("b", {}, words.events[id]), h("small", {}, `${action} ${about}`.trim())));
+      boxes.set(id, { box, row });
+      return h("li", {}, row);
+    });
+    const choose = (ids) => { chosen = new Set(ids); draw(); };
+    const next = h("button", { type: "button", class: "push", on: { click: () => {
+      const smaller = [all, ...incident.reductions].find((ids) => ids.length < chosen.size && M.look(index, ids).answer?.verdict === "reproduces");
+      choose(smaller ?? incident.witness);
+    } } }, "Show me the search’s next cut");
+    const shows = h("div", { class: "shows", "aria-hidden": "true" });
+    const title = h("h4"), text = h("p"), help = h("div", { class: "pushes" });
+    const says = h("div", { class: "says" }, h("div", { role: "status" }, title, text), help);
+    const result = h("div", { class: "result" }, shows, says);
+    const goal = h("p", { class: "best", role: "status" });
+
+    function draw() {
+      const found = M.look(index, chosen);
+      const { tone, sign, title: headline, text: line } = tell(index, found);
+      for (const [id, { box, row }] of boxes) { box.checked = chosen.has(id); row.classList.toggle("off", !chosen.has(id)); }
+      result.dataset.tone = tone;
+      title.textContent = headline;
+      text.textContent = line;
+      const slips = words.slips[found.answer?.verdict] ?? [];
+      shows.replaceChildren(...(slips.length > 0 ? slips.map((each, place) => slip(each, place > 0)) : [icon(sign, "sign")]));
+      const go = (label, ids) => h("button", { type: "button", class: "push", on: { click: () => { choose(ids); title.tabIndex = -1; title.focus({ preventScroll: true }); } } }, label);
+      help.replaceChildren();
+      if (found.status === "impossible") {
+        const needs = [...new Set(found.missing.map((each) => each.needs))], ids = [...new Set(found.missing.map(({ id }) => id))];
+        help.append(go(`Add ${listed(needs)}`, [...chosen, ...needs]), go(`Leave out ${listed(ids)}`, [...chosen].filter((id) => !ids.includes(id))));
+      } else if (found.status === "unknown") {
+        const near = M.nearest(index, chosen);
+        const added = near.answer.kept.filter((id) => !chosen.has(id)), dropped = found.kept.filter((id) => !near.answer.kept.includes(id));
+        help.append(go(`Closest one tried: ${[...added.map((id) => `add ${id}`), ...dropped.map((id) => `drop ${id}`)].slice(0, 3).join(", ")}${near.apart > 3 ? ", …" : ""}`, near.answer.kept));
+      }
+      help.hidden = help.childNodes.length === 0;
+      if (found.answer?.verdict === "reproduces") best = Math.min(best, chosen.size);
+      const won = best === incident.witness.length;
+      goal.classList.toggle("won", won);
+      const { possible, replayed } = incident.shorter;
+      goal.replaceChildren(h("strong", {}, won ? `You found it: ${many(best, "event")}. ` : `Smallest set you found that ${words.still}: ${many(best, "event")}. `),
+        won ? (incident.claim === "global-minimum" ? `All ${possible} shorter selections were replayed too, and none ${words.still}.` : `Take away any one of them and it does not happen. Whether something shorter would do is not known: ${replayed} of ${possible} shorter selections were tried.`) : "Can you get lower?");
+      next.disabled = chosen.size <= incident.witness.length && found.answer?.verdict === "reproduces";
+    }
+    place.append(h("div", { class: "lab" },
+      h("div", {},
+        h("div", { class: "pushes" }, h("button", { type: "button", class: "push", on: { click: () => choose(all) } }, `All ${all.length}`), h("button", { type: "button", class: "push", on: { click: () => choose([]) } }, "None"), next),
+        h("ol", { "aria-label": "Events, in the order they happened" }, ...rows)),
+      h("div", { class: "aside" }, result, goal)));
+    place.append(h("p", { class: "soft part" }, `Of ${M.possible(index).toLocaleString("en-US")} selections that can happen, ${index.answers.size} were replayed. The search picks the ones that settle the question.`));
+    draw();
+  }
+  lab(first, $("lab-checkout"));
+  lab(second, $("lab-inventory"));
+
+  // The proof.
+  const { incident: checkout } = first, { incident: inventory } = second;
+  $("leap-from").textContent = checkout.events.length;
+  $("leap-to").textContent = checkout.witness.length;
+  const steps = (incident) => incident.steps.map(({ id, notes }) => h("li", {}, h("code", {}, id), h("b", {}, WORDS[incident.id].events[id]), h("p", {}, WORDS[incident.id].steps[id]), h("p", { class: "mono" }, "“", ...notes.at(-1).split(" ").flatMap((word, at) => [at > 0 ? " " : "", word.includes("-") ? h("span", { class: "whole" }, word) : word]), "”")));
+  $("steps").append(...steps(checkout));
+  $("second-steps").append(...steps(inventory));
+
+  const shorter = M.shorter(first, checkout.witness.length);
+  const answered = shorter.filter(({ answer }) => answer !== null);
+  const never = answered.filter(({ answer }) => answer.verdict === "invalid").length;
+  const failed = answered.filter(({ answer }) => answer.verdict === "reproduces").length;
+  $("tiles-title").textContent = `Could two be enough? All ${shorter.length} shorter selections, tried.`;
+  $("tiles-says").textContent = `Your browser just counted them again: ${answered.length} of ${shorter.length} have a recorded replay, and ${failed === 0 ? "none" : failed} charges A twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all." : `${never} could not happen at all.`}`;
+  const tiles = $("tiles");
+  tiles.append(...shorter.map(({ kept, answer }, place) => h("li", { class: answer?.verdict === "clean" ? null : answer?.verdict === "reproduces" ? "hot" : "not", css: { "animation-delay": `${place * 45}ms` } },
+    ...(kept.length === 0 ? ["none"] : kept.flatMap((id, at) => (at === 0 ? [id] : [h("br"), id]))), h("span", { class: "unseen" }, `: ${tell(first, { status: answer ? "recorded" : "unknown", answer, kept, missing: [] }).title}`))));
+  if (!calm.matches && "IntersectionObserver" in window) {
+    tiles.classList.add("wait");
+    const watch = new IntersectionObserver((seen) => { if (seen.some(({ isIntersecting }) => isIntersecting)) { tiles.classList.replace("wait", "go"); watch.disconnect(); } }, { threshold: 0.15 });
+    watch.observe(tiles);
+  }
+  const all = checkout.events.map(({ id }) => id);
+  $("narrow").append(...[all, ...checkout.reductions].map((ids) => h("li", {}, h("b", {}, String(ids.length)), h("span", { role: "img", "aria-label": `Kept ${ids.join(" ")}` }, ...all.map((id) => h("i", { class: ids.includes(id) ? null : "gone" }, id))))));
+  const { byPurpose: spent } = checkout.replays;
+  $("spent").textContent = `${checkout.replays.total} replays in ${seconds(checkout.origin.durationMs, 0)} seconds, up to ${checkout.replays.mostAtOnce} at once: ${spent.confirm} to see the failure again, ${spent.baseline} to see that it does not come by itself, ${spent.reduce} to cut the recording down, ${spent.recheck} to check the result again, ${spent.exact} more to try everything shorter, ${spent.reset} on a fresh start, ${spent.control} as controls and ${spent.intervention} for the repairs.`;
+
+  // Restart or rewind.
+  (() => {
+    const { freshStart, witness, suspended } = checkout;
+    const fork = M.look(first, witness).answer;
+    const outcome = (sign, headline, line) => h("li", {}, icon(sign), h("div", {}, h("b", {}, headline), h("small", {}, line)));
+    const lamp = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [name, value] of Object.entries({ class: "lamp", viewBox: "-340 -640 680 680", preserveAspectRatio: "xMidYMax meet", "aria-hidden": "true" })) lamp.setAttribute(name, value);
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    for (const [name, value] of Object.entries({ href: "#lamp", x: -340, y: -620, width: 680, height: 620 })) use.setAttribute(name, value);
+    lamp.append(use);
+    const live = h("div", { role: "status" });
+    const views = {
+      rewind: () => [
+        h("div", { class: "memory" }, h("small", {}, "In memory"), h("b", {}, `${suspended.join(", ")}, waiting`)),
+        h("ol", { class: "outcomes" }, outcome("no", "Charged twice", `The three events, replayed ${times(fork.replays)} on forks of the captured moment. The bug is there to look at.`)),
+      ],
+      restart: () => [
+        h("div", { class: "memory empty" }, h("small", {}, "In memory"), h("b", {}, "nothing")),
+        h("ol", { class: "outcomes" },
+          outcome("never", "The three events cannot even start", `${freshStart.strict.reason}.`),
+          outcome("yes", "Skip what cannot happen: no double charge", `Without ${listed(freshStart.lenient.skipped)} the rest of the three runs clean.`),
+          outcome("yes", "All 13 events: no double charge", `Without ${listed(freshStart.recorded.skipped)} the whole recording runs clean too. A test like this would have told you that all is well.`)),
+      ],
+    };
+    const buttons = [["rewind", "Rewind"], ["restart", "Restart"]].map(([name, label]) => h("button", { type: "button", "data-view": name, on: { click: () => show(name) } }, label));
+    const show = (name) => {
+      for (const each of buttons) each.setAttribute("aria-pressed", String(each.dataset.view === name));
+      lamp.style.setProperty("--on", name === "rewind" ? "1" : "0");
+      live.replaceChildren(...views[name]());
+    };
+    $("moment").append(lamp, h("div", {}, h("div", { class: "switch", role: "group", "aria-label": "Where the replay begins" }, ...buttons), live));
+    show("rewind");
+  })();
+
+  // Repairs.
+  const TESTS = [["cleanRoom", "A fresh start", "The usual test"], ["witness", "The three events", "On the captured moment"], ["recorded", "The whole recording", "On the captured moment"], ["ordinary", "Ordinary business", "On the captured moment"]];
+  const VERDICTS = { fixes: "Fixes it", "does-not-fix": "Does not fix it", regression: "Breaks something else" };
+  const result = ({ pass, reproduces }, words) => (pass ? "passes" : reproduces ? words.bad.toLowerCase() : "fails");
+  const table = (incident) => h("table", {},
+    h("thead", {}, h("tr", {}, ...["Repair", "Fresh start", `The ${incident.witness.length === 3 ? "three" : "four"} events`, "Whole recording", "Ordinary business", "Verdict"].map((name) => h("th", { scope: "col" }, name)))),
+    h("tbody", {}, ...incident.repairs.map((repair) => h("tr", {}, h("th", { scope: "row" }, repair.title), ...TESTS.map(([id]) => h("td", {}, h("span", { class: "mark" }, icon(repair.checks[id].pass ? "yes" : "no"), result(repair.checks[id], WORDS[incident.id])))), h("td", {}, VERDICTS[repair.verdict])))));
+  $("compare").append(table(checkout));
+  $("second-repairs").append(table(inventory));
+  const usual = checkout.repairs.filter(({ checks }) => checks.cleanRoom.pass).length;
+  const sheet = $("sheet");
+  sheet.append(h("p", {}, `Pick one to see its four recorded tests. ${usual} of the ${checkout.repairs.length} pass the usual one.`));
+  const cards = checkout.repairs.map((repair) => {
+    const button = h("button", { class: "choice", type: "button", "aria-pressed": "false", on: { click: () => {
+      for (const each of cards) each.setAttribute("aria-pressed", String(each === button));
+      const [headline, why] = WORDS.checkout.repairs[repair.id];
+      sheet.replaceChildren(h("h4", { class: repair.verdict === "fixes" ? "good" : "hot" }, headline), h("p", {}, why),
+        h("ul", { class: "four" }, ...TESTS.map(([id, name, where]) => h("li", { class: repair.checks[id].pass ? null : "no" }, h("b", {}, icon(repair.checks[id].pass ? "yes" : "no"), result(repair.checks[id], WORDS.checkout).replace(/^./, (letter) => letter.toUpperCase())), h("span", {}, name), h("small", { class: "soft" }, where)))));
+    } } }, h("b", {}, repair.title), h("small", {}, repair.hypothesis));
+    return button;
+  });
+  $("repairs").append(...cards);
+
+  // Two claims.
+  const claim = ({ events, witness, shorter: { possible, replayed }, claim: kind, replays, deletions }, name) => h("li", {},
+    h("h3", {}, name),
+    h("div", { class: "size", role: "img", "aria-label": `${events.length} events down to ${witness.length}` }, `${events.length}`, h("em", {}, " → "), `${witness.length}`),
+    h("p", {}, h("strong", {}, kind === "global-minimum" ? "Exact." : "1-minimal."), kind === "global-minimum"
+      ? ` Nothing shorter gives the failure. All ${possible} shorter selections that can happen were replayed.`
+      : ` Take away any one of the four and it does not happen, each shown ${times(Math.min(...deletions.map((each) => each.replays)))}. A different, shorter set was not ruled out.`),
+    h("div", { class: "meter", role: "img", "aria-label": `${replayed} of ${possible} shorter selections replayed` }, h("i", { css: { width: `${(100 * replayed) / possible}%` } })),
+    h("p", {}, `${replayed} of ${possible} shorter selections replayed. ${replays.total} replays in all.`));
+  $("claims").append(claim(checkout, "The lamp"), claim(inventory, "The console"));
+
+  // The measurement.
+  const speed = data.benchmark;
+  const units = speed.workload.toLocaleString("en-US");
+  $("speed-says").textContent = `A third synthetic case, a payout service, warms up by reading ${units} ${speed.unit}. The same ${speed.selections} replays were done both ways on the live cluster: on forks of one warm machine, and with a machine started and warmed up for every replay.`;
+  $("ratio").textContent = `${speed.restartOverFork.toFixed(2)}×`;
+  $("ratio-says").textContent = `as long with restarts, for the same work. The medians of ${speed.pairs.length} pairs are ${seconds(speed.medianMs.fork)} seconds with forks and ${seconds(speed.medianMs.restart)} with restarts. Forks were faster in ${speed.pairsWonByFork} of ${speed.pairs.length} pairs.`;
+  const longest = Math.max(...speed.pairs.flatMap(({ forkMs, restartMs }) => [forkMs, restartMs]));
+  const bar = (name, ms) => h("div", {}, h("i", { css: { "--part": String(ms / longest) } }), `${name} ${seconds(ms)} s`);
+  $("races").append(...speed.pairs.map(({ forkMs, restartMs }, place) => h("li", {}, h("span", {}, `Pair ${place + 1}`), h("div", { class: "race" }, bar("Fork", forkMs), bar("Restart", restartMs)))));
+  const each = speed.eachReplayMs;
+  $("speed-limits").append(...[
+    `This is one trace, one host with hard disks, one image, ${units} ${speed.unit}, ${speed.parallel} replays at once and ${speed.pairs.length} pairs. It says nothing about other programs or clusters.`,
+    `Most of a restart here is not the warm-up, which takes ${seconds(each.restartWarmUp)} seconds. Starting the machine takes ${seconds(each.restartStart)}, mostly to make its disk from the image: ${seconds(each.restartImageDisk)}. A fork takes ${seconds(each.fork)}. All are medians. Where that disk is made faster, the gap should be smaller.`,
+    `The fork side had up to ${speed.mostMachinesAtOnce.fork} machines at once, since the warm one stays, and the restart side ${speed.mostMachinesAtOnce.restart}.`,
+    `All ${speed.replays.asInDiagnosis} of ${speed.replays.total} measured replays gave the answer they had given before. If one had not, there would be no comparison. Two earlier full attempts failed on timeouts and on an image download limit. The README lists them.`,
+  ].map((text) => h("li", {}, text)));
+
+  // The evidence.
+  const { smoke } = data;
+  $("counters").append(...["Captured program", "First fork", "Second fork"].map((name, at) => h("li", { class: smoke.counters.before[at] === smoke.counters.after[at] ? null : "moved" }, h("span", { class: "soft" }, name), h("b", {}, String(smoke.counters.before[at]), h("em", {}, "→"), String(smoke.counters.after[at])))));
+  $("smoke-says").textContent = `That smoke test passed all ${smoke.checksPassed} checks of memory, disk, isolation and outgoing network. No run may claim forked memory without one.`;
+  const row = (name, { runId, startedAt, sourceDigest }, took, replays, { removed, left }) => h("tr", {}, h("th", { scope: "row" }, name), h("td", { class: "id" }, runId), h("td", {}, `${startedAt.slice(0, 10)} ${startedAt.slice(11, 16)} UTC`), h("td", {}, took), h("td", {}, replays), h("td", {}, `${removed} removed, ${left} left`), h("td", { class: "id" }, h("span", { title: sourceDigest }, `${sourceDigest.slice(0, 16)}…`)));
+  $("runs").append(h("table", {}, h("thead", {}, h("tr", {}, ...["Run", "Id", "Started", "Took", "Replays", "Resources", "Digest of the private report"].map((name) => h("th", { scope: "col" }, name)))),
+    h("tbody", {},
+      row("Smoke test", smoke, "–", "–", smoke.cleanup),
+      row("The lamp", checkout.origin, `${seconds(checkout.origin.durationMs, 0)} s`, String(checkout.replays.total), checkout.cleanup),
+      row("The console", inventory.origin, `${seconds(inventory.origin.durationMs, 0)} s`, String(inventory.replays.total), inventory.cleanup),
+      row("Benchmark", speed.origin, `${seconds(speed.origin.durationMs, 0)} s`, String(speed.replays.total), speed.cleanup))));
+  const made = [smoke, checkout, inventory, speed].reduce((sum, { cleanup }) => sum + cleanup.removed, 0);
+  $("cleanup-says").textContent = `Together these runs made ${made} machines, disks, capture points and networks, and removed all of them. In both cases the captured program and a fork left alone stayed as they were while others were replayed. The benchmark used another copy of the image, and rests on a smoke test of its own, ${speed.origin.smokeRunId}.`;
+  $("page-limits").append(...[
+    "Both cases are synthetic, with a bug put there on purpose. The programs, machines and memory captures are real. The shop, its customers and its money are not.",
+    "Nothing runs on this page. It looks up what was recorded, and says so when nothing was.",
+    "Your browser cannot check the original reports, since it does not have them. The digests only name them, and are no signature. The project’s own checks ran on the reports when this page was built.",
+    "Left out on purpose: the cluster’s address and its hash, the ids of machines, disks and networks, the logs, and the reports themselves.",
+    "“Smallest” holds for this recording, in its order, with its seed and its declared dependencies. It is no claim about every way a shop can charge twice.",
+  ].map((text) => h("li", {}, text)));
+  $("raw").textContent = JSON.stringify(data, null, 2);
+  $("foot").textContent = `${data.notice}.`;
+
+  // Commands.
+  const COMMANDS = [
+    ["Get the code", "git clone https://github.com/alexandrubala/RewindLens.git && cd RewindLens"],
+    ["Find the three events, and try everything shorter", "node src/cli.ts diagnose --exact --parallel 4"],
+    ["Open the report it wrote. Put the folder it printed in place of <run>", "node src/cli.ts view .forklab/diagnoses/<run>"],
+    ["Check the report: its digests, and the whole diagnosis again", "node src/cli.ts verify .forklab/diagnoses/<run>"],
+    ["Try the second case", "node src/cli.ts diagnose --incident inventory --parallel 4"],
+  ];
+  $("commands").append(...COMMANDS.map(([what, command]) => {
+    const code = h("code", {}, command);
+    const button = h("button", { type: "button", class: "push", "aria-label": `Copy: ${what}`, on: { click: async () => {
+      let done = false;
+      try { await navigator.clipboard.writeText(command); done = true; } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      }
+      button.textContent = done ? "Copied" : "Selected";
+      $("copied").textContent = done ? "Copied" : "Selected. Copy it with the keyboard";
+      setTimeout(() => { button.textContent = "Copy"; $("copied").textContent = ""; }, 1800);
+    } } }, "Copy");
+    return h("li", {}, h("span", {}, what), code, button);
+  }));
+})();
+</script>
+</body>
+</html>
