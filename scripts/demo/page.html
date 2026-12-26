@@ -124,7 +124,7 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .result .shows .sign { align-self: center; margin-top: -34px; width: 96px; height: 96px; }
 .result .says { padding: 22px 26px 24px; border-top: 5px solid var(--edge); }
 .result[data-tone="hot"] .says { border-color: var(--hot); } .result[data-tone="good"] .says { border-color: var(--good); } .result[data-tone="warn"] .says { border-color: var(--warn); }
-.result h4 { font-size: 31px; line-height: 1.1; letter-spacing: -.025em; }
+.result h3 { font-size: 31px; line-height: 1.1; letter-spacing: -.025em; }
 .result p { margin-top: 9px; font-size: 16.5px; line-height: 1.48; color: var(--muted); }
 .result .pushes { margin: 16px 0 0; }
 .result .push { font-size: 16px; min-height: 44px; padding: 8px 17px; }
@@ -180,7 +180,7 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 /* Repairs. */
 .repairs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
 .sheet { margin-top: 18px; border-radius: 20px; background: var(--panel); padding: 28px; }
-.sheet h4 { font-size: clamp(25px, 3vw, 34px); line-height: 1.12; letter-spacing: -.02em; }
+.sheet h3 { font-size: clamp(25px, 3vw, 34px); line-height: 1.12; letter-spacing: -.02em; }
 .sheet > p { margin-top: 10px; color: var(--muted); }
 .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
 .four li { padding: 16px; border-radius: 13px; background: var(--good-deep); display: grid; gap: 6px; align-content: start; line-height: 1.35; }
@@ -243,7 +243,10 @@ footer { max-width: calc(var(--wide) + 48px); margin: clamp(80px, 10vw, 128px) a
 footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
 @media (max-width: 1000px) {
-  .bar nav { display: none; }
+  html { scroll-padding-top: 124px; }
+  .bar > div { height: auto; flex-wrap: wrap; gap: 0 20px; padding-block: 10px 4px; }
+  .bar nav { order: 1; flex-basis: 100%; justify-content: space-between; gap: 0 12px; }
+  .bar nav a { font-size: 15px; padding: 7px 0; }
   .choices { grid-template-columns: 1fr 1fr; }
   .timing { grid-template-columns: 1fr; gap: 34px; }
   .four { grid-template-columns: 1fr 1fr; }
@@ -262,7 +265,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .result { position: sticky; bottom: 10px; margin-top: 16px; box-shadow: 0 -14px 34px 10px var(--bg); }
   .result .shows { display: none; }
   .result .says { padding: 15px 18px 17px; }
-  .result h4 { font-size: 24px; }
+  .result h3 { font-size: 24px; }
   .result p { font-size: 15.5px; margin-top: 5px; }
   .result .pushes { margin-top: 11px; }
   .moment { grid-template-columns: 1fr; }
@@ -274,7 +277,10 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .narrow i { font-size: 0; height: 24px; }
 }
 @media (max-width: 560px) {
+  html { scroll-padding-top: 20px; }
+  .bar { position: static; }
   .bar .out span { display: none; }
+  .bar nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 18px; }
   body { font-size: 17px; }
   .choices, .trio { grid-template-columns: 1fr; }
   .choice { padding: 16px 18px; gap: 5px; }
@@ -640,7 +646,7 @@ const DemoModel = (() => {
       choose(smaller ?? incident.witness);
     } } }, "Show me the search’s next cut");
     const shows = h("div", { class: "shows", "aria-hidden": "true" });
-    const title = h("h4"), text = h("p"), help = h("div", { class: "pushes" });
+    const title = h("h3"), text = h("p"), help = h("div", { class: "pushes" });
     const says = h("div", { class: "says" }, h("div", { role: "status" }, title, text), help);
     const result = h("div", { class: "result" }, shows, says);
     const goal = h("p", { class: "best", role: "status" });
@@ -673,13 +679,14 @@ const DemoModel = (() => {
         won ? (incident.claim === "global-minimum" ? `All ${possible} shorter selections were replayed too, and none ${words.still}.` : `Take away any one of them and it does not happen. Whether something shorter would do is not known: ${replayed} of ${possible} shorter selections were tried.`) : "Can you get lower?");
       next.disabled = chosen.size <= incident.witness.length && found.answer?.verdict === "reproduces";
     }
+    // Drawn before it is put in, so that what is there from the start is not read out as news.
+    draw();
     place.append(h("div", { class: "lab" },
       h("div", {},
         h("div", { class: "pushes" }, h("button", { type: "button", class: "push", on: { click: () => choose(all) } }, `All ${all.length}`), h("button", { type: "button", class: "push", on: { click: () => choose([]) } }, "None"), next),
         h("ol", { "aria-label": "Events, in the order they happened" }, ...rows)),
       h("div", { class: "aside" }, result, goal)));
     place.append(h("p", { class: "soft part" }, `Of ${M.possible(index).toLocaleString("en-US")} selections that can happen, ${index.answers.size} were replayed. The search picks the ones that settle the question.`));
-    draw();
   }
   lab(first, $("lab-checkout"));
   lab(second, $("lab-inventory"));
@@ -741,8 +748,8 @@ const DemoModel = (() => {
       lamp.style.setProperty("--on", name === "rewind" ? "1" : "0");
       live.replaceChildren(...views[name]());
     };
-    $("moment").append(lamp, h("div", {}, h("div", { class: "switch", role: "group", "aria-label": "Where the replay begins" }, ...buttons), live));
     show("rewind");
+    $("moment").append(lamp, h("div", {}, h("div", { class: "switch", role: "group", "aria-label": "Where the replay begins" }, ...buttons), live));
   })();
 
   // Repairs.
@@ -761,7 +768,7 @@ const DemoModel = (() => {
     const button = h("button", { class: "choice", type: "button", "aria-pressed": "false", on: { click: () => {
       for (const each of cards) each.setAttribute("aria-pressed", String(each === button));
       const [headline, why] = WORDS.checkout.repairs[repair.id];
-      sheet.replaceChildren(h("h4", { class: repair.verdict === "fixes" ? "good" : "hot" }, headline), h("p", {}, why),
+      sheet.replaceChildren(h("h3", { class: repair.verdict === "fixes" ? "good" : "hot" }, headline), h("p", {}, why),
         h("ul", { class: "four" }, ...TESTS.map(([id, name, where]) => h("li", { class: repair.checks[id].pass ? null : "no" }, h("b", {}, icon(repair.checks[id].pass ? "yes" : "no"), result(repair.checks[id], WORDS.checkout).replace(/^./, (letter) => letter.toUpperCase())), h("span", {}, name), h("small", { class: "soft" }, where)))));
     } } }, h("b", {}, repair.title), h("small", {}, repair.hypothesis));
     return button;

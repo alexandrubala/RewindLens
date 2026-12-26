@@ -87,7 +87,7 @@ export interface OpenPage {
 }
 
 export function openPage({ embedded = "null", calm = true } = {}): OpenPage {
-  const parts = Object.fromEntries(["main", "problems", "tip", "embedded"].map((id) => [id, new FakeElement("div")])) as Record<string, FakeElement>;
+  const parts = Object.fromEntries(["main", "problems", "opened", "tip", "embedded"].map((id) => [id, new FakeElement("div")])) as Record<string, FakeElement>;
   parts["embedded"]!.textContent = embedded;
   const timers = new Map<number, () => void>();
   let count = 0;

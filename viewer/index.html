@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DkVEZf+U4wGT4uxgadsXiYuLQaJcO2TkwwU9hj+a6KM=' 'sha256-wwAsLCyFhcwEApEGIUF6xD2eBP8hYkwEtgGaMh7ayeE='; style-src 'sha256-iXq/wwq+OKvaie+k/R6wIRiJXXZNYqPY7Y75M8NAp9g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DkVEZf+U4wGT4uxgadsXiYuLQaJcO2TkwwU9hj+a6KM=' 'sha256-Zpj5xFOJqNbbSPL2JaCy05y8SALKO0eEf1uevKk0wDU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -38,6 +38,7 @@ p { max-width: 70ch; text-wrap: pretty; }
 button, input, summary { font: inherit; color: inherit; }
 button, summary, label { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+main:focus { outline: none; }
 .mono { font-family: var(--mono); font-size: 0.86em; unicode-bidi: isolate; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .wrap { width: min(1180px, 100% - 2rem); margin-inline: auto; }
@@ -203,7 +204,8 @@ footer { padding: 1.6rem 0 3rem; color: var(--muted); font-size: 0.92rem; border
 </header>
 <div class="wrap">
   <div id="problems" class="alert" role="alert" hidden></div>
-  <main id="main">
+  <p id="opened" class="sr" role="status"></p>
+  <main id="main" tabindex="-1">
     <div class="empty">
       <h1>Which events did the failure need?</h1>
       <p>This page reads the reports that RewindLens writes, checks their digests, and shows what every replay found. The files stay on this computer: the page has no network access.</p>
@@ -220,7 +222,7 @@ footer { padding: 1.6rem 0 3rem; color: var(--muted); font-size: 0.92rem; border
   </main>
   <footer>RewindLens evidence viewer. Every number on this page comes from the files you opened.</footer>
 </div>
-<div id="tip" class="tip" role="status" hidden></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
 <script id="embedded" type="application/json">null</script>
 <script id="model">
 "use strict";
@@ -638,12 +640,14 @@ const RewindApp = (() => {
     baseline: "nothing replayed", confirm: "full trace", reduce: "shrinking", recheck: "leaving one out", exact: "shorter traces",
     reset: "fresh start", control: "without a repair", intervention: "repair",
   };
+  const MOST_FILES = 8;
   const STAGES = { start: "Start a machine", warmUp: "Warm it up", capture: "Capture it", fork: "Fork", replay: "Replay", release: "Remove the branch", cleanup: "Final cleanup" };
 
   function start({ document, window }) {
     const loaded = { diagnosis: null, benchmark: null };
     const main = document.getElementById("main");
     const problems = document.getElementById("problems");
+    const opened = document.getElementById("opened");
     const tip = document.getElementById("tip");
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let playing = null;
@@ -669,6 +673,10 @@ const RewindApp = (() => {
     const mono = (value) => h("span", { class: "mono" }, value);
     const sign = (verdict) => h("span", { class: "sign", "aria-hidden": "true" }, VERDICTS[verdict][0]);
     const tag = (verdict, says = VERDICTS[verdict][1]) => h("span", { class: `tag ${verdict}` }, sign(verdict), says);
+    /** What is wider than the window scrolls in a box of its own, which the keyboard can reach and which says what it holds. */
+    const scroll = (label, ...children) => h("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": label }, children);
+    /** An answer is read out when a person asked for it, and not when it is there from the start or comes by itself. */
+    const announce = (target, asked) => target.setAttribute("aria-live", asked ? "polite" : "off");
     const table = (props, caption, heads, rows) =>
       h("table", props, h("caption", null, h("span", null, caption)), h("thead", null, h("tr", null, heads.map((head) => h("th", { scope: "col", class: head.num ? "num" : null }, head.num ?? head)))), h("tbody", null, rows));
 
@@ -713,10 +721,10 @@ const RewindApp = (() => {
       const all = steps[0];
       const chips = [];
       const list = h("ol", { class: "events" });
-      const finding = h("div", { class: "answer", "aria-live": "polite" });
+      const finding = h("div", { class: "answer" });
       const notes = new Map((timeline ?? []).map((step) => [step.id, step.notes]));
       const rows = trace.events.map(({ id, action, deps, args }) => {
-        const box = h("input", { type: "checkbox", on: { change: () => { stop(); show(new Set(rows.filter((row) => row.box.checked).map((row) => row.id))); } } });
+        const box = h("input", { type: "checkbox", on: { change: () => { stop(); show(new Set(rows.filter((row) => row.box.checked).map((row) => row.id)), true); } } });
         const note = h("span", { class: "note" }, (notes.get(id) ?? []).join("; "));
         const line = h("li", { class: "event" },
           h("label", null, box, mono(id), h("span", null, h("span", { class: "what" }, action, " ", h("span", { class: "args" }, Object.values(args).join(" "), deps.length > 0 && ` (needs ${deps.join(", ")})`)), note)));
@@ -724,7 +732,7 @@ const RewindApp = (() => {
         return { id, box, line, note };
       });
 
-      function show(chosen) {
+      function show(chosen, asked = false) {
         const found = M.ask(report, chosen);
         const key = JSON.stringify(found.kept);
         const isWitness = key === JSON.stringify(search?.witness ?? null);
@@ -734,6 +742,7 @@ const RewindApp = (() => {
           note.hidden = !isWitness || !notes.get(id)?.length;
         }
         for (const { chip, kept } of chips) chip.setAttribute("aria-pressed", String(JSON.stringify(kept) === key));
+        announce(finding, asked);
         fill(finding, findingOf(found));
       }
 
@@ -754,7 +763,7 @@ const RewindApp = (() => {
       }
 
       const chip = (says, kept) => {
-        const made = h("button", { type: "button", class: "chip", "aria-pressed": "false", on: { click: () => { stop(); show(new Set(kept)); } } }, says);
+        const made = h("button", { type: "button", class: "chip", "aria-pressed": "false", on: { click: () => { stop(); show(new Set(kept), true); } } }, says);
         chips.push({ chip: made, kept });
         return made;
       };
@@ -793,7 +802,7 @@ const RewindApp = (() => {
       return h("section", { "aria-labelledby": "proof-title" },
         h("header", null, h("h2", { id: "proof-title" }, "Why the short list holds"),
           captured?.suspended.length > 0 && h("p", null, "That moment is in the middle of something. Suspended there: ", captured.suspended.flatMap((task, index) => [index > 0 && ", ", mono(task)]), ".")),
-        search.oneMinimal.deletions.length > 0 && h("div", { class: "scroll" }, table(null, "Every single event of the witness, left out together with what depends on it", ["Left out", "Then", "Replays", "Why"],
+        search.oneMinimal.deletions.length > 0 && scroll("What happens without each event", table(null, "Every single event of the witness, left out together with what depends on it", ["Left out", "Then", "Replays", "Why"],
           search.oneMinimal.deletions.map(({ removed, verdict, runs, reason }) => h("tr", null, h("td", null, mono(removed.join(" "))), h("td", null, tag(verdict)), h("td", null, runs), h("td", null, reason ?? "every invariant held"))))),
         h("p", null, h("strong", null, "Counted again on this page, from the replays in the file: "),
           needed ? "the witness gave the failure and no deletion did, each with enough replays that agree. " : "the replays in the file do not show that every event of the witness is needed. ",
@@ -808,10 +817,11 @@ const RewindApp = (() => {
       const { interventions, trace } = report.body;
       if (interventions.length === 0) return null;
       const tests = [["witness", "Shortest failing trace"], ["recorded", "Whole recording"], ["ordinary", "Ordinary business"], ["cleanRoom", "Test on a fresh start"]];
-      const detail = h("div", { class: "detail", "aria-live": "polite" });
+      const detail = h("div", { class: "detail" });
       const cells = [];
-      const show = (repair, test, name) => {
+      const show = (repair, test, name, asked = false) => {
         const result = repair[test];
+        announce(detail, asked);
         for (const each of cells) each.cell.setAttribute("aria-pressed", String(each.repair === repair && each.test === test));
         fill(detail,
           h("h3", null, `${repair.title}: ${name.toLowerCase()}`),
@@ -826,7 +836,7 @@ const RewindApp = (() => {
         tests.map(([test, name]) => {
           const { pass, error } = repair[test];
           const [kind, mark, says] = error !== null ? ["inconclusive", "?", "No answer"] : pass ? ["pass", "✓", "Pass"] : ["fail", "!", "Fail"];
-          const cell = h("button", { type: "button", class: `cell ${kind}`, "aria-pressed": "false", "aria-label": `${says}: ${repair.id}, ${name}`, on: { click: () => show(repair, test, name) } }, h("span", { class: "sign", "aria-hidden": "true" }, mark), says);
+          const cell = h("button", { type: "button", class: `cell ${kind}`, "aria-pressed": "false", "aria-label": `${says}: ${repair.id}, ${name}`, on: { click: () => show(repair, test, name, true) } }, h("span", { class: "sign", "aria-hidden": "true" }, mark), says);
           cells.push({ cell, repair, test });
           return h("td", null, cell);
         }),
@@ -839,7 +849,7 @@ const RewindApp = (() => {
           h("p", null, "Each repair was put into the running program at that moment, without a restart, and tried four ways."),
           byCleanTest.length > 0 && h("p", null, "A test on a fresh start alone would have let through ", byCleanTest.flatMap((id, index) => [index > 0 && " and ", mono(id)]), "."),
           byRecording.length > 0 && h("p", null, "The recording alone would have let through ", byRecording.flatMap((id, index) => [index > 0 && " and ", mono(id)]), ".")),
-        h("div", { class: "scroll" }, table({ class: "repairs" }, `${interventions.every(({ provenance }) => provenance === "fixture") ? "Fixtures: these repairs were written in advance, with the bug known." : `Origin of the repairs, by the report: ${[...new Set(interventions.map(({ provenance }) => provenance))].join(", ")}.`} Choose a cell for its checks.`, ["Repair", ...tests.map(([, title]) => title), "Verdict"], rows)),
+        scroll("The repairs and their tests", table({ class: "repairs" }, `${interventions.every(({ provenance }) => provenance === "fixture") ? "Fixtures: these repairs were written in advance, with the bug known." : `Origin of the repairs, by the report: ${[...new Set(interventions.map(({ provenance }) => provenance))].join(", ")}.`} Choose a cell for its checks.`, ["Repair", ...tests.map(([, title]) => title), "Verdict"], rows)),
         detail);
     }
 
@@ -855,22 +865,40 @@ const RewindApp = (() => {
         tip.style.setProperty("top", `${Math.max(top - 34, 4)}px`);
       };
       const hide = () => (tip.hidden = true);
+      /** A lane is one stop for the Tab key. Within it the arrow keys go from value to value, the smallest first. */
+      const dotsOf = (values) => {
+        const dots = values.slice(0, 400).sort((a, b) => a.value - b.value).map(({ value, says }, index) => {
+          const go = { ArrowLeft: index - 1, ArrowUp: index - 1, ArrowRight: index + 1, ArrowDown: index + 1, Home: 0, End: -1 };
+          const dot = h("span", { class: "dot", role: "img", "aria-label": says, tabindex: index === 0 ? "0" : "-1", css: { left: at(value) }, on: {
+            pointerenter: () => place(dot, says),
+            pointerleave: hide,
+            focus: () => place(dot, says),
+            blur: hide,
+            keydown: (event) => {
+              if (event.key === "Escape") return hide();
+              const next = Object.hasOwn(go, event.key) ? dots.at(go[event.key]) : undefined;
+              if (next === undefined || (go[event.key] === -1 && event.key !== "End")) return;
+              event.preventDefault();
+              dot.setAttribute("tabindex", "-1");
+              next.setAttribute("tabindex", "0");
+              next.focus();
+            },
+          } });
+          return dot;
+        });
+        return dots;
+      };
       return h("figure", { class: "plot", "aria-label": label },
         lanes.map(({ name, small, series, values, median }) => [
           h("div", { class: "name" }, name, h("small", null, small)),
           h("div", { class: `lane ${series}` },
-            values.slice(0, 400).map(({ value, says }) => {
-              const dot = h("span", { class: "dot", css: { left: at(value) } });
-              dot.addEventListener("pointerenter", () => place(dot, says));
-              dot.addEventListener("pointerleave", hide);
-              return dot;
-            }),
+            dotsOf(values),
             median !== null && h("span", { class: "median", css: { left: at(median) } })),
         ]),
         h("div", { class: "axis", "aria-hidden": "true" }, ticks.map((tick) => h("span", { css: { left: at(tick) } }, tick === 0 ? "0" : `${tick} ms`))));
     }
     const numbers = (caption, first, rows) =>
-      h("details", null, h("summary", null, "The numbers"), h("div", { class: "scroll" }, table(null, caption, [...first, { num: "n" }, { num: "median" }, { num: "p95" }, { num: "min" }, { num: "max" }],
+      h("details", null, h("summary", null, "The numbers"), scroll("The numbers", table(null, caption, [...first, { num: "n" }, { num: "median" }, { num: "p95" }, { num: "min" }, { num: "max" }],
         rows.map(({ cells, found }) => h("tr", null, cells.map((cell) => h("td", null, cell)), h("td", { class: "num" }, found.n), [found.median, found.p95, found.min, found.max].map((value) => h("td", { class: "num" }, ms(value))))))));
     const RULE = "A median needs 5 values and a p95 needs 20. Below that there is a dash.";
 
@@ -978,24 +1006,47 @@ const RewindApp = (() => {
       fill(main, parts, limits());
     }
 
-    /** Takes what it can read. A file that cannot be read says why, and leaves what is on the page alone. */
+    /**
+     * Takes what it can read, and answers with the names of what is on the page now. A file that cannot be read says why, and
+     * leaves what is on the page alone. So does one that another of the same kind came after.
+     */
     function take(files) {
       const refused = [];
-      for (const { name, source } of files) {
+      const taken = {};
+      const refuse = (name, ...why) => refused.push(h("p", null, h("strong", null, name), ...why));
+      for (const { name, source, problem } of files) {
         try {
+          if (problem !== undefined) throw new M.ReportError(problem);
           const { kind, report, intact } = M.read(source);
+          if (taken[kind] !== undefined) refuse(taken[kind], ` is not shown. The page shows one ${kind} at a time, and ${name} came after it.`);
+          taken[kind] = name;
           loaded[kind] = { report, intact };
         } catch (error) {
-          refused.push(h("p", null, h("strong", null, name), " was not opened. ", error instanceof M.ReportError ? error.message : "It could not be read."));
+          refuse(name, " was not opened. ", error instanceof M.ReportError ? error.message : "It could not be read.");
         }
       }
       fill(problems, refused);
       problems.hidden = refused.length === 0;
-      render();
+      if (Object.keys(taken).length > 0) render();
+      return Object.values(taken);
     }
+    /** What a person chose or dropped. Each file is read on its own, so that one that is gone does not take the others along. */
     async function open(files) {
-      const read = [...files].slice(0, 8).map(async (file) => ({ name: file.name, source: file.size > M.MOST_BYTES ? " ".repeat(M.MOST_BYTES + 1) : await file.text() }));
-      take(await Promise.all(read));
+      const read = [...files].map(async (file, index) => {
+        const { name } = file;
+        if (index >= MOST_FILES) return { name, problem: `The page takes ${MOST_FILES} files at once.` };
+        try {
+          return { name, source: file.size > M.MOST_BYTES ? " ".repeat(M.MOST_BYTES + 1) : await file.text() };
+        } catch {
+          return { name, problem: "It could not be read from the disk. Was it moved, or is it a folder?" };
+        }
+      });
+      fill(opened);
+      const shown = take(await Promise.all(read));
+      if (shown.length === 0) return;
+      // The button that was used may have gone with the empty page. The place is then the start of what came instead.
+      if (document.activeElement === null || document.activeElement === document.body) main.focus({ preventScroll: true });
+      fill(opened, `Opened ${shown.join(" and ")}`);
     }
 
     for (const input of document.querySelectorAll("input[type=file]")) {
