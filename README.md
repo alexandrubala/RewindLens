@@ -227,9 +227,17 @@ And what no claim covers:
 ## The evidence
 
 `diagnosis.json` has two parts. `body` holds the conclusions, and its `digest` is the same for the same code, trace and
-settings on the same provider, at any `--parallel`. `evidence` holds what differs each time. For every replay: the events
+settings on the same provider, at any `--parallel`. That includes a search that its `--budget` ended: replays are paid for
+in the order of the trace, for four questions at a time, however many run at once. So a search with less at once may leave
+some of its budget unused, and none ever makes more replays than it was given. It does not include a search that `--time`
+ended, since how far that gets depends on the computer. `evidence` holds what differs each time. For every replay: the events
 left out, the result, the invariants broken, the seed, the branch's machine and disk, the instance id of the process, a
 digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
+
+`verify` runs a MOCK diagnosis again. An equal digest is `Reproduced`. When one of the two runs was cut short by the time, by
+Ctrl-C or by a replay without an answer, and nothing that both of them say is at odds, it is `NOT COMPARABLE`, with exit code
+3: neither a confirmation nor a difference. The same goes for a report from before budgets were charged like this, when its
+budget ran out at another place than it does now. Anything else is `DIFFERENT`, with exit code 5.
 
 The **instance id** is drawn when the application starts. A fork of memory still has it. So on Virtax every branch has to
 show the source's id, the source's process id and the captured state before its replay counts. On MOCK the ids have to

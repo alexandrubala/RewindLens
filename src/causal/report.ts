@@ -6,7 +6,8 @@ export interface DiagnosisReport {
   readonly run: RunInfo;
   /**
    * SHA-256 of the canonical JSON of `body`, which holds what was concluded. The same code, trace and settings on the
-   * same provider give the same one, at any concurrency. It finds a changed file; it is no signature.
+   * same provider give the same one, at any concurrency, also when the budget of replays runs out. Not when the time does:
+   * how far a search gets by then depends on the computer. It finds a changed file; it is no signature.
    */
   readonly digest: string;
   readonly body: DiagnosisBody;

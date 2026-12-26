@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
+import { sealDiagnosis, type DiagnosisReport } from "../../src/causal/report.ts";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
 import { ROOT, temporary } from "../support/index.ts";
@@ -77,6 +78,30 @@ describe("diagnose", { concurrency: 3 }, () => {
     const changed = await forklab("verify", copy);
     assert.equal(changed.code, 5);
     assert.match(changed.output, /CHANGED/);
+  });
+
+  test("a search that its budget ended is reproduced at another --parallel, and an older one that stopped elsewhere is not comparable", async (t) => {
+    const { code, output } = await forklab("diagnose", "--trace", await traceFile(t, events("e01", "e03", "e05", "e06", "e09")), "--budget", "11", "--parallel", "1");
+    assert.equal(code, 3, output);
+    const path = join(ROOT, /Report +(\S+diagnosis\.json)/.exec(output)![1]!);
+    const report = JSON.parse(await readFile(path, "utf8")) as DiagnosisReport;
+    const directory = await temporary(t);
+    // As before the budget was charged in an order of its own, when a search with one replay at a time got further.
+    const { charged, ...evidence } = report.evidence;
+    assert.ok(charged! <= 11);
+    const further = { ...report.body, search: { ...report.body.search!, oneMinimal: { ...report.body.search!.oneMinimal, missing: ["the search ended before every deletion of this witness was replayed, further on"] } } };
+    const older = join(directory, "older.json");
+    await writeFile(older, JSON.stringify(sealDiagnosis(report.run, further, evidence)));
+    const changed = join(directory, "changed.json");
+    await writeFile(changed, JSON.stringify(sealDiagnosis(report.run, further, report.evidence)));
+    const [same, notComparable, different] = await Promise.all([forklab("verify", path, "--parallel", "4"), forklab("verify", older), forklab("verify", changed)]);
+    assert.equal(same.code, 0, same.output);
+    assert.match(same.output, /Reproduced a new run gives the same digest/);
+    assert.equal(notComparable.code, 3, notComparable.output);
+    assert.match(notComparable.output, /NOT COMPARABLE[^]*from before budgets ended a search at the same place/);
+    assert.doesNotMatch(notComparable.output, /DIFFERENT|Reproduced/);
+    assert.equal(different.code, 5, different.output);
+    assert.match(different.output, /DIFFERENT[^]*they differ in search/);
   });
 
   test("it runs without the SDK installed", async (t) => {

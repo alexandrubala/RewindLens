@@ -235,6 +235,47 @@ test("a budget that runs out ends the search with what it has, and no claim", as
   assert.deepEqual([exact.oneMinimal.proven, exact.exact!.globalMinimum, exact.exact!.exhaustedThrough], [true, false, 1]);
 });
 
+/** All that a report concludes from a search. How many replays it took is no part of that. */
+const conclusions = ({ runs: _runs, charged: _charged, remembered: _remembered, asked: _asked, most: _most, ...rest }: Awaited<ReturnType<typeof find>>) => rest;
+
+test("whatever the budget, the same is found at any concurrency, and never with more replays than it allows", async () => {
+  const cases: [string, TraceEvent[], (ids: readonly string[]) => Verdict | Attempt][] = [
+    ["one cause", events(9), (ids) => (has(ids, "e3", "e8") ? "reproduces" : "clean")],
+    ["two causes, and one of them hidden", events(8), (ids) => (ids.length === 8 || (ids.includes("e1") ? has(ids, "e2", "e3") : has(ids, "e4", "e5")) ? "reproduces" : "clean")],
+    ["dependencies", events(9, { e4: ["e2"], e6: ["e4"], e8: ["e1"] }), (ids) => (has(ids, "e6", "e7") ? "reproduces" : ids.includes("e8") ? "other-failure" : "clean")],
+    // Each time, so that it says something about the application and is tried again to no use.
+    ["an application that throws", events(8), (ids) => (has(ids, "e2", "e7") ? "reproduces" : ids.includes("e5") && !ids.includes("e2") ? shows("inconclusive", "the application threw") : "clean")],
+  ];
+  for (const [what, trace, show] of cases) {
+    for (const exact of [false, true]) {
+      const whole = await find(trace, show, { exact, concurrency: 4 });
+      assert.equal(whole.stopped, null);
+      let stoppedAt = 0;
+      for (let maxRuns = 1; maxRuns <= whole.charged + 1; maxRuns++) {
+        const found = await Promise.all([1, 2, 3, 4].map((concurrency) => find(trace, show, { exact, concurrency, maxRuns })));
+        for (const [index, each] of found.entries()) {
+          const where = `${what}, exact ${exact}, budget ${maxRuns}, ${index + 1} at once`;
+          assert.deepEqual(conclusions(each), conclusions(found[0]!), where);
+          assert.equal(each.charged, found[0]!.charged, where);
+          assert.ok(each.runs <= each.charged && each.charged <= maxRuns && each.asked.length === each.runs && each.most <= index + 1, where);
+        }
+        if (found[0]!.stopped !== null) stoppedAt = maxRuns;
+        // With enough for all of it, nothing is found that a search without a limit would not find.
+        else assert.deepEqual(conclusions(found[0]!), conclusions(whole), what);
+      }
+      assert.ok(stoppedAt > 4 && stoppedAt < whole.charged, `${what}: ${stoppedAt} of ${whole.charged}`);
+    }
+  }
+});
+
+test("with four at once every replay that is paid for is made, and with one at once only those that are looked at", async () => {
+  const show = (ids: readonly string[]) => (has(ids, "e3", "e8", "e13") ? "reproduces" : "clean");
+  const [one, four] = [await find(events(16), show, { concurrency: 1 }), await find(events(16), show, { concurrency: 4 })];
+  assert.equal(four.runs, four.charged);
+  assert.equal(one.charged, four.charged);
+  assert.ok(one.runs < one.charged);
+});
+
 test("cancelling and running out of time end the search, wait for what is running, and claim nothing", async (t) => {
   const show = (ids: readonly string[]) => (has(ids, "e3", "e8") ? "reproduces" : "clean");
   await t.test("cancelled", async () => {

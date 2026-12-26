@@ -73,7 +73,7 @@ export interface DiagnosisBody {
   readonly trace: Trace;
   readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[]; readonly continuity?: readonly string[] } | null;
   readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean };
-  readonly search: Omit<SearchResult, "runs" | "remembered"> | null;
+  readonly search: Omit<SearchResult, "runs" | "charged" | "remembered"> | null;
   /** The strongest thing that was shown of the witness. */
   readonly claim: "global-minimum" | "1-minimal" | "reproduces" | "none";
   /** What the application did, event by event, when only the witness was replayed. */
@@ -94,6 +94,11 @@ export interface DiagnosisEvidence {
   readonly sourceContinuity?: Continuity;
   readonly counterfactuals: readonly Counterfactual[];
   readonly remembered: number;
+  /**
+   * Replays that the search's budget was charged with, in an order that is the same at any concurrency. Reports from before
+   * that have no such number: where the budget ended their search, the place depended on how many replays ran at once.
+   */
+  readonly charged?: number;
   readonly mostBranchesAtOnce: number;
   readonly cleanup: CleanupReceipt;
 }
@@ -329,7 +334,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     cleanedUp: cleanup.left.length === 0,
   };
   emit("diagnosis.finished", { outcome: body.outcome, digest: digestOf(body) });
-  return { body, evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
+  return { body, evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, charged: found?.charged ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
 
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {
@@ -464,7 +469,7 @@ export function classify(incident: Incident, failure: Failure, seen: Replayed, m
 }
 
 /** How many replays it took depends on how many ran at once. What they showed does not. */
-function conclusionsOf({ runs: _runs, remembered: _remembered, ...conclusions }: SearchResult): NonNullable<DiagnosisBody["search"]> {
+function conclusionsOf({ runs: _runs, charged: _charged, remembered: _remembered, ...conclusions }: SearchResult): NonNullable<DiagnosisBody["search"]> {
   return conclusions;
 }
 

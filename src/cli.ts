@@ -11,6 +11,7 @@ import { followsFromSamples, formatBenchmark, isIntactBenchmark, sealBenchmark, 
 import { MEDIAN_FROM, P95_FROM } from "./benchmark/statistics.ts";
 import { diagnose, type DiagnosisOptions } from "./causal/diagnosis.ts";
 import { adapterOf } from "./causal/adapter.ts";
+import { compareDiagnoses } from "./causal/compare.ts";
 import type { Lab } from "./causal/lab.ts";
 import { counterfactualTable, formatDiagnosis, isIntact, sealDiagnosis, type DiagnosisReport } from "./causal/report.ts";
 import { formatReproduction, isReproduced, REPRODUCTION_REPLAYS } from "./causal/reproduction.ts";
@@ -67,7 +68,7 @@ Options for diagnose, reproduce and benchmark
 
 Options for diagnose
   --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events
-  --budget <n>          most replays the search may make (default 400)
+  --budget <n>          most replays the search may make (default 400). What it finds with them is the same at any --parallel
 
 Options for benchmark
   --pairs <n>           how often each arm is measured, 1 to 200 (default ${MEDIAN_FROM}, the fewest that give a median; a p95 takes ${P95_FROM})
@@ -97,7 +98,8 @@ Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
   2  refused, and nothing was done          4  something could not be removed
-  3  inconclusive, or ended early           5  verify found a difference`;
+  3  inconclusive, or ended early, or       5  verify found a difference
+     verify could not compare the two`;
 
 interface RunOptions {
   readonly candidates: string;
@@ -629,7 +631,11 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
   const { report, directory } = await executeDiagnosis(trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
   console.log(`Report     ${fromHere(directory, "diagnosis.json")}`);
-  return compare(old, report);
+  const compared = compareDiagnoses(old, report);
+  if (compared.result !== "not-comparable") return compare(old, report);
+  console.error(`NOT COMPARABLE  the report has ${old.digest}\n                a new run has ${report.digest}\n                They do not contradict each other, and they do not confirm each other either:`);
+  for (const why of compared.why) console.error(`                - ${why}`);
+  return EXIT.inconclusive;
 }
 
 /** Compares conclusions only. Times, ids and processes differ each time. */

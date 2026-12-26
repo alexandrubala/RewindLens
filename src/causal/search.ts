@@ -26,9 +26,12 @@ export type Evaluate = (events: readonly string[], context: { readonly phase: Ph
 export interface SearchOptions {
   readonly events: readonly TraceEvent[];
   readonly evaluate: Evaluate;
-  /** Replays at once, 1 to 4. Changes how long the search takes, not what it finds. */
+  /** Replays at once, 1 to 4. Changes how long the search takes, and never what it finds, also not when the budget runs out. */
   readonly concurrency: number;
-  /** Most replays in all, repeats included. */
+  /**
+   * Most replays in all, repeats included. They are set aside in one order that follows from the trace alone: for four
+   * questions at a time, however many are asked at once. So with less at once some of them may stay unused.
+   */
   readonly maxRuns: number;
   readonly maxMs: number;
   /** Agreeing replays behind each verdict that a claim rests on: the full trace, the witness, and each deletion. */
@@ -80,12 +83,17 @@ export interface SearchResult {
   readonly reductions: readonly Reduction[];
   readonly oneMinimal: { readonly proven: boolean; readonly missing: readonly string[]; readonly deletions: readonly Deletion[] };
   readonly exact: ExactResult | null;
+  /** Replays that were made. */
   readonly runs: number;
+  /** Replays that the budget was charged with. The same at any concurrency, and never fewer than were made. */
+  readonly charged: number;
   /** Questions answered from memory. */
   readonly remembered: number;
 }
 
 export const MOST_CONCURRENT = 4;
+/** Questions that the budget is asked about together. It is the most that can run at once, so that nothing runs unpaid. */
+const TOGETHER = MOST_CONCURRENT;
 /** Beyond this, even listing the shorter traces takes too long. */
 export const MOST_EVENTS_EXACT = 24;
 
@@ -104,16 +112,33 @@ interface Answer {
   readonly disagreed: boolean;
 }
 
-/** Replays selections, remembers the answers, and keeps to the limits. */
+/** What is known of one selection. */
+interface Asked {
+  /** In the order they were begun. There may be more than were looked at, when they were made ahead of the question. */
+  readonly attempts: Promise<Attempt>[];
+  /** Those that an answer was given from. This and `paid` are the same at any concurrency, and `attempts` is not. */
+  readonly seen: Attempt[];
+  /** Replays that the budget was charged with. Never fewer than there are attempts. */
+  paid: number;
+}
+
+/**
+ * Replays selections, remembers the answers, and keeps to the limits.
+ *
+ * What the budget pays for is decided apart from what is replayed when. Selections are paid for in the order in which they
+ * are asked about, four together, and one that was paid for stays so, whether it was replayed yet or its turn never came.
+ * So the search stops at the same question however many replays ran at once, and never makes more than it may.
+ */
 class Oracle {
   runs = 0;
+  charged = 0;
   remembered = 0;
   phase: Phase = "baseline";
   readonly #options: SearchOptions;
   readonly #dependencies: Dependencies;
   readonly #signal: AbortSignal;
   readonly #outOfTime: AbortSignal;
-  readonly #attempts = new Map<string, Attempt[]>();
+  readonly #asked = new Map<string, Asked>();
 
   constructor(options: SearchOptions, dependencies: Dependencies) {
     this.#options = options;
@@ -122,24 +147,43 @@ class Oracle {
     this.#signal = options.signal === undefined ? this.#outOfTime : AbortSignal.any([options.signal, this.#outOfTime]);
   }
 
+  /**
+   * Asks about all of them in their order, until one answer decides. At most `concurrency` are replayed at once, and those
+   * ahead of the one that is looked at are waited for, so that nothing goes on behind its back.
+   */
+  async askAll<Result>(selections: readonly Selection[], confirmations: number, see: (answer: Answer, index: number) => Result | undefined): Promise<Result | undefined> {
+    for (let start = 0; start < selections.length; start += TOGETHER) {
+      const group = selections.slice(start, start + TOGETHER);
+      this.#payFor(group, confirmations);
+      const ahead: Promise<unknown>[] = [];
+      try {
+        for (const [index, selection] of group.entries()) {
+          while (ahead.length < Math.min(index + this.#options.concurrency, group.length)) ahead.push(this.#replayPaid(group[ahead.length]!));
+          await ahead[index];
+          const result = see(await this.ask(selection, confirmations), start + index);
+          if (result !== undefined) return result;
+        }
+      } finally {
+        await Promise.all(ahead);
+      }
+    }
+    return undefined;
+  }
+
   /** Answers from memory when `confirmations` agreeing replays are there already, and makes up what is missing. */
   async ask(selection: Selection, confirmations = 1): Promise<Answer> {
     if (!this.#dependencies.admits(selection)) return { verdict: "invalid", runs: 0, reason: "an event it depends on is missing", disagreed: false };
-    const key = selection.join();
-    const attempts = this.#attempts.get(key) ?? [];
-    this.#attempts.set(key, attempts);
-    const known = answerOf(attempts);
-    // A failed replay is worth another try when a claim depends on it. Replays that disagreed are not.
-    const settled = known !== undefined && (known.verdict !== "inconclusive" ? known.runs >= confirmations : known.disagreed || confirmations === 1);
-    if (settled) {
+    const asked = this.#of(selection);
+    const known = answerOf(asked.seen);
+    if (missingFor(known, confirmations) === 0) {
       this.remembered++;
-      return known;
+      return known!;
     }
     let retries = this.#options.retries ?? 1;
     for (;;) {
-      const attempt = await this.#replay(selection);
-      attempts.push(attempt);
-      const answer = answerOf(attempts)!;
+      const attempt = await this.#next(selection, asked);
+      asked.seen.push(attempt);
+      const answer = answerOf(asked.seen)!;
       if (answer.disagreed) return answer;
       if (attempt.verdict !== "inconclusive") {
         if (answer.runs >= confirmations) return answer;
@@ -151,9 +195,52 @@ class Oracle {
     }
   }
 
+  /** Sets aside what these questions take when nothing fails, in their order, for as long as there is enough. */
+  #payFor(selections: readonly Selection[], confirmations: number): void {
+    for (const selection of selections) {
+      if (!this.#dependencies.admits(selection)) continue;
+      const asked = this.#of(selection);
+      const more = asked.seen.length + missingFor(answerOf(asked.seen), confirmations) - asked.paid;
+      if (more <= 0) continue;
+      if (this.charged + more > this.#options.maxRuns) return;
+      this.charged += more;
+      asked.paid += more;
+    }
+  }
+
+  /** Makes the replays of a selection that are paid for and not made yet, one after the other. What came of them, `ask` finds out. */
+  async #replayPaid(selection: Selection): Promise<void> {
+    if (!this.#dependencies.admits(selection)) return;
+    const { attempts, paid } = this.#of(selection);
+    while (attempts.length < paid) {
+      const attempt = this.#replay(selection);
+      attempts.push(attempt);
+      if (!(await attempt.then(() => true, () => false))) return;
+    }
+  }
+
+  /** The first replay that was not looked at yet, made now when it is not there. A repeat after a failure is paid for here. */
+  async #next(selection: Selection, asked: Asked): Promise<Attempt> {
+    const { attempts, seen } = asked;
+    const index = seen.length;
+    if (index >= asked.paid) {
+      this.#check();
+      if (this.charged >= this.#options.maxRuns) throw new Stopped("budget", `the budget of ${this.#options.maxRuns} replays is used up`);
+      this.charged++;
+      asked.paid++;
+    }
+    return await (attempts[index] ??= this.#replay(selection));
+  }
+
+  #of(selection: Selection): Asked {
+    const key = selection.join();
+    let asked = this.#asked.get(key);
+    if (asked === undefined) this.#asked.set(key, (asked = { attempts: [], seen: [], paid: 0 }));
+    return asked;
+  }
+
   async #replay(selection: Selection): Promise<Attempt> {
     this.#check();
-    if (this.runs >= this.#options.maxRuns) throw new Stopped("budget", `the budget of ${this.#options.maxRuns} replays is used up`);
     this.runs++;
     try {
       const events = selection.map((event) => this.#options.events[event]!.id);
@@ -170,6 +257,13 @@ class Oracle {
     if (signal?.aborted) throw new Stopped("cancelled", signal.reason instanceof Error ? signal.reason.message : "the search was cancelled");
     if (this.#outOfTime.aborted) throw new Stopped("time", `the limit of ${this.#options.maxMs} ms is used up`);
   }
+}
+
+/** How many more replays it takes until this is an answer, when none of them fails. A failed one is worth another try only when a claim rests on it, and replays that disagreed are not. */
+function missingFor(known: Answer | undefined, confirmations: number): number {
+  if (known === undefined) return confirmations;
+  if (known.verdict !== "inconclusive") return Math.max(0, confirmations - known.runs);
+  return known.disagreed || confirmations === 1 ? 0 : confirmations;
 }
 
 /** One answer out of all replays of a selection. Two that differ make it inconclusive for good: neither can be trusted. */
@@ -221,25 +315,6 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
     options.onReduced?.(reduction);
   };
 
-  /** Asks about all of them, at most `concurrency` at once. Waits for all of a batch, so that nothing goes on behind its back. */
-  const askAll = async <Result>(
-    selections: readonly Selection[],
-    confirmations: number,
-    see: (answer: Answer, index: number) => Result | undefined,
-  ): Promise<Result | undefined> => {
-    for (let start = 0; start < selections.length; start += concurrency) {
-      const batch = selections.slice(start, start + concurrency);
-      const answers = await Promise.allSettled(batch.map((selection) => oracle.ask(selection, confirmations)));
-      // In order, so that the first answer that decides is the same at any concurrency.
-      for (const [offset, answer] of answers.entries()) {
-        if (answer.status === "rejected") throw answer.reason;
-        const result = see(answer.value, start + offset);
-        if (result !== undefined) return result;
-      }
-    }
-    return undefined;
-  };
-
   const firstReproducing = async (current: Selection, wanted: readonly Selection[]): Promise<Selection | undefined> => {
     const seen = new Set<string>();
     const selections = wanted.filter((selection) => {
@@ -247,7 +322,7 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
       seen.add(keyOf(selection));
       return isNew;
     });
-    return await askAll(selections, 1, ({ verdict }, index) => (verdict === "reproduces" ? selections[index]! : undefined));
+    return await oracle.askAll(selections, 1, ({ verdict }, index) => (verdict === "reproduces" ? selections[index]! : undefined));
   };
 
   /** Zeller's ddmin. A chunk is tried with what it needs, and removed with what needs it, so nothing impossible is tried. */
@@ -282,7 +357,7 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
       const itself = await oracle.ask(current, confirmRuns);
       const kept = current.map((event) => dependencies.without(current, [event]));
       const found: Deletion[] = [];
-      const shorter = await askAll(kept, confirmRuns, ({ verdict, runs, reason }, index) => {
+      const shorter = await oracle.askAll(kept, confirmRuns, ({ verdict, runs, reason }, index) => {
         const left = new Set(kept[index]!);
         found.push({
           event: events[current[index]!]!.id,
@@ -323,7 +398,7 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
         if (dependencies.admits(selection)) selections.push(selection);
         else inadmissible++;
       }
-      const shorter = await askAll(selections, 1, ({ verdict }, index) => {
+      const shorter = await oracle.askAll(selections, 1, ({ verdict }, index) => {
         evaluated++;
         if (verdict === "inconclusive") unresolved.push(idsOf(selections[index]!));
         progress(false);
@@ -380,6 +455,7 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
     oneMinimal: { proven, missing, deletions },
     exact,
     runs: oracle.runs,
+    charged: oracle.charged,
     remembered: oracle.remembered,
   };
 }
