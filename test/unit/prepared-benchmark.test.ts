@@ -16,7 +16,7 @@ const sample = (arm: Arm, pair: number, totalMs: number, changes: Partial<Sample
   mostMachinesAtOnce: 1, cleanup: NOTHING, problem: null, ...changes,
 });
 // A cluster made up for these functions. No report is written.
-const body = (pairs: number, plans = 1) => ({ provider: { kind: "virtax", label: "made up", live: true, capturesMemory: true }, forks: "memory", outcome: "measured", settings: { pairs }, plans: Array(plans).fill({}) }) as const;
+const body = (pairs: number, plans = 1) => ({ provider: { kind: "virtax", label: "made up", live: true, capturesMemory: true }, forks: "memory", outcome: "measured", settings: { pairs }, plans: Array.from({ length: plans }, (_, index) => ({ workload: 10 * (index + 1) })) }) as const;
 
 const FORK = [100, 200, 300, 400, 500];
 const RESTART = [400, 300, 200, 900, 1000];
@@ -55,7 +55,9 @@ test("nothing is compared from fewer than 5 pairs, or when one of those asked fo
   assert.match(reason([...five, sample("fork", 6, 1), sample("restart", 6, 1, { problem: "no room" })], 6), /only 5 of 6 pairs are whole/);
   assert.match(reason(five, 5, 2), /only 5 of 10 pairs are whole/);
   // One measured again and left beside the first.
-  assert.match(reason([...five, sample("fork", 1, 1)], 5), /pairs are whole/);
+  assert.match(reason([...five, sample("fork", 1, 1)], 5), /the fork arm of pair 1 at 10 is there more than once/);
+  // As many as were asked for, and yet one is missing where another is there twice.
+  assert.match(reason([...five.slice(0, 8), ...five.slice(0, 2)], 5), /the fork arm of pair 1 at 10 is there more than once/);
   const { withheld } = comparePairs(five, { ...body(5), outcome: "inconclusive" }, 0);
   assert.match(withheld!, /inconclusive/);
 });

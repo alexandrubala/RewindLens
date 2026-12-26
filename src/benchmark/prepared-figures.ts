@@ -107,12 +107,10 @@ export function amortize(samples: readonly Sample[], shared: number): Amortized[
   });
 }
 
-/** Only for a benchmark in which every pair that was asked for is whole. What is missing is counted here, not taken on trust. */
-export function comparePairs(samples: readonly Sample[], body: Comparable & { readonly plans: readonly unknown[] }, shared: number): PairedComparison {
+/** Only for a benchmark in which every pair that was asked for is whole, which `compare` counts. */
+export function comparePairs(samples: readonly Sample[], body: Comparable, shared: number): PairedComparison {
   const { withheld, workloads } = compare(samples, body);
   if (withheld !== null) return { withheld, workloads: [] };
-  const [asked, whole] = [body.settings.pairs * body.plans.length, countingOf(samples).length / 2];
-  if (whole !== asked || samples.length !== asked * 2) return { withheld: `only ${whole} of ${asked} pairs are whole`, workloads: [] };
   const amortized = amortize(samples, shared);
   return {
     withheld: null,

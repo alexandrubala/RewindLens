@@ -66,10 +66,29 @@ export interface Comparable {
   readonly forks: "memory" | "rebuilt";
   readonly outcome: "measured" | "inconclusive";
   readonly settings: { readonly pairs: number };
+  readonly plans: readonly { readonly workload: number | null }[];
+}
+
+/**
+ * What keeps these samples from being the pairs that were asked for: each arm once in every pair, at every length of the
+ * warm-up, and one of the two first. `lacking` is what an early end leaves behind. `odd` no run leaves behind, however it ends.
+ */
+export function brokenPairs(samples: readonly Sample[], { settings, plans }: Pick<Comparable, "settings" | "plans">): { readonly lacking: string | null; readonly odd: string | null } {
+  const placeOf = ({ workload, pair, arm }: Pick<Sample, "workload" | "pair" | "arm">) => `the ${arm} arm of pair ${pair}${workload === null ? "" : ` at ${workload}`}`;
+  const wanted = new Set(plans.flatMap(({ workload }) => Array.from({ length: settings.pairs }, (_, index) => ARMS.map((arm) => placeOf({ workload, pair: index + 1, arm }))).flat()));
+  const [counting, places] = [countingOf(samples), samples.map(placeOf)];
+  const twice = places.find((place, index) => places.indexOf(place) !== index);
+  const unasked = places.find((place) => !wanted.has(place));
+  const noFirst = counting.find(({ arm, first, pair, workload }) => arm === "fork" && counting.some((other) => other.arm === "restart" && other.pair === pair && other.workload === workload && other.first === first));
+  const [asked, whole] = [wanted.size / 2, counting.length / 2];
+  return {
+    lacking: whole < asked ? `only ${whole} of ${asked} pairs are whole` : null,
+    odd: twice !== undefined ? `${twice} is there more than once` : unasked !== undefined ? `${unasked} was not asked for` : noFirst !== undefined ? `pair ${noFirst.pair} does not say which arm went first` : null,
+  };
 }
 
 /** Puts the arms side by side, but only where a fork is one: on a cluster that was shown to capture memory. */
-export function compare(samples: readonly Sample[], { provider, forks, outcome, settings }: Comparable): Comparison {
+export function compare(samples: readonly Sample[], { provider, forks, outcome, settings, plans }: Comparable): Comparison {
   const withhold = (withheld: string): Comparison => ({ withheld, workloads: [] });
   if (provider.kind === "mock" || forks === "rebuilt") {
     return withhold("on MOCK a fork is a new process that is warmed up again, so both arms do the same work. These times check the benchmark itself and say nothing about forks");
@@ -78,6 +97,9 @@ export function compare(samples: readonly Sample[], { provider, forks, outcome, 
   if (!provider.capturesMemory) return withhold("nothing has shown that forks carry memory on this cluster");
   if (outcome !== "measured") return withhold("the benchmark is inconclusive");
   if (settings.pairs < MEDIAN_FROM) return withhold(`it takes at least ${MEDIAN_FROM} pairs, and there are ${settings.pairs}`);
+  // Counted here, and not taken on trust from an outcome that says it was all measured.
+  const { odd, lacking } = brokenPairs(samples, { settings, plans });
+  if (odd !== null || lacking !== null) return withhold((odd ?? lacking)!);
   return {
     withheld: null,
     workloads: sizesOf(samples).map((workload) => {

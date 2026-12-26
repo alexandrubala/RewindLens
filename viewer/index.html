@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9izDR5THyL/W8J7ERGLxuFnrehenhkmTJPAfaw+XxxM=' 'sha256-wwAsLCyFhcwEApEGIUF6xD2eBP8hYkwEtgGaMh7ayeE='; style-src 'sha256-iXq/wwq+OKvaie+k/R6wIRiJXXZNYqPY7Y75M8NAp9g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DkVEZf+U4wGT4uxgadsXiYuLQaJcO2TkwwU9hj+a6KM=' 'sha256-wwAsLCyFhcwEApEGIUF6xD2eBP8hYkwEtgGaMh7ayeE='; style-src 'sha256-iXq/wwq+OKvaie+k/R6wIRiJXXZNYqPY7Y75M8NAp9g='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -435,6 +435,10 @@ const RewindModel = (() => {
       const plan = body.plans.find((each) => each.workload === workload) ?? fail("a sample", "is of a warm-up that was not planned");
       if (replays.some(({ selection }) => selection >= plan.selections.length)) fail("a sample", "has a replay that was not planned");
     }
+    // Each arm once in every pair that was asked for. An early end leaves some out, and then the outcome says so.
+    const places = evidence.samples.map(({ workload, pair, arm }) => [workload, pair, arm].join());
+    if (new Set(places).size !== places.length || evidence.samples.some(({ pair }) => pair < 1 || pair > body.settings.pairs)) fail("the report", "has a sample twice, or one of a pair that was not asked for");
+    if (body.outcome === "measured" && evidence.samples.filter(({ problem }) => problem === null).length !== body.settings.pairs * body.plans.length * 2) fail("the report", "says that everything was measured, and lacks samples");
     if (evidence.comparison.withheld === null && !(body.provider.live && body.provider.capturesMemory && body.outcome === "measured")) fail("the report", "compares the arms, and only a complete benchmark on a live cluster can");
   }
 

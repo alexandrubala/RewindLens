@@ -9,6 +9,7 @@ import { preparedBenchmark, type PreparedSource } from "./benchmark/prepared.ts"
 import { followsFromPrepared, formatPrepared, type PreparedBenchmarkReport } from "./benchmark/prepared-report.ts";
 import { followsFromSamples, formatBenchmark, isIntactBenchmark, sealBenchmark, type BenchmarkReport } from "./benchmark/report.ts";
 import { MEDIAN_FROM, P95_FROM } from "./benchmark/statistics.ts";
+import { brokenPairs } from "./benchmark/summary.ts";
 import { diagnose, type DiagnosisOptions } from "./causal/diagnosis.ts";
 import { adapterOf } from "./causal/adapter.ts";
 import { compareDiagnoses } from "./causal/compare.ts";
@@ -601,6 +602,14 @@ function verifyBenchmark(old: BenchmarkReport | PreparedBenchmarkReport, follows
     return EXIT.mismatch;
   }
   console.log("Intact     conclusions and measurements match their digests");
+  const { body, evidence } = old;
+  const { odd, lacking } = brokenPairs(evidence.samples, body);
+  // An early end leaves pairs out, and says so. A benchmark that says it measured all of them has to have them.
+  const broken = odd ?? (body.outcome === "measured" ? lacking : null);
+  if (broken !== null) {
+    console.error(`INCOMPLETE its samples are not the ${body.settings.pairs * body.plans.length} pairs it was asked for: ${broken}`);
+    return EXIT.mismatch;
+  }
   if (!follows()) {
     console.error("DIFFERENT  its figures do not follow from the samples in it");
     return EXIT.mismatch;

@@ -206,6 +206,15 @@ describe("files that are not what they should be", () => {
     const compared = copy(measured);
     compared.evidence.comparison.withheld = null;
     assert.match(show(JSON.stringify(sealBenchmark(compared.run, compared.body, compared.evidence))).problems.textContent, /compares the arms, and only a complete benchmark on a live cluster can/);
+    for (const [change, why] of [
+      [(samples: Any[]) => samples.slice(0, -1), /says that everything was measured, and lacks samples/],
+      [(samples: Any[]) => [...samples.slice(0, -1), samples[0]], /has a sample twice, or one of a pair that was not asked for/],
+      [(samples: Any[]) => [...samples.slice(0, -1), { ...samples.at(-1), pair: 99 }], /has a sample twice, or one of a pair that was not asked for/],
+    ] as const) {
+      const less = copy(measured);
+      less.evidence.samples = change(less.evidence.samples);
+      assert.match(show(JSON.stringify(sealBenchmark(less.run, less.body, less.evidence))).problems.textContent, why);
+    }
   });
 
   test("what is no report is refused in words, and leaves the page as it was", () => {

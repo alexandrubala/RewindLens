@@ -4,7 +4,9 @@ import { execFile } from "node:child_process";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import { sealBenchmark } from "../../src/benchmark/report.ts";
+import { sealBenchmark, type BenchmarkReport } from "../../src/benchmark/report.ts";
+import type { Sample } from "../../src/benchmark/sample.ts";
+import { compare, summarize } from "../../src/benchmark/summary.ts";
 import { ROOT, temporary } from "../support/index.ts";
 
 const cli = (args: readonly string[], env: Record<string, string> = {}) => {
@@ -41,6 +43,37 @@ describe("benchmark command", { concurrency: 3 }, () => {
     const forged = await cli(["verify", copy]);
     assert.equal(forged.code, 5);
     assert.match(forged.output, /do not follow from the samples/);
+  });
+
+  test("verify refuses a benchmark that says it is complete and is not, and takes an early end for what it is", async (t) => {
+    const { code, output } = await cli(["benchmark", "--pairs", "2", "--workload", "10"]);
+    assert.equal(code, 0, output);
+    const report = JSON.parse(await readFile(join(ROOT, /Report +(\S+benchmark\.json)/.exec(output)![1]!), "utf8")) as BenchmarkReport;
+    const directory = await temporary(t);
+    const { samples } = report.evidence;
+    assert.equal(samples.length, 4);
+    const verified = async (name: string, kept: readonly Sample[], body: Partial<BenchmarkReport["body"]> = {}) => {
+      // With figures that do follow from the samples that are left, and digests that fit.
+      const changed = { ...report.body, ...body };
+      const evidence = { ...report.evidence, samples: kept, summary: summarize(kept), comparison: compare(kept, changed) };
+      const path = join(directory, `${name}.json`);
+      await writeFile(path, JSON.stringify(sealBenchmark(report.run, changed, evidence)));
+      return await cli(["verify", path]);
+    };
+    const [half, lone, twice, early] = await Promise.all([
+      verified("half", samples.slice(0, 2)),
+      verified("lone", samples.slice(0, 3)),
+      verified("twice", [...samples.slice(0, 2), ...samples.slice(0, 2)]),
+      verified("early", samples.slice(0, 2), { outcome: "inconclusive", equivalent: false, problems: ["the benchmark ran out of time"] }),
+    ]);
+    for (const { code: refused, output: said } of [half, lone]) {
+      assert.equal(refused, 5, said);
+      assert.match(said, /INCOMPLETE its samples are not the 2 pairs it was asked for: only 1 of 2 pairs are whole/);
+      assert.doesNotMatch(said, /Recomputed|NaN/);
+    }
+    assert.equal(twice.code, 5, twice.output);
+    assert.match(twice.output, /pair 1 at 10 is there more than once/);
+    assert.equal(early.code, 0, early.output);
   });
 
   test("refuses what it cannot do, and a cluster without a proof", async () => {
