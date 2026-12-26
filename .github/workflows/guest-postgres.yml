@@ -1,0 +1,43 @@
+name: Build PostgreSQL guest image
+
+on:
+  push:
+    branches: [v3-postgres]
+    paths:
+      - 'guest/postgres/**'
+      - '.github/workflows/guest-postgres.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    if: github.repository == 'alexandrubala/RewindLens'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and verify public-software-only guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/alexandrubala/rewindlens-guest-postgres:pg17.12-node22.24.0-${GITHUB_SHA:0:12}"
+          docker build --platform linux/amd64 --build-arg SOURCE_DATE_EPOCH=0 --label org.opencontainers.image.source=https://github.com/alexandrubala/RewindLens --tag "$image" guest/postgres
+          docker run --rm --network none "$image" node --version
+          docker run --rm --network none "$image" postgres --version
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Publish immutable-tag image
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker buildx imagetools inspect "$IMAGE"
+          docker logout ghcr.io

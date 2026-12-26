@@ -4,7 +4,8 @@ import type { Emit } from "../experiment/events.ts";
 import type { Incident } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Timing } from "../providers/virtax/virtax-run.ts";
-import { assertContinues, classify, diagnose, GUEST_SHA256, type Counterfactual, type DiagnosisBody, type Held } from "../causal/diagnosis.ts";
+import { adapterOf, tasksAdapter } from "../causal/adapter.ts";
+import { assertContinues, classify, diagnose, heldAfter, type Counterfactual, type DiagnosisBody, type Held } from "../causal/diagnosis.ts";
 import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab } from "../causal/lab.ts";
 import type { Verdict } from "../causal/search.ts";
 import type { Trace } from "../causal/trace.ts";
@@ -159,7 +160,8 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
       synthetic: true,
       appSha256: sha256(options.incident.app),
       oracleSha256: options.incident.oracleSha256,
-      guestSha256: GUEST_SHA256,
+      guestSha256: adapterOf(options.incident).sha256,
+      ...(adapterOf(options.incident).id === tasksAdapter.id ? {} : { adapter: adapterOf(options.incident).id }),
     },
     trace,
     settings: { pairs, parallel, maxMs, medianFrom: MEDIAN_FROM, p95From: P95_FROM },
@@ -234,11 +236,11 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
 
     /** Leads a machine to the state of the capture, and makes sure that it is that state. */
     const warm = async (branch: Branch): Promise<Held> => {
-      const { crash, steps, instance, pid, after } = await replay(lab, branch, warmUp, execTimeoutMs);
-      const fingerprint = fingerprintOf(after);
-      if (crash !== null || steps.some(({ applied }) => !applied)) throw new Error(`${branch.name} could not be warmed up`);
-      if (fingerprint !== plan.capturedFingerprint) throw new Error(`${branch.name} was warmed up to another state than the one that was diagnosed`);
-      return { instance, pid, fingerprint };
+      const warmed = await replay(lab, branch, warmUp, execTimeoutMs);
+      const held = heldAfter(warmed);
+      if (warmed.crash !== null || warmed.steps.some(({ applied }) => !applied)) throw new Error(`${branch.name} could not be warmed up`);
+      if (held.fingerprint !== plan.capturedFingerprint) throw new Error(`${branch.name} was warmed up to another state than the one that was diagnosed`);
+      return held;
     };
 
     const began = performance.now();

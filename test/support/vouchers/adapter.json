@@ -1,0 +1,16 @@
+{
+  "schema": "rewind.http-postgres/1",
+  "id": "vouchers",
+  "app": { "command": ["node", "service.cjs"], "files": ["service.cjs"], "repairable": "rules.cjs", "port": 9000, "health": "/up", "reload": "/reload" },
+  "database": { "name": "marketing", "role": "tills", "setup": ["tables.sql", "campaigns.sql"], "sessions": ["till-a", "till-b", "till-c"] },
+  "actions": {
+    "campaign.viewed": { "task": "a look at {campaign}", "request": ["GET", "/campaigns/{campaign}"] },
+    "voucher.redeemed": { "task": "voucher {voucher}", "request": ["POST", "/redemptions"], "body": { "voucher": "{voucher}", "campaign": "{campaign}", "amount": "{amount}" } },
+    "voucher.goes-on": { "release": "budget-read:{voucher}" }
+  },
+  "observe": { "redemptions": "SELECT voucher, campaign, amount FROM redemptions" },
+  "invariants": {
+    "within-budget": "SELECT c.id AS subject, sum(r.amount)::int AS found FROM campaigns c JOIN redemptions r ON r.campaign = c.id GROUP BY c.id HAVING sum(r.amount) > c.budget"
+  },
+  "limits": { "settleMs": 8000 }
+}

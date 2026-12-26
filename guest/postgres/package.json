@@ -1,0 +1,9 @@
+{
+  "name": "rewindlens-guest-postgres",
+  "version": "1.0.0",
+  "private": true,
+  "description": "What applications on the http-postgres adapter may import inside the machine.",
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

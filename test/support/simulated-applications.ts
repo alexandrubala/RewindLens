@@ -55,7 +55,7 @@ export interface SimulatedApplications {
   readonly most: () => number;
 }
 
-function altered<Target extends object>(target: Target, changes: Partial<Record<keyof Target, unknown>>): Target {
+export function altered<Target extends object>(target: Target, changes: Partial<Record<keyof Target, unknown>>): Target {
   return new Proxy(target, {
     get(from, key) {
       if (Object.hasOwn(changes, key)) return changes[key as keyof Target];

@@ -48,6 +48,8 @@ export interface RunInfo {
   readonly maxParallel: number;
   readonly node: string;
   readonly platform: string;
+  /** What the machines were made from, where that is known: the reference asked for, and the digest it stood for. */
+  readonly image?: { readonly reference: string; readonly digest: string | null };
   /** On a live cluster only. */
   readonly live?: {
     /** What the cluster said it runs. */

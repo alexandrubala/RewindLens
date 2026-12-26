@@ -1,0 +1,23 @@
+{
+  "schema": "rewind.trace/1",
+  "incident": "orders",
+  "title": "Two vases are delivered, and three are sold",
+  "seed": 1,
+  "failure": { "invariant": "no-oversell", "subject": "VASE", "found": 3 },
+  "events": [
+    { "id": "p01", "action": "health.checked" },
+    { "id": "p02", "action": "catalog.viewed" },
+    { "id": "p03", "action": "basket.placed", "args": { "order": "O-102", "sku": "PLATE", "quantity": 2, "sku2": "BOWL", "quantity2": 1 } },
+    { "id": "p04", "action": "order.continues", "deps": ["p03"], "args": { "order": "O-102" } },
+    { "id": "p05", "action": "stock.delivered", "args": { "sku": "MUG", "units": 6 } },
+    { "id": "p06", "action": "order.placed", "args": { "order": "O-103", "sku": "VASE", "quantity": 1 } },
+    { "id": "p07", "action": "health.checked" },
+    { "id": "p08", "action": "order.continues", "deps": ["p06"], "args": { "order": "O-103" } },
+    { "id": "p09", "action": "order.placed", "args": { "order": "O-103", "sku": "VASE", "quantity": 1 } },
+    { "id": "p10", "action": "price.changed", "args": { "sku": "VASE", "price": 6900 } },
+    { "id": "p11", "action": "order.continues", "args": { "order": "O-101" } },
+    { "id": "p12", "action": "order.placed", "args": { "order": "O-104", "sku": "VASE", "quantity": 1 } },
+    { "id": "p13", "action": "order.placed", "args": { "order": "O-105", "sku": "PLATE", "quantity": 1 } },
+    { "id": "p14", "action": "order.continues", "deps": ["p13"], "args": { "order": "O-105" } }
+  ]
+}

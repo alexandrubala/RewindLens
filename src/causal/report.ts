@@ -29,7 +29,16 @@ const FORKS = {
   rebuilt: "new processes led to the same state again. This shows nothing about capturing memory",
 } as const;
 
-export function formatDiagnosis({ run, body, digest, evidence }: DiagnosisReport): string {
+/** How many forks showed all of the source's processes, connections and transactions. Null when the application has none to show. */
+export function carriedOn({ body, evidence }: DiagnosisReport): { readonly marks: number; readonly forks: number; readonly same: number } | null {
+  if (evidence.sourceContinuity === undefined) return null;
+  const source = digestOf(evidence.sourceContinuity);
+  const forks = evidence.counterfactuals.filter(({ startedAsCaptured }) => startedAsCaptured);
+  return { marks: body.captured?.continuity?.length ?? 0, forks: forks.length, same: forks.filter(({ continuity }) => continuity === source).length };
+}
+
+export function formatDiagnosis(report: DiagnosisReport): string {
+  const { run, body, digest, evidence } = report;
   const { trace, search } = body;
   const out = [
     "RewindLens",
@@ -67,6 +76,7 @@ export function formatDiagnosis({ run, body, digest, evidence }: DiagnosisReport
     const { sourceUnchanged, bystanderUnchanged } = body.isolation;
     out.push(`Isolation    source ${sourceUnchanged ? "unchanged" : "CHANGED"}, untouched branch ${bystanderUnchanged ? "unchanged" : "CHANGED"}`);
   }
+  out.push(...continuityLine(report));
   if (body.interventions.length > 0) {
     const width = Math.max(...body.interventions.map(({ id }) => id.length));
     const cell = ({ pass, error }: RehearsalResult) => (error !== null ? "error" : pass ? "pass" : "FAIL").padEnd(8);
@@ -84,6 +94,13 @@ export function formatDiagnosis({ run, body, digest, evidence }: DiagnosisReport
     `Digest       ${digest}`,
   );
   return out.join("\n");
+}
+
+export function continuityLine(report: DiagnosisReport): string[] {
+  const carried = carriedOn(report);
+  if (carried === null) return [];
+  if (report.body.forks === "rebuilt") return [`Continuity   not shown: a rebuilt fork has processes, connections and transactions of its own`];
+  return [`Continuity   ${carried.same} of ${plural(carried.forks, "fork")} began with all ${carried.marks} marks of the source's processes, connections and open transaction`];
 }
 
 function claimOf({ claim, search, settings }: DiagnosisBody): string {

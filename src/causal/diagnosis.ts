@@ -1,10 +1,11 @@
-import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
+import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { mapLimit } from "../core/pool.ts";
 import type { Emit } from "../experiment/events.ts";
 import type { Check } from "../experiment/subject.ts";
-import { patched, type Incident, type Intervention, type Observation } from "../incidents/incident.ts";
+import { patched, type Continuity, type Incident, type Intervention, type Observation } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
-import { fingerprintOf, replay, REPLAY, SERVICE, type Branch, type CapturedPoint, type Lab, type Replayed, type ReplayedStep } from "./lab.ts";
+import { assertFits, tasksAdapter } from "./adapter.ts";
+import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab, type Replayed, type ReplayedStep } from "./lab.ts";
 import { search, type Attempt, type Phase, type SearchResult, type Verdict } from "./search.ts";
 import type { Failure, Trace, TraceEvent } from "./trace.ts";
 
@@ -23,6 +24,8 @@ export interface Counterfactual {
   readonly instance: string | null;
   /** Whether the branch started from exactly the captured state. */
   readonly startedAsCaptured: boolean | null;
+  /** Digest of the branch's continuity before its replay, from an application that has one to show. Equal to the source's in a fork of memory. */
+  readonly continuity?: string;
   readonly fingerprint: string | null;
   /** By this computer's clock, one sample each. Null for a step that was not reached. */
   readonly ms: { readonly fork: number | null; readonly replay: number | null; readonly release: number | null };
@@ -66,9 +69,9 @@ export interface DiagnosisBody {
   readonly schema: "rewind.diagnosis/1";
   readonly provider: ProviderInfo;
   readonly forks: Lab["forks"];
-  readonly incident: { readonly id: string; readonly title: string; readonly synthetic: true; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string };
+  readonly incident: { readonly id: string; readonly title: string; readonly synthetic: true; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string; readonly adapter?: string };
   readonly trace: Trace;
-  readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[] } | null;
+  readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[]; readonly continuity?: readonly string[] } | null;
   readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean };
   readonly search: Omit<SearchResult, "runs" | "remembered"> | null;
   /** The strongest thing that was shown of the witness. */
@@ -87,6 +90,8 @@ export interface DiagnosisBody {
 /** What differs from run to run, and is no part of the conclusions' digest. */
 export interface DiagnosisEvidence {
   readonly sourceInstance: string | null;
+  /** What a fork of memory has to have in common with the source, such as when its transaction began. The names are in the conclusions. */
+  readonly sourceContinuity?: Continuity;
   readonly counterfactuals: readonly Counterfactual[];
   readonly remembered: number;
   readonly mostBranchesAtOnce: number;
@@ -107,7 +112,7 @@ export interface DiagnosisOptions {
   readonly signal?: AbortSignal;
 }
 
-export const GUEST_SHA256 = digestOf([sha256(SERVICE), sha256(REPLAY)]);
+export const GUEST_SHA256 = tasksAdapter.sha256;
 
 /**
  * Warms the application up, captures it before the incident, and asks one question of one fork after another: does the
@@ -116,12 +121,14 @@ export const GUEST_SHA256 = digestOf([sha256(SERVICE), sha256(REPLAY)]);
 export async function diagnose(options: DiagnosisOptions): Promise<{ body: DiagnosisBody; evidence: DiagnosisEvidence }> {
   const { lab, incident, trace, emit, concurrency, execTimeoutMs, confirmRuns = 2 } = options;
   if (trace.incident !== incident.id) throw new Error(`the trace is of ${trace.incident} and not of ${incident.id}`);
+  const adapter = assertFits(lab, incident, [...incident.warmUp, ...trace.events, ...incident.ordinary.events, ...incident.cleanRoom.events]);
   const byId = new Map(trace.events.map((event) => [event.id, event]));
   const counterfactuals: Counterfactual[] = [];
   const problems: string[] = [];
   const removed: string[] = [];
   let captured: DiagnosisBody["captured"] = null;
   let sourceInstance: string | null = null;
+  let sourceContinuity: Continuity | undefined;
   let found: SearchResult | null = null;
   let timeline: DiagnosisBody["timeline"] = null;
   let reset: ResetResult | null = null;
@@ -183,6 +190,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       branch: { name, id: branch?.id ?? null, disk: branch?.disk ?? null },
       instance: done?.replayed.instance ?? null,
       startedAsCaptured: done?.startedAsCaptured ?? null,
+      ...(done?.replayed.before.continuity === undefined ? {} : { continuity: digestOf(done.replayed.before.continuity) }),
       fingerprint: attempt.fingerprint,
       ms,
       cleanup: receipt,
@@ -204,10 +212,16 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     const warmed = await replay(lab, source, { seed: trace.seed, events: incident.warmUp, patch: null, onInapplicable: "stop" }, execTimeoutMs);
     const stuck = warmed.steps.find((step) => !step.applied);
     if (warmed.crash !== null || stuck !== undefined) throw new Error(`the source could not be warmed up: ${warmed.crash ?? `${stuck!.id}: ${stuck!.why}`}`);
-    const before: Held = { instance: warmed.instance, pid: warmed.pid, fingerprint: fingerprintOf(warmed.after) };
+    const before = heldAfter(warmed);
     const checks = incident.warm(warmed.after);
     sourceInstance = warmed.instance;
-    captured = { fingerprint: before.fingerprint, suspended: warmed.after.waiting.map(({ task }) => task), checks };
+    sourceContinuity = before.continuity;
+    captured = {
+      fingerprint: before.fingerprint,
+      suspended: warmed.after.waiting.map(({ task }) => task),
+      checks,
+      ...(before.continuity === undefined ? {} : { continuity: Object.keys(before.continuity).sort(byCodeUnit) }),
+    };
     emit("source.warmed", { branch: source.id, instance: warmed.instance, fingerprint: before.fingerprint, suspended: [...captured.suspended] });
     const cold = checks.filter(({ pass }) => !pass);
     if (cold.length > 0) throw new Error(`the source is not in the middle of what it should be: ${cold.map(({ id }) => id).join(", ")}`);
@@ -263,7 +277,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     options.signal?.throwIfAborted();
     const [sourceNow, bystanderNow] = [await replay(lab, source, look, execTimeoutMs), await replay(lab, bystander, look, execTimeoutMs)];
     const unchanged = (then: Replayed, now: Replayed) =>
-      now.instance === then.instance && now.pid === then.pid && fingerprintOf(now.after) === fingerprintOf(then.after);
+      now.instance === then.instance && now.pid === then.pid && fingerprintOf(now.after) === fingerprintOf(then.after) && brokenOff(then.after.continuity, now.after.continuity).length === 0;
     isolation = { sourceUnchanged: unchanged(warmed, sourceNow), bystanderUnchanged: unchanged(bystanderThen, bystanderNow) };
     emit("isolation.checked", isolation);
     if (!isolation.sourceUnchanged) problems.push("the source changed while branches ran, so they were not isolated from it");
@@ -296,7 +310,9 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       synthetic: true,
       appSha256: sha256(incident.app),
       oracleSha256: incident.oracleSha256,
-      guestSha256: GUEST_SHA256,
+      guestSha256: adapter.sha256,
+      // The first adapter goes without saying, as in every report from before there was a second one.
+      ...(adapter.id === tasksAdapter.id ? {} : { adapter: adapter.id }),
     },
     trace,
     captured,
@@ -313,7 +329,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     cleanedUp: cleanup.left.length === 0,
   };
   emit("diagnosis.finished", { outcome: body.outcome, digest: digestOf(body) });
-  return { body, evidence: { sourceInstance, counterfactuals, remembered: found?.remembered ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
+  return { body, evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
 
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {
@@ -415,6 +431,14 @@ export interface Held {
   readonly instance: string;
   readonly pid: number;
   readonly fingerprint: string;
+  readonly continuity: Continuity | undefined;
+}
+
+export const heldAfter = ({ instance, pid, after }: Replayed): Held => ({ instance, pid, fingerprint: fingerprintOf(after), continuity: after.continuity });
+
+/** What was there and is not any more, or is another one now. */
+function brokenOff(then: Continuity = {}, now: Continuity = {}): string[] {
+  return [...new Set([...Object.keys(then), ...Object.keys(now)])].filter((name) => !Object.hasOwn(then, name) || !Object.hasOwn(now, name) || then[name] !== now[name]).sort(byCodeUnit);
 }
 
 /** A branch that is not the captured moment going on can say nothing about it, however its replay ends. */
@@ -423,6 +447,8 @@ export function assertContinues(lab: Lab, held: Held, seen: Replayed): void {
   const same = seen.instance === held.instance;
   if (lab.forks === "memory" && !(same && seen.pid === held.pid)) throw new Error("the branch is not the captured process going on, but another one in the same state");
   if (lab.forks === "rebuilt" && same) throw new Error("the branch is the source itself and not one of its own");
+  const lost = brokenOff(held.continuity, seen.before.continuity);
+  if (lab.forks === "memory" && lost.length > 0) throw new Error(`the branch does not carry on what was captured: another ${lost.join(", ")}`);
 }
 
 /** What a replay shows, by the raw books and out here. An exception never shows anything. */

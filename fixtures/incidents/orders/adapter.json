@@ -1,0 +1,62 @@
+{
+  "schema": "rewind.http-postgres/1",
+  "id": "orders",
+  "app": {
+    "command": ["node", "server.mjs"],
+    "files": ["server.mjs"],
+    "repairable": "orders.mjs",
+    "port": 8081,
+    "health": "/health",
+    "reload": "/rewind"
+  },
+  "database": {
+    "name": "shop",
+    "role": "shop",
+    "setup": ["schema.sql"],
+    "sessions": ["shop-1", "shop-2"]
+  },
+  "actions": {
+    "health.checked": { "task": "health check", "request": ["GET", "/health"] },
+    "catalog.viewed": { "task": "catalog", "request": ["GET", "/catalog"] },
+    "order.placed": {
+      "task": "order {order}",
+      "request": ["POST", "/orders"],
+      "body": { "order": "{order}", "lines": [{ "sku": "{sku}", "quantity": "{quantity}" }] }
+    },
+    "basket.placed": {
+      "task": "order {order}",
+      "request": ["POST", "/orders"],
+      "body": { "order": "{order}", "lines": [{ "sku": "{sku}", "quantity": "{quantity}" }, { "sku": "{sku2}", "quantity": "{quantity2}" }] }
+    },
+    "order.continues": { "release": "order:{order}:stock-read" },
+    "stock.delivered": { "task": "delivery of {units} {sku}", "request": ["POST", "/deliveries"], "body": { "sku": "{sku}", "units": "{units}" } },
+    "price.changed": { "task": "price of {sku}", "request": ["PUT", "/prices/{sku}"], "body": { "price": "{price}" } }
+  },
+  "observe": {
+    "stock": "SELECT sku, price, available FROM stock",
+    "deliveries": "SELECT sku, sum(units)::int AS units FROM deliveries GROUP BY sku",
+    "orders": "SELECT id FROM orders",
+    "order_lines": "SELECT order_id, sku, quantity FROM order_lines",
+    "reservations": "SELECT order_id, sku, quantity FROM reservations"
+  },
+  "invariants": {
+    "no-oversell": [
+      "SELECT r.sku AS subject, sum(r.quantity)::int AS found",
+      "FROM reservations r",
+      "GROUP BY r.sku",
+      "HAVING sum(r.quantity) > (SELECT coalesce(sum(d.units), 0) FROM deliveries d WHERE d.sku = r.sku)"
+    ],
+    "stock-adds-up": [
+      "SELECT s.sku AS subject, s.available AS found",
+      "FROM stock s",
+      "WHERE s.available <> (SELECT coalesce(sum(d.units), 0) FROM deliveries d WHERE d.sku = s.sku)",
+      "                   - (SELECT coalesce(sum(r.quantity), 0) FROM reservations r WHERE r.sku = s.sku)"
+    ],
+    "orders-are-whole": [
+      "SELECT coalesce(l.order_id, r.order_id) AS subject, count(*)::int AS found",
+      "FROM order_lines l FULL JOIN reservations r ON r.order_id = l.order_id AND r.sku = l.sku",
+      "WHERE l.quantity IS DISTINCT FROM r.quantity",
+      "GROUP BY 1"
+    ]
+  }
+}

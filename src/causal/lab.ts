@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { digestOf } from "../core/canonical.ts";
 import type { Observation } from "../incidents/incident.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../providers/provider.ts";
+import type { Adapter } from "./adapter.ts";
 import type { TraceEvent } from "./trace.ts";
 
 const FIXTURES = join(import.meta.dirname, "../../fixtures/rewind");
@@ -45,6 +46,8 @@ export interface Lab {
    * `rebuilt`: a fork is a new process that was led to the same state again. That shows nothing about capturing memory.
    */
   readonly forks: "memory" | "rebuilt";
+  /** The kind of application it runs. The one with suspended tasks, unless it says otherwise. */
+  readonly adapter?: Adapter;
   start(name: string, app: string): Promise<Branch>;
   capture(branch: Branch, name: string): Promise<CapturedPoint>;
   fork(point: CapturedPoint, name: string): Promise<Branch>;
@@ -80,7 +83,7 @@ export interface Replayed {
   readonly after: Observation;
 }
 
-/** Digest of the application's data and its suspended work, and of nothing that differs from process to process. */
+/** Digest of the application's data and its suspended work, and of nothing that differs from process to process, such as its continuity. */
 export const fingerprintOf = ({ state, waiting }: Observation): string => digestOf({ state, waiting });
 
 /** Has a branch do a job. Rejects unless it answers this very job, in full. */
@@ -88,7 +91,7 @@ export async function replay(lab: Lab, branch: Branch, job: Omit<Job, "nonce">, 
   const nonce = randomUUID();
   const ran = await lab.send(branch, { nonce, ...job }, timeoutMs);
   if (ran.timedOut) throw new Error(`${branch.name} gave no answer within ${timeoutMs} ms`);
-  if (ran.code !== 0) throw new Error(`the replay in ${branch.name} ended with ${ran.code === null ? "a signal" : `code ${ran.code}`}: ${lastLines(ran.stderr)}`);
+  if (ran.code !== 0) throw new Error(`the replay in ${branch.name} ended with ${ran.code === null ? "a signal" : `code ${ran.code}`}: ${reasonIn(ran.stderr)}`);
   const prefix = `REWIND-REPLAY ${nonce} `;
   const lines = ran.stdout.split("\n").filter((line) => line.startsWith(prefix));
   if (lines.length !== 1) throw new Error(`expected one answer from ${branch.name}, found ${lines.length}`);
@@ -105,7 +108,8 @@ export async function replay(lab: Lab, branch: Branch, job: Omit<Job, "nonce">, 
 function isReplayed(value: unknown, nonce: string, events: readonly TraceEvent[]): value is Replayed {
   const answer = value as (Partial<Replayed> & { nonce?: unknown }) | null;
   const isObservation = (each: Observation | undefined) =>
-    typeof each?.state === "object" && each.state !== null && Array.isArray(each.waiting) && each.waiting.every((wait) => typeof wait?.key === "string" && typeof wait.task === "string");
+    typeof each?.state === "object" && each.state !== null && Array.isArray(each.waiting) && each.waiting.every((wait) => typeof wait?.key === "string" && typeof wait.task === "string") &&
+    (each.continuity === undefined || isContinuity(each.continuity));
   return (
     typeof answer === "object" &&
     answer !== null &&
@@ -123,4 +127,17 @@ function isReplayed(value: unknown, nonce: string, events: readonly TraceEvent[]
   );
 }
 
-const lastLines = (text: string): string => text.trim().slice(-500) || "no message";
+const isContinuity = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((each) => each === null || typeof each === "string" || typeof each === "number");
+
+/** What the program in the machine said was wrong. When it answered with a reason, that is all of it, and no stack trace. */
+function reasonIn(text: string): string {
+  const answered = /^Error: the service failed: (\{.*\})$/m.exec(text)?.[1];
+  if (answered !== undefined) {
+    try {
+      const { error } = JSON.parse(answered) as { error?: unknown };
+      if (typeof error === "string" && error.trim() !== "") return error.trim().slice(0, 1000);
+    } catch {}
+  }
+  return text.trim().slice(-500) || "no message";
+}

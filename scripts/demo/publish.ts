@@ -1,5 +1,6 @@
 // Puts a projection into the page, and looks at every byte once more before it may be written anywhere public.
 import { createHash } from "node:crypto";
+import { NOT_PUBLIC } from "../../src/evidence/not-public.ts";
 import { Refused, type Projection, type Sources } from "./projection.ts";
 
 const POLICY = /(<meta http-equiv="Content-Security-Policy" content=")[^"]*(">)/;
@@ -37,18 +38,6 @@ export function projectionIn(page: string): Projection {
   return JSON.parse(found[1]!) as Projection;
 }
 
-const FORBIDDEN: readonly (readonly [what: string, form: RegExp])[] = [
-  ["an IPv4 address", /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/],
-  ["an IPv6 address", /(?<![0-9a-z:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![0-9a-z:])/i],
-  ["a path on somebody's computer", /\/(?:Users|home|root|private|var|tmp)\/|[A-Z]:\\/],
-  ["the id of a machine, a disk, a point or a network", /\b(?:mch|dsk|pnt|net|vm|snap|img)_[0-9a-z]{6,}/i],
-  ["a UUID", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i],
-  ["a label of a cluster's resources", /\bforklab-(?:run|smoke|bench|net|disk|point)/i],
-  ["an email address", /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/],
-  ["something that looks like a token", /\b(?:Bearer\s+\S{8,}|(?:sk|ghp|gho|github_pat|xox[abp]|AKIA|vtx|virtax)[-_][A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{16,})|BEGIN [A-Z ]*PRIVATE KEY/],
-  ["the address of the cluster", /VIRTAX_(?:API|TOKEN|KEY)|apiSha256/],
-];
-
 /**
  * Refuses a text with anything in it that has no place in public. It says what kind of thing it found and never the thing
  * itself, and it looks for the private values of the very reports it came from when it is given them.
@@ -57,7 +46,7 @@ export function assertPublic(name: string, text: string, projection: Projection,
   const refuse = (what: string): never => {
     throw new Refused(`${name} would hold ${what}, so nothing was written`);
   };
-  for (const [what, form] of FORBIDDEN) if (form.test(text)) refuse(what);
+  for (const [what, form] of NOT_PUBLIC) if (form.test(text)) refuse(what);
   const digests = new Set([...projection.incidents.map(({ origin }) => origin.sourceDigest), projection.smoke.sourceDigest, projection.benchmark.origin.sourceDigest]);
   for (const [found] of text.matchAll(/(?<![0-9a-f])[0-9a-f]{40,}(?![0-9a-f])/gi)) if (!digests.has(found)) refuse("a digest that is not that of a source report");
   for (const [found] of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`)\\]+/gi)) if (!LINKS.includes(found) && !NAMESPACES.includes(found)) refuse("an address that is not on the list of links");

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalJson, sha256 } from "../core/canonical.ts";
 import { UsageError } from "../core/usage-error.ts";
+import type { Adapter } from "../causal/adapter.ts";
 import { parseTrace, type Failure, type Trace, type TraceEvent } from "../causal/trace.ts";
 import type { Check } from "../experiment/subject.ts";
 
@@ -9,7 +10,14 @@ import type { Check } from "../experiment/subject.ts";
 export interface Observation {
   readonly state: unknown;
   readonly waiting: readonly { readonly key: string; readonly task: string }[];
+  /**
+   * What only the captured moment itself still has: process ids and start times, connections, open transactions. Every fork
+   * of memory has to show all of it unchanged. It is never the same in a machine that was led to the same state again.
+   */
+  readonly continuity?: Continuity;
 }
+
+export type Continuity = Readonly<Record<string, string | number | null>>;
 
 /** Events and what the books have to say afterwards, worked out by hand. */
 export interface Rehearsal {
@@ -32,6 +40,9 @@ export interface Incident {
   readonly id: string;
   readonly title: string;
   readonly synthetic: true;
+  /** What runs the application in its machine. Left out for the applications made of suspended tasks. */
+  readonly adapter?: Adapter;
+  /** The application's code, or that part of it which a repair may change. */
   readonly app: string;
   /** Digest of the module that judges, expectations included. */
   readonly oracleSha256: string;

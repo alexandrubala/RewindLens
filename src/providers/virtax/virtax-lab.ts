@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { failed, type Client, type OciMachine, type OciPoint } from "virtax";
-import { REPLAY_COMMAND, replayInput, serviceCommand, type Branch, type CapturedPoint, type Job, type Lab } from "../../causal/lab.ts";
+import { tasksAdapter, type Adapter } from "../../causal/adapter.ts";
+import type { Branch, CapturedPoint, Job, Lab } from "../../causal/lab.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
 import { messageOf, RUN_LABEL, VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
 
@@ -11,7 +12,9 @@ const MOMENTARY = ["wrong-phase", "not-ready", "disk-not-let-go", "disk-in-use"]
 export interface VirtaxLabOptions extends VirtaxRunOptions {
   /** `vendor-fake` is the in-memory control plane of `virtax/testing`. It is never reported as live. */
   readonly cluster: "real" | "vendor-fake";
-  /** An OCI image with Node 22 in it. */
+  /** The kind of application to run. The one with suspended tasks, unless given. */
+  readonly adapter?: Adapter;
+  /** An OCI image with Node 22 in it, and with what the adapter needs besides. */
   readonly image: string;
   /** True only after the live smoke test's evidence has been checked for this cluster. */
   readonly memoryProven?: boolean;
@@ -25,6 +28,7 @@ export interface VirtaxLabOptions extends VirtaxRunOptions {
 export class VirtaxLab implements Lab {
   readonly info: ProviderInfo;
   readonly forks = "memory";
+  readonly adapter: Adapter;
   readonly #client: Client;
   readonly #image: string;
   readonly #waitMs: number;
@@ -43,6 +47,7 @@ export class VirtaxLab implements Lab {
       live: real,
       capturesMemory: real && options.memoryProven === true,
     };
+    this.adapter = options.adapter ?? tasksAdapter;
     this.#client = options.client;
     this.#image = options.image;
     this.#waitMs = options.waitMs ?? 120_000;
@@ -60,7 +65,7 @@ export class VirtaxLab implements Lab {
   }
 
   async start(name: string, app: string): Promise<Branch> {
-    return this.#known(name, await this.#run.boot(name, this.#image, serviceCommand(PORT, app)));
+    return this.#known(name, await this.#run.boot(name, this.#image, this.adapter.serve(PORT, app)));
   }
 
   async capture(branch: Branch, name: string): Promise<CapturedPoint> {
@@ -76,7 +81,7 @@ export class VirtaxLab implements Lab {
   }
 
   async send(branch: Branch, job: Job, timeoutMs: number): Promise<ExecResult> {
-    return await this.#run.exec(this.#machine(branch), REPLAY_COMMAND, { input: replayInput(PORT, job), timeoutMs });
+    return await this.#run.exec(this.#machine(branch), this.adapter.ask, { input: this.adapter.question(PORT, job), timeoutMs });
   }
 
   /**

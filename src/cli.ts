@@ -8,12 +8,15 @@ import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/be
 import { followsFromSamples, formatBenchmark, isIntactBenchmark, sealBenchmark, type BenchmarkReport } from "./benchmark/report.ts";
 import { MEDIAN_FROM, P95_FROM } from "./benchmark/statistics.ts";
 import { diagnose, type DiagnosisOptions } from "./causal/diagnosis.ts";
+import { adapterOf } from "./causal/adapter.ts";
 import type { Lab } from "./causal/lab.ts";
 import { counterfactualTable, formatDiagnosis, isIntact, sealDiagnosis, type DiagnosisReport } from "./causal/report.ts";
+import { formatReproduction, isReproduced, REPRODUCTION_REPLAYS } from "./causal/reproduction.ts";
 import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
 import type { Trace } from "./causal/trace.ts";
 import { redact } from "./core/redact.ts";
 import { UsageError } from "./core/usage-error.ts";
+import { publicationOf } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
 import { eventStream, jsonlFile, type Emit, type EventSink } from "./experiment/events.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
@@ -21,10 +24,11 @@ import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, type Incident } from "./incidents/incident.ts";
 import { DEFAULT_IMAGE, settingsFrom } from "./live/settings.ts";
+import { ContainerLab, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
 import { MockLab } from "./providers/mock/mock-lab.ts";
 import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
-import type { VirtaxProviderOptions } from "./providers/virtax/virtax-provider.ts";
+import type { VirtaxLabOptions } from "./providers/virtax/virtax-lab.ts";
 import { checkoutSubject } from "./subjects/checkout.ts";
 import { readViewer, withReports } from "./viewer/viewer.ts";
 
@@ -36,17 +40,22 @@ const EXIT = { ok: 0, nothingAccepted: 1, checkFailed: 1, usage: 2, inconclusive
 /** The incident whose warm-up has a length to choose, so that is what the benchmark varies. */
 const MEASURED = "payouts";
 
+/** Incidents that take more than Node in their machines. */
+const NEEDS_MORE = incidentIds.filter((id) => adapterOf(incidentOf(id)).needs.length > 0).join(", ");
+
 const HELP = `RewindLens captures a running program before its incident, replays parts of what happened next on forks of that moment,
 and finds out which events the failure needs.
 
   node src/cli.ts diagnose [options]       find the events a failure needs, and try repairs on the captured state
+  node src/cli.ts reproduce [options]      only show that the captured state is clean and that the recording fails from it, twice each
   node src/cli.ts benchmark [options]      time the same replays on forks and on machines started anew, in pairs
   node src/cli.ts run [options]            judge three repairs of a broken shop side by side, and write a report
   node src/cli.ts verify <report>          check a report's digests, run it again on mock and compare (a benchmark: check its figures)
   node src/cli.ts view <report> [<report>] write one HTML file that shows a diagnosis, a benchmark, or both
+  node src/cli.ts publish <diagnosis>      write a copy of a diagnosis without the names of machines, processes and clusters
   node src/cli.ts smoke --live [options]   on a real Virtax cluster: show that forks carry RAM and disk
 
-Options for diagnose and benchmark
+Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
   --trace <file>        a recorded trace of your own for that application (default the incident's own)
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
@@ -60,8 +69,8 @@ Options for benchmark
   --pairs <n>           how often each arm is measured, 1 to 200 (default ${MEDIAN_FROM}, the fewest that give a median; a p95 takes ${P95_FROM})
   --workload <n,n,...>  how much the warm-up does, up to 6 lengths, for an incident where that can be chosen: ${MEASURED}
 
-Options for diagnose, benchmark and run
-  --provider <name>     mock (default) or virtax
+Options for diagnose, reproduce, benchmark and run
+  --provider <name>     mock (default) or virtax, and for diagnose and reproduce also container: the machine image in Docker here
   --proof <file>        with virtax: the smoke.json of a smoke test that passed on this cluster within 24 hours
   --parallel <n>        branches at once, 1 to ${MOST_CONCURRENT}, and 1 to 16 for run (default 2, and 1 for benchmark)
   --candidates <dir>    for run: where the candidates are (default candidates/)
@@ -72,13 +81,14 @@ Options for smoke
 Options for all of them
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
-  --image <reference>   with a cluster: an OCI image with Node 22 (default ${DEFAULT_IMAGE})
+  --image <reference>   with a cluster: an OCI image with Node 22 (default ${DEFAULT_IMAGE}).
+                        ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
   --json                write events to standard output as JSON lines, and the summary to standard error
 
 A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment, and in no other way.
 
 Exit codes
-  0  diagnosed; or measured; or conclusive, a repair was accepted; or the smoke test passed
+  0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
   2  refused, and nothing was done          4  something could not be removed
   3  inconclusive, or ended early           5  verify found a difference`;
@@ -93,6 +103,8 @@ interface RunOptions {
 interface Opened<Made> {
   readonly provider: Made;
   readonly live?: NonNullable<RunInfo["live"]>;
+  /** Asked at the end, since a cluster says what a reference stood for only when it makes a machine. */
+  readonly image?: () => NonNullable<RunInfo["image"]>;
   readonly close?: () => Promise<void>;
 }
 
@@ -156,13 +168,14 @@ async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
   });
 }
 
-const infoOf = (id: string, started: Date, maxParallel: number, live: RunInfo["live"] | undefined): RunInfo => ({
+const infoOf = (id: string, started: Date, maxParallel: number, live: RunInfo["live"] | undefined, image?: RunInfo["image"]): RunInfo => ({
   id,
   startedAt: started.toISOString(),
   durationMs: Date.now() - started.getTime(),
   maxParallel,
   node: process.version,
   platform: `${process.platform}-${process.arch}`,
+  ...(image === undefined ? {} : { image }),
   ...(live === undefined ? {} : { live }),
 });
 
@@ -208,7 +221,7 @@ async function openVirtax<Made>(
   proofPath: string | undefined,
   image: string,
   waitMs: number,
-  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxProviderOptions) => Made,
+  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
     throw new UsageError(
@@ -221,6 +234,7 @@ async function openVirtax<Made>(
   const proof = live.acceptProof(await readJson(proofPath), { apiSha256: settings.apiSha256, image, now: new Date() });
   return async ({ runId, signal, emit }) => {
     const { client, build } = await live.openCluster(settings);
+    let digest: string | null = null;
     try {
       live.sameBuild(proof, build);
       announce(build, runId);
@@ -235,14 +249,17 @@ async function openVirtax<Made>(
         observe: {
           created: (resource) => emit("resource.created", { ...resource, label: `forklab-run=${runId}` }),
           timed: (timing) => emit("operation.timed", timing),
-          image: (resolved) => emit("image.resolved", resolved),
+          image: (resolved) => {
+            digest = resolved.digest;
+            emit("image.resolved", resolved);
+          },
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
         },
       });
-      const { digest, finishedAt } = proof;
       return {
         provider,
-        live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest, finishedAt } },
+        live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
+        image: () => ({ reference: image, digest }),
         close: () => client.close(),
       };
     } catch (error) {
@@ -256,7 +273,7 @@ async function run(args: string[]): Promise<number> {
   const { values } = parse(args, false);
   const options = runOptions(values);
   if (values.live) throw new UsageError("--live belongs to smoke. For run, give --provider virtax and --proof");
-  const open = await opener<ForkProvider>(values, openMock, (live, made) => new live.VirtaxProvider(made));
+  const open = await opener<ForkProvider>(values, null, openMock, (live, made) => new live.VirtaxProvider(made));
   const { report, cleanup, directory } = await execute(options, open);
   print(values.json, [formatReport(report), `Report     ${fromHere(directory, "report.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
   if (reportLeftovers(cleanup)) return EXIT.leftovers;
@@ -269,21 +286,62 @@ type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "max
 async function executeDiagnosis(trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string }> {
   const incident = incidentOf(trace.incident);
   const started = new Date();
-  return await recorded("diagnoses", open, json, async ({ provider: lab, live }, { runId, emit, signal }, into) => {
+  return await recorded("diagnoses", open, json, async ({ provider: lab, live, image }, { runId, emit, signal }, into) => {
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, ...limits });
-    const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live), clean(body), clean(evidence));
+    const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
     await save(into, "diagnosis.json", report);
     await writeFile(join(into, "counterfactuals.md"), counterfactualTable(report));
     return report;
   });
 }
 
-const openMockLab = async (): Promise<Opened<Lab>> => ({ provider: new MockLab() });
+/** Nothing but Node, and so only for incidents that need nothing else. */
+function openMockLab(incident: Incident): Open<Lab> {
+  const adapter = adapterOf(incident);
+  const { needs } = adapter;
+  if (needs.length > 0) throw new UsageError(`${incident.id} runs on ${needs.join(" and ")}, and mock has only Node. Give --provider container, or --provider virtax with a proof`);
+  return async () => ({ provider: new MockLab(adapter) });
+}
+
+/** Refuses what is missing before anything is made. The image is never fetched from here. */
+async function openContainerLab(incident: Incident, image = LOCAL_GUEST_IMAGE): Promise<Open<Lab>> {
+  const digest = await localImage(image);
+  return async ({ runId }) => {
+    console.error(`Everything this run makes is a container labelled rewindlens-run=${runId}`);
+    return { provider: new ContainerLab({ image, runId, adapter: adapterOf(incident) }), image: () => ({ reference: image, digest }) };
+  };
+}
+
+async function openLab(values: Values, incident: Incident): Promise<Open<Lab>> {
+  if (values.provider !== "container") return await opener(values, incident, async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made));
+  if (values.proof !== undefined) throw new UsageError("--proof goes with --provider virtax");
+  return await openContainerLab(incident, values.image);
+}
+
+async function reproduceCommand(args: string[]): Promise<number> {
+  const { values } = parse(args, false);
+  if (values.live) throw new UsageError("--live belongs to smoke. For reproduce, give --provider virtax and --proof");
+  if (values.exact || values.budget !== undefined || values.parallel !== undefined) throw new UsageError("--exact, --budget and --parallel belong to diagnose. A reproduction makes six machines, at most three at once");
+  const { incident, trace } = recordedTrace(values, incidentIds[0]!);
+  const settings: DiagnosisSettings = {
+    concurrency: 1,
+    maxRuns: REPRODUCTION_REPLAYS,
+    maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
+    execTimeoutMs: wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000),
+    exact: false,
+    json: values.json,
+  };
+  const { report, directory } = await executeDiagnosis(trace, settings, await openLab(values, incident));
+  print(values.json, [formatReproduction(report), `Report       ${fromHere(directory, "diagnosis.json")}`]);
+  if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
+  if (isReproduced(report)) return EXIT.ok;
+  return report.body.outcome === "not-reproduced" ? EXIT.nothingAccepted : EXIT.inconclusive;
+}
 
 async function diagnoseCommand(args: string[]): Promise<number> {
   const { values } = parse(args, false);
   if (values.live) throw new UsageError("--live belongs to smoke. For diagnose, give --provider virtax and --proof");
-  const { trace } = recordedTrace(values, incidentIds[0]!);
+  const { incident, trace } = recordedTrace(values, incidentIds[0]!);
   if (values.exact && trace.events.length > MOST_EVENTS_EXACT) throw new UsageError(`--exact takes a trace of at most ${MOST_EVENTS_EXACT} events, and this one has ${trace.events.length}`);
   const settings: DiagnosisSettings = {
     concurrency: wholeNumber("--parallel", values.parallel ?? "2", 1, MOST_CONCURRENT),
@@ -293,7 +351,7 @@ async function diagnoseCommand(args: string[]): Promise<number> {
     exact: values.exact,
     json: values.json,
   };
-  const open = await opener(values, openMockLab, (live, made): Lab => new live.VirtaxLab(made));
+  const open = await openLab(values, incident);
   const { report, directory } = await executeDiagnosis(trace, settings, open);
   print(values.json, [
     formatDiagnosis(report),
@@ -319,7 +377,8 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     execTimeoutMs: wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000),
     workloads: workloadsOf(values.workload, incident),
   } satisfies Partial<BenchmarkOptions>;
-  const open = await opener(values, async () => ({ provider: mockLabs }), (live, made): LabSource => {
+  if (values.provider === "mock") openMockLab(incident);
+  const open = await opener(values, incident, async () => ({ provider: mockLabs }), (live, made): LabSource => {
     const { info, forks } = new live.VirtaxLab(made);
     const open: LabSource["open"] = (timed) =>
       new live.VirtaxLab({ ...made, observe: { ...made.observe, timed: (timing) => (timed?.(timing), made.observe?.timed?.(timing)) } });
@@ -341,6 +400,11 @@ async function benchmarkCommand(args: string[]): Promise<number> {
 function recordedTrace(values: Values, incidentByDefault: string): { incident: Incident; trace: Trace } {
   const recorded = readTrace(values.trace ?? tracePath(incidentOf(values.incident ?? incidentByDefault).id));
   if (values.incident !== undefined && recorded.incident !== values.incident) throw new UsageError(`${values.trace} is a trace of ${recorded.incident}, not of ${values.incident}`);
+  const adapter = adapterOf(incidentOf(recorded.incident));
+  for (const event of recorded.events) {
+    const problem = adapter.problemWith?.(event) ?? null;
+    if (problem !== null) throw new UsageError(`this trace cannot be used: ${event.id}: ${problem}`);
+  }
   const trace = values.seed === undefined ? recorded : { ...recorded, seed: wholeNumber("--seed", values.seed, 0, 2 ** 32 - 1) };
   return { incident: incidentOf(recorded.incident), trace };
 }
@@ -359,11 +423,19 @@ function workloadsOf(given: string | undefined, { id, workload }: Incident): (nu
 /** Opens MOCK, or a cluster that a smoke test vouches for. There is no third way. */
 async function opener<Made>(
   values: Values,
-  mock: () => Promise<Opened<Made>>,
+  incident: Incident | null,
+  mock: Open<Made>,
   make: Parameters<typeof openVirtax<Made>>[3],
 ): Promise<Open<Made>> {
   const waitMs = wholeNumber("--wait", values.wait, 1000, 3_600_000);
-  if (values.provider === "virtax") return await openVirtax(values.proof, values.image, waitMs, make);
+  if (values.provider === "virtax") {
+    const adapter = incident === null ? undefined : adapterOf(incident);
+    if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
+      throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
+    }
+    return await openVirtax(values.proof, values.image ?? DEFAULT_IMAGE, waitMs, (live, made) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }));
+  }
+  if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
   if (values.proof !== undefined) throw new UsageError("--proof goes with --provider virtax");
   return mock;
@@ -387,7 +459,7 @@ async function smoke(args: string[]): Promise<number> {
       announce(connection.build, runId);
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
-      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image, emit, waitMs, execTimeoutMs, signal })));
+      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal })));
       emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
       await writeFile(join(directory, "smoke.json"), `${JSON.stringify(evidence, null, 2)}\n`);
       print(values.json, [live.formatSmoke(evidence), `Evidence   ${fromHere(directory, "smoke.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
@@ -447,6 +519,22 @@ async function view(args: string[]): Promise<number> {
   return EXIT.ok;
 }
 
+/** What may be shown of a diagnosis, or nothing at all when anything in it has no place in public. */
+async function publish(args: string[]): Promise<number> {
+  const { positionals } = parse(args, true);
+  const [given, ...extra] = positionals;
+  if (given === undefined || extra.length > 0) throw new UsageError("publish takes one diagnosis");
+  const path = await reportIn(given);
+  const report = (await readJson(path)) as DiagnosisReport;
+  if (report.body?.schema !== "rewind.diagnosis/1") throw new UsageError(`${path} is no diagnosis`);
+  const directory = join(DATA, "published");
+  const text = `${JSON.stringify(publicationOf(clean(report)), null, 2)}\n`;
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, `${report.run.id}.json`), text);
+  console.log(`Public copy  ${fromHere(directory, `${report.run.id}.json`)}\nIt has no digest of its own to check it by. Whoever has the report can compare the digest it names.`);
+  return EXIT.ok;
+}
+
 /** The report itself, or the one in a run's directory. */
 async function reportIn(given: string): Promise<string> {
   const found = await stat(given).catch(() => {
@@ -487,7 +575,9 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   }
   const { maxRuns, maxMs, exact } = old.body.settings;
   const concurrency = wholeNumber("--parallel", parallel, 1, MOST_CONCURRENT);
-  const { report, directory } = await executeDiagnosis(old.body.trace, { concurrency, maxRuns, maxMs, exact, execTimeoutMs: 60_000, json: false }, openMockLab);
+  const incident = incidentOf(old.body.trace.incident);
+  const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
+  const { report, directory } = await executeDiagnosis(old.body.trace, { concurrency, maxRuns, maxMs, exact, execTimeoutMs: 60_000, json: false }, open);
   console.log(`Report     ${fromHere(directory, "diagnosis.json")}`);
   return compare(old, report);
 }
@@ -526,7 +616,7 @@ function parse(args: string[], allowPositionals: boolean) {
         parallel: { type: "string" },
         timeout: { type: "string" },
         wait: { type: "string", default: "120000" },
-        image: { type: "string", default: DEFAULT_IMAGE },
+        image: { type: "string" },
         candidates: { type: "string", default: join(ROOT, "candidates") },
         live: { type: "boolean", default: false },
         json: { type: "boolean", default: false },
@@ -576,6 +666,8 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 async function main([command, ...args]: string[]): Promise<number> {
   if (command === "run") return await run(args);
   if (command === "diagnose") return await diagnoseCommand(args);
+  if (command === "reproduce") return await reproduceCommand(args);
+  if (command === "publish") return await publish(args);
   if (command === "benchmark") return await benchmarkCommand(args);
   if (command === "verify") return await verify(args);
   if (command === "view") return await view(args);

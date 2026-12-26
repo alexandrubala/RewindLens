@@ -12,8 +12,11 @@
   },
   "scripts": {
     "demo": "node src/cli.ts diagnose --exact --parallel 4",
+    "demo:postgres": "npm run guest:build && node src/cli.ts diagnose --incident orders --provider container --exact --parallel 4",
+    "guest:build": "docker build --build-arg SOURCE_DATE_EPOCH=0 --tag rewindlens-guest-postgres:local guest/postgres",
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:postgres": "REWIND_POSTGRES=required node --test \"test/postgres/*.test.ts\"",
     "check": "npm run typecheck && npm test",
     "viewer:seal": "node src/viewer/seal.ts"
   },
