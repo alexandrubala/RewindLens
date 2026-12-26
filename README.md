@@ -15,6 +15,8 @@ is still charged twice. Three other events are what it takes.
 > replays; fork median 67.901 s versus restart median 185.993 s (2.74× restart/fork, 5 of 5 pairs).
 > These figures apply to this trace, configuration and host only. The local **MOCK** provider reconstructs state and is not evidence of captured RAM or live speed.
 
+**[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — challenge the recorded event selections, inspect counterfactuals and candidate repairs, and compare the five measured benchmark pairs. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
+
 [Watch the 2:36 hackathon demo (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v2/rewindlens-demo-v2.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2)
 
 ## Verified on real Virtax — 26 December 2026
@@ -55,6 +57,8 @@ node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/librar
 ```
 
 ## Demo
+
+The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its public projection can be rebuilt with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included. The full test suite, including 18 new tests for the projection and recorded-result lookup, passed 197/197.
 
 Needs Node 22.18 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
 
