@@ -11,8 +11,11 @@ is still charged twice. Three other events are what it takes.
 > **Verified on real Virtax:** memory, disk, isolation and egress smoke checks passed on a dedicated Linux host.
 > Checkout was reduced from 13 events to an exact 3-event witness; inventory from 12 to a 4-event 1-minimal witness.
 > Both incidents are synthetic. Each replay resumed a captured process on a real microVM. The benchmark is a separate
-> measurement: the live pilot matched all answers, and the first full comparison correctly withheld a conclusion
-> after infrastructure timeouts. The local **MOCK** provider reconstructs state and is not evidence of captured RAM or live speed.
+> measurement: after two inconclusive attempts, a complete live comparison at 1,000,000 journal entries matched all 90
+> replays; fork median 67.901 s versus restart median 185.993 s (2.74× restart/fork, 5 of 5 pairs).
+> These figures apply to this trace, configuration and host only. The local **MOCK** provider reconstructs state and is not evidence of captured RAM or live speed.
+
+[Watch the 2:36 hackathon demo (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v2/rewindlens-demo-v2.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2)
 
 ## Verified on real Virtax — 26 December 2026
 
@@ -33,14 +36,23 @@ The benchmark is a separate measurement with identical selections, seeds, oracle
 
 ### Live benchmark verification
 
-Both runs below used commit `a64f117` and the same smoke proof. Nine selections were replayed per arm. Every measured answer must match the diagnosis; a failure withholds the comparison.
+All benchmark runs used source commit `a64f117`. Nine selections were replayed per arm. Every measured answer must match the diagnosis; a failure withholds the comparison. The first three runs used Docker Hub; the successful comparison used the Docker Official Image from AWS ECR Public, separately smoke-tested on the same host and cluster.
 
 | Run | Configuration | Outcome | Cleanup |
 |---|---|---|---|
 | `20261226T134519Z-3987888b` | 20,000 journal entries, one pair, parallel 4 | All 18 replays matched; 51.221 s fork arm and 104.230 s restart arm (single samples, no comparative conclusion) | 116 removed, 0 left |
 | `20261226T134955Z-194f55ec` | 0 and 1,000,000 entries, five pairs per workload, parallel 4 | Inconclusive: timeouts in both arms of the last 1,000,000-entry pair; no speed claim | 0 left |
+| `20261226T142744Z-62a5c95b` | 1,000,000 entries, five pairs planned, parallel 2 | Inconclusive before samples: Docker Hub anonymous pull rate limit prevented source image provisioning | 2 removed, 0 left |
+| `20261226T144108Z-eea9dd6f` | **1,000,000 entries, five pairs, parallel 2**, AWS ECR official Node 22 Alpine image | **90/90 matching replays; median fork 67.901 s, restart 185.993 s; restart/fork 2.74×; fork faster in 5/5 pairs** | 282 removed, 0 left |
 
-Both report digests and the figures recomputed from recorded samples were checked independently. The final resource lists for machines, disks, points and networks were empty for both run labels. The host was also undergoing RAID resynchronization during testing; the exact relationship to the timeouts has not been established. A repeat of the 1,000,000-entry comparison with lower concurrency and longer waits is in progress.
+The alternate registry smoke test `20261226T143954Z-f6cf7113` passed memory, disk, isolation and egress; 8 resources removed, 0 left. All benchmark report digests and figures recomputed from recorded samples were checked independently. The resources carrying these run labels were independently read back as empty. Worker logs explicitly confirmed Docker Hub anonymous pull limiting in the second inconclusive attempt. Each arm measures end-to-end provisioning, warm-up, replay, and cleanup, including image-disk creation for fresh boots. The result is confined to this trace, host, image and concurrency; it is not a universal or production speed claim. The first inconclusive reports were retained, not filtered into the successful repeat.
+
+Reproduce the successful configuration with a separately verified smoke report for this image:
+
+```bash
+node src/cli.ts smoke --live --image public.ecr.aws/docker/library/node:22-alpine
+node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/library/node:22-alpine --proof .forklab/live/<run>/smoke.json --workload 1000000 --pairs 5 --parallel 2 --wait 300000 --timeout 180000 --time 3600000
+```
 
 ## Demo
 
@@ -606,7 +618,7 @@ candidates/                        repairs
 | **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
-| **Not yet verified live** | A conclusive multi-pair benchmark comparison (pilot verified; full first run inconclusive), the earlier experiment's distinct provider path, and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
+| **Not yet verified live** | The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
 
 ## Limitations
 
@@ -632,7 +644,7 @@ candidates/                        repairs
 
 ## Next steps
 
-1. **Complete the benchmark retry** on the proven cluster and publish the verified report whichever arm it favours; preserve the inconclusive first run.
+1. **Extend the benchmark** to more workloads and hosts; retain all inconclusive runs.
 2. **Verify the live timeout behavior** of the earlier experiment's exec path.
 3. **Repairs by an AI agent** that is given the witness, against one that is given the log.
 
