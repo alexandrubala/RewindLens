@@ -1,0 +1,14 @@
+import { UsageError } from "../core/usage-error.ts";
+import { checkoutIncident } from "./checkout.ts";
+import { inventoryIncident } from "./inventory.ts";
+import type { Incident } from "./incident.ts";
+
+const INCIDENTS: readonly Incident[] = [checkoutIncident, inventoryIncident];
+
+export const incidentIds = INCIDENTS.map(({ id }) => id);
+
+export function incidentOf(id: string): Incident {
+  const incident = INCIDENTS.find((each) => each.id === id);
+  if (incident === undefined) throw new UsageError(`no such incident: ${id}. There is ${incidentIds.join(" and ")}`);
+  return incident;
+}

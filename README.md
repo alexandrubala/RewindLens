@@ -1,45 +1,58 @@
-# ForkLab
+# RewindLens
 
-Time-travel debugging and parallel repair experiments for AI coding agents.
+Finds out **which events a failure needs**. RewindLens captures a running program just before its incident, with its memory
+and its unfinished work, and then replays parts of what happened next, each on a fork of that same moment. What is left is
+a short list of events that still gives the failure, and proof that it does not happen without any of them.
 
-An agent that proposes a fix usually tests it on a clean checkout. The bug did not happen there: it happened in a running
-system, with half-finished work in it. ForkLab captures the program **at the moment of the incident**, forks that moment
-once per proposed repair, runs the repairs side by side, and has an independent oracle judge what each one really did.
+An agent that reads a log sees what came before a failure. It does not see what caused it. In the first demo a customer
+is charged twice, and the recording holds a duplicate payment notice, the usual suspect. Replayed without it, the customer
+is still charged twice. Three other events are what it takes.
 
-> **Status: milestone 2, ready for a host, not yet run on one.** The demo runs on a provider labelled **MOCK**:
-> directories and Node processes, with no Virtax and no microVMs. The live smoke test and the Virtax provider are written
-> against the documented SDK and tested on simulated clusters only. **Neither has run on a real cluster**, and no live
-> result is claimed anywhere.
+*RewindLens is a working name. The folder, the repository, paths and labels still say ForkLab.*
+
+> **Status: milestone 3. No diagnosis has run on a real cluster.** It runs on a provider labelled **MOCK**: real local
+> processes, whose forks are rebuilt by replaying what led to the captured state. That shows the search, the judging and
+> the repairs at work, and **nothing about capturing memory**. The Virtax path is written against the documented SDK and
+> tested on simulated machines only. No live result is claimed anywhere.
 
 ## Run it locally
 
-Needs Node 22.18 or later in the 22 line. The demo needs no `npm install`.
+Needs Node 22.18 or later in the 22 line, and no `npm install`.
 
 ```bash
-node src/cli.ts run
+node src/cli.ts diagnose --exact --parallel 4
 ```
 
 It exits with 0 and prints, among other lines:
 
 ```text
-Provider   MOCK: local directories, no Virtax and no microVMs
-  control           defect 0/2  regression 4/4  incident reproduced
-  dedupe-by-amount  defect 2/2  regression 3/4  REGRESSION [fixture]
-  log-only          defect 0/2  regression 4/4  NOT-FIXED [fixture]
-  root-cause        defect 2/2  regression 4/4  ACCEPTED [fixture]
+Full trace   13 events, gave the failure 2 times out of 2
+Witness      3 events. No shorter part of this trace gives the failure: all 40 shorter ones that can happen were replayed, each at least once
+  e03  payment.times-out O-1001
+  e06  customer.submits O-1001 customer-a LAMP
+  e09  risk.approves O-1001
+
+Fresh start  invalid. e03 cannot happen: nothing was waiting for payment:O-1001
+
+Interventions [fixture]              witness  recorded ordinary clean test
+  reuse-unknown-reference            pass     pass     pass     pass      FIXES
+  look-again-before-charging         FAIL     pass     pass     FAIL      DOES-NOT-FIX
+  one-reference-per-order            FAIL     FAIL     pass     pass      DOES-NOT-FIX
+  one-charge-per-customer-and-price  pass     FAIL     FAIL     FAIL      REGRESSION
 ```
 
-Each run writes `report.json` and `events.jsonl` to `.forklab/runs/<run>/`. Check a report's digest, run the experiment
-again and compare (put the run's directory in place of `<run>`):
+The second incident goes through the same engine:
 
 ```bash
-node src/cli.ts verify .forklab/runs/<run>
+node src/cli.ts diagnose --incident inventory --parallel 4
 ```
 
-Events as JSON lines on standard output, three branches at once:
+Each diagnosis writes three files to `.forklab/diagnoses/<run>/`: `diagnosis.json` with the conclusions and the evidence,
+`counterfactuals.md` with every replay as a table, and `events.jsonl` with everything in the order it happened. Check the
+digests, diagnose again and compare (put the run's directory in place of `<run>`):
 
 ```bash
-node src/cli.ts run --json --parallel 3
+node src/cli.ts verify .forklab/diagnoses/<run>
 ```
 
 All options and exit codes:
@@ -58,10 +71,120 @@ npm ci
 npm run check
 ```
 
+## The two incidents
+
+Both are **synthetic**, with a planted bug. Their traces are written by hand and are no recordings of real traffic.
+
+**Checkout** (`fixtures/incidents/checkout`). The payment gateway has taken customer A's money, and its answer is late. The
+capture is made right there: the checkout is a suspended function in memory, waiting for that answer. Then the wait times
+out, which also lifts the guard against paying twice. A tries again, and is charged under a new reference. Meanwhile
+others shop, and the gateway's notice comes late, and then once more.
+
+**Inventory** (`fixtures/incidents/inventory`). One console is left. A cache refresh has read that number and is suspended
+before it writes it. A buyer takes the console, the refresh puts the old number back, a second buyer takes it again, and
+the database writes both.
+
+What the repairs show, written in advance as fixtures:
+
+| Repair | What a usual test would say | What the captured state says |
+| - | - | - |
+| Checkout: one reference per order | Passes a clean test | Fails. The money was taken under the old reference |
+| Checkout: look again before charging | Passes on the recording | Fails on the witness. It worked only because a notice happened to come in time |
+| Checkout: never the same amount twice | The double charge is gone | A second, genuine order is refused |
+| Inventory: drop a late refresh | Passes a clean test | Fails. The refresh that is under way goes on in the old code |
+
+## How a diagnosis goes
+
+1. **Warm up** the application with ordinary events, and check that it is in the middle of something: money taken, an
+   answer outstanding, a function suspended.
+2. **Capture** it running, before the first event of the incident. One fork is made at once and then left alone.
+3. **Confirm.** The captured state alone has to be clean. The full trace has to give the declared failure twice, with
+   equal observations. If not, there is no search.
+4. **Reduce** by delta debugging (ddmin). A group of events is tried together with what it depends on, and left out
+   together with what depends on it, so nothing impossible is replayed. Answers are remembered.
+5. **Recheck** the witness and every deletion from it, until each has two agreeing replays.
+6. **Exact**, on request: every shorter admissible trace, shortest first.
+7. **Fresh start:** the witness and the whole recording on an application that was never warmed up.
+8. **Repairs**, applied to the captured process without a restart. Each is judged on the witness, on the recording, on
+   ordinary business such as a second genuine order, and on a clean test. All of it first runs unrepaired, and no repair is
+   judged unless that fails and passes where it should.
+9. **Isolation:** the source and the fork that was left alone have to be the same process in the same state as before.
+
+Every replay gets a fork of its own, which is removed before the next takes its place. A branch that cannot be removed ends
+the search.
+
+### Results of a replay
+
+| Result | Meaning |
+| - | - |
+| `reproduces` | The declared failure, down to the order and the number of charges |
+| `clean` | It ran through, and every invariant held |
+| `other-failure` | It ran through, and something else broke |
+| `invalid` | These events cannot happen without the others: something had nothing to act on |
+| `inconclusive` | Nothing was learned: infrastructure failed, the application threw, replays disagreed, or the branch was not the captured moment |
+
+The program inside a machine reports its raw books. The invariants are judged outside, by code that is not in the machine.
+An exception never counts as a reproduction, even if the books look right.
+
+## What "minimal" means here
+
+- **`1-minimal`**: the witness gives the failure, and leaving out any one event, with whatever depends on it, does not.
+  Claimed only when **every** such deletion was replayed twice, agreed, and gave an answer.
+- **`global-minimum`**: no shorter part of this trace gives the failure. Claimed only with `--exact`, and only when every
+  shorter admissible part was replayed and answered. Otherwise the report says up to which length that holds.
+- **`reproduces`**: it gives the failure, and nothing more was shown. That is what a budget, a time limit, Ctrl-C or a
+  failing cluster leave behind, and the outcome is then `inconclusive`.
+
+And what no claim covers:
+
+- **Only parts of this trace, in this order**, from this state, with this seed. Not reorderings, and not events nobody
+  recorded.
+- **There can be other witnesses.** The inventory trace has two commits, and either one will do.
+- **It rests on replays being deterministic.** Disagreement is noticed only where something is replayed twice: the full
+  trace, the witness and its deletions. Other traces are replayed once.
+- **It rests on the declared dependencies.** One that is missing shows up as `invalid`. One too many hides traces that
+  could have happened.
+- **Needed is not guilty.** The customer's second click is needed for the double charge, and is not the bug.
+
+## The evidence
+
+`diagnosis.json` has two parts. `body` holds the conclusions, and its `digest` is the same for the same code, trace and
+settings on the same provider, at any `--parallel`. `evidence` holds what differs each time. For every replay: the events
+left out, the result, the invariants broken, the seed, the branch's machine and disk, the instance id of the process, a
+digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
+
+The **instance id** is drawn when the application starts. A fork of memory still has it. So on Virtax every branch has to
+show the source's id, the source's process id and the captured state before its replay counts. On MOCK the ids have to
+differ, and the report says that forks were rebuilt.
+
+## A trace of your own
+
+Like `fixtures/incidents/checkout/trace.json`, for one of the two applications:
+
+```json
+{
+  "schema": "rewind.trace/1", "incident": "checkout", "title": "…", "seed": 7,
+  "failure": { "invariant": "one-charge-per-order", "subject": "O-1001", "found": 2 },
+  "events": [
+    { "id": "a", "action": "payment.times-out", "args": { "order": "O-1001" } },
+    { "id": "b", "action": "customer.submits", "args": { "order": "O-1001", "customer": "customer-a", "sku": "LAMP" } },
+    { "id": "c", "action": "risk.approves", "deps": ["b"], "args": { "order": "O-1001" } }
+  ]
+}
+```
+
+```bash
+node src/cli.ts diagnose --trace my-trace.json
+```
+
+`deps` names earlier events that this one cannot happen without. The `seed` decides who goes first when one event wakes
+several suspended tasks. Another application needs a module in `src/incidents/`, with its warm-up, its invariants and its
+rehearsals. The engine stays as it is.
+
 ## Run it on a Virtax server
 
-Two steps, in this order. The **smoke test** shows on your cluster that a fork carries on with the memory and the disk of
-a running machine. Only its evidence opens the second step, the **checkout experiment** on microVMs.
+In this order. The **smoke test** shows on your cluster that a fork carries on with the memory and the disk of a running
+machine. Only its evidence opens the rest: a **diagnosis** on microVMs, and the earlier **experiment** with repairs.
 
 ### 1. Check the host
 
@@ -128,17 +251,28 @@ It makes one network and three machines, and removes them. In order, it:
 It exits with 0 if everything was shown, 1 if a check failed, 3 if it ended early, and 4 if something could not be removed.
 Evidence goes to `.forklab/live/<run>/smoke.json`, with every event beside it in `events.jsonl`.
 
-### 5. The checkout experiment on microVMs
+### 5. A diagnosis on microVMs
+
+```bash
+node src/cli.ts diagnose --provider virtax --proof .forklab/live/<run>/smoke.json
+```
+
+It needs room for the source, one fork that is left alone, and as many more as `--parallel` says, 4 at most. Every replay
+forks and removes one machine. Without `--exact` that is a few dozen in all.
+
+The proof has to be whole, live, passed in every check with nothing left behind, and made within the last 24 hours, through
+the same `VIRTAX_API`, on the same cluster build, with the same image, SDK and capture code. All of that is checked before
+anything is made. The capture code has not changed since commit `2a8493e`, so a proof made with that commit is accepted.
+
+### 6. The earlier experiment on microVMs
 
 ```bash
 node src/cli.ts run --provider virtax --proof .forklab/live/<run>/smoke.json
 ```
 
-It is refused, before anything is made, unless the proof is whole, live, passed in every check and left nothing behind,
-and was made within the last 24 hours, through the same `VIRTAX_API`, on the same cluster build, with the same image, SDK
-and capture code.
+It takes the same proof.
 
-### 6. Check that nothing is left
+### 7. Check that nothing is left
 
 Everything ForkLab makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
 only what carries the label of its own run, then asks the cluster again and reports what is still there. If ForkLab itself
@@ -196,16 +330,24 @@ vx network remove <id>
   If that was not possible, the summary says so.
 - **The egress proof** is what the cluster says of each machine's network, plus one attempt from each fork to connect to
   `1.1.1.1:443`. A failed attempt is weak evidence: it also fails on a server with no internet.
-- **A checkout run does not prove memory.** Its shop keeps its state in files. Its report names the smoke test that did.
+- **The earlier experiment does not prove memory.** Its shop keeps its state in files. Its report names the smoke test
+  that did. A diagnosis does check it, branch by branch, by the instance id.
 - **The digest is no signature.** It finds a changed file. Whoever can write the file can also make one up.
 
-## The incident
+## The earlier experiment: repairs side by side
+
+```bash
+node src/cli.ts run
+```
+
+It judges three repairs of another broken shop, one that keeps its state in files, each on a branch of its own.
+
 
 `fixtures/checkout` is a **synthetic** shop with a planted bug. A customer pays, the payment gateway takes the money, and
 its answer is lost. The shop treats that as a failed attempt, so when the customer retries it reserves stock again and
 charges again under a new reference.
 
-ForkLab runs the broken shop until exactly that point, a payment taken and in doubt, and captures it there.
+It runs the broken shop until exactly that point, a payment taken and in doubt, and captures it there.
 
 | Candidate | What it does | Verdict |
 | - | - | - |
@@ -220,13 +362,13 @@ passes on new orders. It fails on the captured one, whose payment was made under
 ### Fixture or AI-generated
 
 Every candidate declares its `provenance`, which every report shows. The three here are `fixture`: written in advance,
-by the coding agent that built this repository, with the bug known. They test ForkLab. They say **nothing** about how
-well an agent repairs unknown bugs. `ai-generated` needs a model, a time and the SHA-256 of the prompt. ForkLab reports
+by the coding agent that built this repository, with the bug known. They test this tool. They say **nothing** about how
+well an agent repairs unknown bugs. `ai-generated` needs a model, a time and the SHA-256 of the prompt. The report shows
 what is declared and cannot check it. This version calls no model.
 
 To try a repair of your own, copy a directory in `candidates/`, change its `id` and code, and run again.
 
-## How an experiment goes
+### How an experiment goes
 
 1. **Provision** the source, run the broken program to its incident, and fingerprint every file.
 2. **Capture** that moment as a point.
@@ -250,7 +392,17 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         run, verify, smoke
+src/cli.ts                         diagnose, run, verify, smoke
+src/causal/trace.ts                traces, and which parts of one can happen
+src/causal/search.ts               the search and its claims, knows no application and no machine
+src/causal/diagnosis.ts            one diagnosis: capture, replays, fresh start, repairs, isolation
+src/causal/lab.ts                  the interface: start, capture, fork, send, release, cleanup
+src/causal/report.ts               digests, summary, table of replays
+src/incidents/                     the two incidents: warm-up, invariants, repairs, rehearsals
+src/providers/mock/mock-lab.ts     MOCK for diagnoses, forks rebuilt by replay
+src/providers/virtax/virtax-lab.ts microVMs for diagnoses, not yet run on a cluster
+fixtures/rewind/                   what runs inside a machine: the application's host and scheduler, and the replayer
+fixtures/incidents/                the two applications and their traces
 src/experiment/run.ts              the experiment, knows no provider and no shop
 src/experiment/verdict.ts          verdicts, pure functions
 src/experiment/events.ts           event types and the JSON lines stream
@@ -270,6 +422,12 @@ candidates/                        repairs
 
 ### Decisions
 
+- **The search is a pure module.** It asks one question, "what do these events give?", and is tested against brute force on
+  random traces with dependencies, events that hide the failure, and several causes.
+- **Unfinished work is really unfinished.** Applications wait in suspended functions, which exist in memory only. The host
+  inside the machine is the scheduler: one event at a time, no timers, no files, ties broken by the seed.
+- **Repairs meet the state as it is.** New code gets the old data, and work that is suspended goes on in the old code.
+- **The code behind the smoke proof is left alone.** Removing one branch early is a file of its own beside it.
 - **The oracle lives outside the branches.** A branch gets requests and returns raw books. The expectations stay on the
   host and are worked out by hand, not read from the program. Output counts only with that command's nonce, once, and
   from a start on the captured state.
@@ -295,15 +453,21 @@ candidates/                        repairs
 
 | | |
 | - | - |
-| **Confirmed by tests here** | The verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, all on MOCK |
+| **Confirmed by tests here** | The search and its claims, against brute force. Both diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
+| **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
-| **Not verified** | Anything on a real cluster: that a machine starts, capture and fork of a running microVM, memory carried into forks, egress blocking, `node` found by `exec`, how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`), any speed |
+| **Not verified** | Anything on a real cluster: that a machine starts, capture and fork of a running microVM, memory carried into forks, any diagnosis, egress blocking, `node` found by `exec`, how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`), any speed |
 
 ## Limitations
 
-- **MOCK captures files, not memory,** and the checkout fixture keeps its state in files. Only the smoke test shows that
-  memory is carried over.
+- **MOCK captures no memory.** Diagnoses rebuild their forks from a known warm-up. A real incident has none that anybody
+  could replay, and that is the case for forking memory. MOCK cannot make it.
+- **Applications have to be written for the scheduler.** What waits has to wait for a key. RewindLens cannot yet take an
+  ordinary program and steer its timers, threads and network.
+- **The application and its host share a process,** and the gateway and the database are simulated in it as well. Code that
+  sets out to deceive could forge the books.
+- **Repairs are replayed once each,** and `fixes` means that these four rehearsals passed.
 - **An image tag can move.** The smoke test records the digest the cluster booted, but the gate compares only the
   reference.
 - **MOCK is not a security boundary.** Node's permission model keeps a branch from other files and from starting
@@ -317,13 +481,31 @@ candidates/                        repairs
   the label as above.
 - One subject, one capture per run, whole-file patches, macOS tested. Linux should work and has not been tried.
 
+## Planned benchmark
+
+**Nothing has been measured yet, and there are no numbers here for that reason.** The question: on real microVMs, does
+searching on forks reach a proven witness sooner than starting over each time, and does a cold test reach one at all?
+
+| Arm | Each replay starts from |
+| - | - |
+| Fork | A fork of the captured machine, as built here |
+| Clean restart | A new machine from the image, warmed up again. Not written yet |
+| Cold test | A new machine that is not warmed up |
+
+- **The same** traces, seeds, search, budget, concurrency, image and host for all arms, in alternating order, at least ten
+  times each.
+- **Reported:** time to a 1-minimal witness, time per replay split into start, replay and removal, number of replays, most
+  machines at once, and how many replays were `invalid`. Medians and spread, with every `diagnosis.json` beside them.
+- **It can go against forks.** The warm-ups here are five events or fewer and take milliseconds, so a restart may well win.
+  The length of the warm-up is therefore varied, and the point where it turns is a result, whichever side it is on.
+- **Only runs with `live: true` and an accepted smoke proof count.** Times from MOCK are never compared with anything.
+
 ## Next steps
 
 1. **Run the smoke test** on a host whose processor can address more than 36 bits. Settle the `TODO(live)`.
-2. **Run the checkout experiment** there with its proof, and keep both evidence folders.
-3. **A checkout incident in memory.** Keep the payment in doubt in a running process, so that only a fork with memory can
-   reproduce the incident. MOCK then has to fail on it, which proves that the test tests something.
-4. **AI-generated candidates** after that.
+2. **Run both diagnoses** there with its proof, and keep the evidence folders.
+3. **Write the clean-restart arm** and run the benchmark.
+4. **Repairs by an AI agent** that is given the witness, against one that is given the log.
 
 ## Sources
 

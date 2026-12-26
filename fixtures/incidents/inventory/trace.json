@@ -1,0 +1,21 @@
+{
+  "schema": "rewind.trace/1",
+  "incident": "inventory",
+  "title": "The last console is sold twice",
+  "seed": 11,
+  "failure": { "invariant": "no-oversell", "subject": "CONSOLE", "found": 2 },
+  "events": [
+    { "id": "i01", "action": "worker.beats" },
+    { "id": "i02", "action": "channel.reserves", "args": { "order": "R-10", "sku": "CABLE" } },
+    { "id": "i03", "action": "channel.reserves", "args": { "order": "R-11", "sku": "CONSOLE" } },
+    { "id": "i04", "action": "price.changes", "args": { "sku": "CABLE" } },
+    { "id": "i05", "action": "cache.refresh-arrives", "args": { "sku": "CONSOLE" } },
+    { "id": "i06", "action": "page.viewed", "args": { "sku": "CONSOLE" } },
+    { "id": "i07", "action": "channel.reserves", "args": { "order": "R-12", "sku": "CONSOLE" } },
+    { "id": "i08", "action": "cache.refresh-starts", "args": { "sku": "CABLE" } },
+    { "id": "i09", "action": "database.commits" },
+    { "id": "i10", "action": "cache.refresh-arrives", "deps": ["i08"], "args": { "sku": "CABLE" } },
+    { "id": "i11", "action": "channel.reserves", "args": { "order": "R-13", "sku": "STAND" } },
+    { "id": "i12", "action": "database.commits" }
+  ]
+}

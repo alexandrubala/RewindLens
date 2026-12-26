@@ -1,0 +1,22 @@
+{
+  "schema": "rewind.trace/1",
+  "incident": "checkout",
+  "title": "Customer A is charged twice for one lamp",
+  "seed": 7,
+  "failure": { "invariant": "one-charge-per-order", "subject": "O-1001", "found": 2 },
+  "events": [
+    { "id": "e01", "action": "catalog.viewed", "args": { "customer": "customer-c" } },
+    { "id": "e02", "action": "customer.submits", "args": { "order": "O-1002", "customer": "customer-b", "sku": "MUG" } },
+    { "id": "e03", "action": "payment.times-out", "args": { "order": "O-1001" } },
+    { "id": "e04", "action": "risk.approves", "deps": ["e02"], "args": { "order": "O-1002" } },
+    { "id": "e05", "action": "health.checked" },
+    { "id": "e06", "action": "customer.submits", "args": { "order": "O-1001", "customer": "customer-a", "sku": "LAMP" } },
+    { "id": "e07", "action": "gateway.answers", "deps": ["e04"], "args": { "order": "O-1002" } },
+    { "id": "e08", "action": "gateway.notifies", "args": { "reference": "O-1001#1" } },
+    { "id": "e09", "action": "risk.approves", "deps": ["e06"], "args": { "order": "O-1001" } },
+    { "id": "e10", "action": "gateway.notifies", "deps": ["e08"], "args": { "reference": "O-1001#1" } },
+    { "id": "e11", "action": "stock.reported" },
+    { "id": "e12", "action": "gateway.answers", "deps": ["e09"], "args": { "order": "O-1001" } },
+    { "id": "e13", "action": "customer.submits", "args": { "order": "O-1001", "customer": "customer-a", "sku": "LAMP" } }
+  ]
+}

@@ -1,0 +1,403 @@
+import { Dependencies, type Selection, type TraceEvent } from "./trace.ts";
+
+/**
+ * What one replay showed.
+ *
+ * - `reproduces`: the failure as it was declared, down to its subject and extent, whatever else broke.
+ * - `clean`: the replay ran through and every invariant held.
+ * - `other-failure`: it ran through and something else broke. Neither the failure looked for, nor clean.
+ * - `invalid`: this order of events cannot happen, by its dependencies or because an event had nothing to act on.
+ * - `inconclusive`: nothing was learned: the infrastructure failed, the application threw, or runs disagreed.
+ */
+export type Verdict = "reproduces" | "clean" | "other-failure" | "invalid" | "inconclusive";
+
+export interface Attempt {
+  readonly verdict: Verdict;
+  /** Digest of what was observed. Equal selections have to give equal ones, or the replay is not deterministic. */
+  readonly fingerprint: string | null;
+  readonly reason: string | null;
+}
+
+export type Phase = "baseline" | "confirm" | "reduce" | "recheck" | "exact";
+
+/** Replays exactly these events on a fresh branch. May reject; that counts as inconclusive, and never as a finding. */
+export type Evaluate = (events: readonly string[], context: { readonly phase: Phase; readonly signal: AbortSignal }) => Promise<Attempt>;
+
+export interface SearchOptions {
+  readonly events: readonly TraceEvent[];
+  readonly evaluate: Evaluate;
+  /** Replays at once, 1 to 4. Changes how long the search takes, not what it finds. */
+  readonly concurrency: number;
+  /** Most replays in all, repeats included. */
+  readonly maxRuns: number;
+  readonly maxMs: number;
+  /** Agreeing replays behind each verdict that a claim rests on: the full trace, the witness, and each deletion. */
+  readonly confirmRuns?: number;
+  /** How often an inconclusive replay is tried again before it is taken as the answer. */
+  readonly retries?: number;
+  /** Also tries every shorter admissible trace, shortest first. */
+  readonly exact?: boolean;
+  readonly signal?: AbortSignal;
+  readonly onReduced?: (reduction: Reduction) => void;
+}
+
+export interface Reduction {
+  readonly by: "subset" | "complement" | "deletion" | "exact";
+  readonly from: number;
+  readonly to: readonly string[];
+}
+
+export interface Deletion {
+  readonly event: string;
+  /** The event, and whatever depended on it. */
+  readonly removed: readonly string[];
+  readonly kept: readonly string[];
+  readonly verdict: Verdict;
+  readonly runs: number;
+  readonly reason: string | null;
+}
+
+export interface ExactResult {
+  /** Every admissible trace of up to this many events was replayed and gave an answer. -1 when not even the empty one. */
+  readonly exhaustedThrough: number;
+  readonly evaluated: number;
+  readonly inadmissible: number;
+  /** Shorter traces that gave no answer. One is enough to rule out a claim. */
+  readonly unresolved: readonly (readonly string[])[];
+  readonly globalMinimum: boolean;
+}
+
+export interface SearchResult {
+  /** The full trace gave the declared failure every time, and the captured state alone did not. */
+  readonly confirmed: boolean;
+  /** What all replays of the full trace showed. Null when it never came to that. */
+  readonly fullTrace: Verdict | null;
+  /** Why there is no diagnosis. */
+  readonly problem: string | null;
+  readonly stopped: { readonly by: "budget" | "time" | "cancelled"; readonly why: string } | null;
+  /** The shortest trace that was seen to reproduce the failure. */
+  readonly witness: readonly string[] | null;
+  readonly reductions: readonly Reduction[];
+  readonly oneMinimal: { readonly proven: boolean; readonly missing: readonly string[]; readonly deletions: readonly Deletion[] };
+  readonly exact: ExactResult | null;
+  readonly runs: number;
+  /** Questions answered from memory. */
+  readonly remembered: number;
+}
+
+export const MOST_CONCURRENT = 4;
+/** Beyond this, even listing the shorter traces takes too long. */
+export const MOST_EVENTS_EXACT = 24;
+
+class Stopped extends Error {
+  readonly by: "budget" | "time" | "cancelled";
+  constructor(by: Stopped["by"], why: string) {
+    super(why);
+    this.by = by;
+  }
+}
+
+interface Answer {
+  readonly verdict: Verdict;
+  readonly runs: number;
+  readonly reason: string | null;
+  readonly disagreed: boolean;
+}
+
+/** Replays selections, remembers the answers, and keeps to the limits. */
+class Oracle {
+  runs = 0;
+  remembered = 0;
+  phase: Phase = "baseline";
+  readonly #options: SearchOptions;
+  readonly #dependencies: Dependencies;
+  readonly #signal: AbortSignal;
+  readonly #outOfTime: AbortSignal;
+  readonly #attempts = new Map<string, Attempt[]>();
+
+  constructor(options: SearchOptions, dependencies: Dependencies) {
+    this.#options = options;
+    this.#dependencies = dependencies;
+    this.#outOfTime = AbortSignal.timeout(options.maxMs);
+    this.#signal = options.signal === undefined ? this.#outOfTime : AbortSignal.any([options.signal, this.#outOfTime]);
+  }
+
+  /** Answers from memory when `confirmations` agreeing replays are there already, and makes up what is missing. */
+  async ask(selection: Selection, confirmations = 1): Promise<Answer> {
+    if (!this.#dependencies.admits(selection)) return { verdict: "invalid", runs: 0, reason: "an event it depends on is missing", disagreed: false };
+    const key = selection.join();
+    const attempts = this.#attempts.get(key) ?? [];
+    this.#attempts.set(key, attempts);
+    const known = answerOf(attempts);
+    // A failed replay is worth another try when a claim depends on it. Replays that disagreed are not.
+    const settled = known !== undefined && (known.verdict !== "inconclusive" ? known.runs >= confirmations : known.disagreed || confirmations === 1);
+    if (settled) {
+      this.remembered++;
+      return known;
+    }
+    let retries = this.#options.retries ?? 1;
+    for (;;) {
+      const attempt = await this.#replay(selection);
+      attempts.push(attempt);
+      const answer = answerOf(attempts)!;
+      if (answer.disagreed) return answer;
+      if (attempt.verdict !== "inconclusive") {
+        if (answer.runs >= confirmations) return answer;
+      } else if (retries-- <= 0) {
+        if (answer.verdict === "inconclusive") return answer;
+        const reason = `only ${answer.runs} of ${confirmations} replays gave an answer: ${attempt.reason}`;
+        return { verdict: "inconclusive", runs: answer.runs, reason, disagreed: false };
+      }
+    }
+  }
+
+  async #replay(selection: Selection): Promise<Attempt> {
+    this.#check();
+    if (this.runs >= this.#options.maxRuns) throw new Stopped("budget", `the budget of ${this.#options.maxRuns} replays is used up`);
+    this.runs++;
+    try {
+      const events = selection.map((event) => this.#options.events[event]!.id);
+      return await this.#options.evaluate(events, { phase: this.phase, signal: this.#signal });
+    } catch (error) {
+      // An exception says something about the run and nothing about the trace. When it came of being told to stop, not even that.
+      this.#check();
+      return { verdict: "inconclusive", fingerprint: null, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  #check(): void {
+    const { signal } = this.#options;
+    if (signal?.aborted) throw new Stopped("cancelled", signal.reason instanceof Error ? signal.reason.message : "the search was cancelled");
+    if (this.#outOfTime.aborted) throw new Stopped("time", `the limit of ${this.#options.maxMs} ms is used up`);
+  }
+}
+
+/** One answer out of all replays of a selection. Two that differ make it inconclusive for good: neither can be trusted. */
+function answerOf(attempts: readonly Attempt[]): Answer | undefined {
+  const told = attempts.filter(({ verdict }) => verdict !== "inconclusive");
+  const first = told[0];
+  if (first === undefined) {
+    const last = attempts.at(-1);
+    return last === undefined ? undefined : { verdict: "inconclusive", runs: attempts.length, reason: last.reason, disagreed: false };
+  }
+  const other = told.find(({ verdict, fingerprint }) => verdict !== first.verdict || fingerprint !== first.fingerprint);
+  if (other !== undefined) {
+    const how = other.verdict === first.verdict ? `were both "${first.verdict}" with different observations` : `gave "${first.verdict}" and "${other.verdict}"`;
+    return { verdict: "inconclusive", runs: told.length, reason: `not deterministic: two replays of the same events ${how}`, disagreed: true };
+  }
+  return { verdict: first.verdict, runs: told.length, reason: first.reason, disagreed: false };
+}
+
+/**
+ * Finds a short part of the trace that still gives the failure, by delta debugging that respects dependencies, and then
+ * says what it can prove about it and no more. Knows nothing of applications, machines or invariants.
+ */
+export async function search(options: SearchOptions): Promise<SearchResult> {
+  const { events, concurrency, confirmRuns = 2 } = options;
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MOST_CONCURRENT) throw new RangeError(`concurrency must be 1 to ${MOST_CONCURRENT}`);
+  if (options.exact && events.length > MOST_EVENTS_EXACT) throw new RangeError(`exact search takes at most ${MOST_EVENTS_EXACT} events`);
+  const dependencies = new Dependencies(events);
+  const oracle = new Oracle(options, dependencies);
+  const idsOf = (selection: Selection) => selection.map((event) => events[event]!.id);
+  const keyOf = (selection: Selection) => selection.join();
+
+  const reductions: Reduction[] = [];
+  let confirmed = false;
+  let fullTrace: Verdict | null = null;
+  let problem: string | null = null;
+  let stopped: SearchResult["stopped"] = null;
+  let witness: Selection | null = null;
+  let deletions: Deletion[] = [];
+  let missing: string[] = ["the search did not get this far"];
+  let exact: ExactResult | null = null;
+
+  const reduceTo = (next: Selection, by: Reduction["by"]) => {
+    const reduction = { by, from: witness!.length, to: idsOf(next) };
+    witness = next;
+    // What was shown of the longer witness says nothing about this one.
+    deletions = [];
+    missing = ["the search ended before every deletion of this witness was replayed"];
+    reductions.push(reduction);
+    options.onReduced?.(reduction);
+  };
+
+  /** Asks about all of them, at most `concurrency` at once. Waits for all of a batch, so that nothing goes on behind its back. */
+  const askAll = async <Result>(
+    selections: readonly Selection[],
+    confirmations: number,
+    see: (answer: Answer, index: number) => Result | undefined,
+  ): Promise<Result | undefined> => {
+    for (let start = 0; start < selections.length; start += concurrency) {
+      const batch = selections.slice(start, start + concurrency);
+      const answers = await Promise.allSettled(batch.map((selection) => oracle.ask(selection, confirmations)));
+      // In order, so that the first answer that decides is the same at any concurrency.
+      for (const [offset, answer] of answers.entries()) {
+        if (answer.status === "rejected") throw answer.reason;
+        const result = see(answer.value, start + offset);
+        if (result !== undefined) return result;
+      }
+    }
+    return undefined;
+  };
+
+  const firstReproducing = async (current: Selection, wanted: readonly Selection[]): Promise<Selection | undefined> => {
+    const seen = new Set<string>();
+    const selections = wanted.filter((selection) => {
+      const isNew = selection.length < current.length && !seen.has(keyOf(selection));
+      seen.add(keyOf(selection));
+      return isNew;
+    });
+    return await askAll(selections, 1, ({ verdict }, index) => (verdict === "reproduces" ? selections[index]! : undefined));
+  };
+
+  /** Zeller's ddmin. A chunk is tried with what it needs, and removed with what needs it, so nothing impossible is tried. */
+  const reduce = async (): Promise<void> => {
+    oracle.phase = "reduce";
+    let parts = 2;
+    while (witness!.length >= 2) {
+      const current = witness!;
+      const chunks = split(current, parts);
+      const subset = await firstReproducing(current, chunks.map((chunk) => dependencies.withNeeds(chunk)));
+      if (subset !== undefined) {
+        reduceTo(subset, "subset");
+        parts = 2;
+        continue;
+      }
+      const complement = await firstReproducing(current, chunks.map((chunk) => dependencies.without(current, chunk)));
+      if (complement !== undefined) {
+        reduceTo(complement, "complement");
+        parts = Math.max(2, Math.min(parts - 1, complement.length));
+        continue;
+      }
+      if (parts >= current.length) return;
+      parts = Math.min(parts * 2, current.length);
+    }
+  };
+
+  /** Replays the witness and every deletion from it, whatever the reduction found. Goes on reducing if one still fails. */
+  const recheck = async (): Promise<void> => {
+    for (;;) {
+      oracle.phase = "recheck";
+      const current = witness!;
+      const itself = await oracle.ask(current, confirmRuns);
+      const kept = current.map((event) => dependencies.without(current, [event]));
+      const found: Deletion[] = [];
+      const shorter = await askAll(kept, confirmRuns, ({ verdict, runs, reason }, index) => {
+        const left = new Set(kept[index]!);
+        found.push({
+          event: events[current[index]!]!.id,
+          removed: idsOf(current.filter((event) => !left.has(event))),
+          kept: idsOf(kept[index]!),
+          verdict,
+          runs,
+          reason,
+        });
+        return verdict === "reproduces" ? kept[index]! : undefined;
+      });
+      if (shorter !== undefined) {
+        reduceTo(shorter, "deletion");
+        await reduce();
+        continue;
+      }
+      deletions = found;
+      missing = found.filter(({ verdict }) => verdict === "inconclusive").map(({ event, reason }) => `without ${event}: ${reason}`);
+      if (itself.verdict !== "reproduces") missing.unshift(`the witness itself: ${itself.reason ?? itself.verdict}`);
+      return;
+    }
+  };
+
+  /** Every admissible trace shorter than the witness, shortest first. */
+  const exhaust = async (): Promise<void> => {
+    oracle.phase = "exact";
+    let evaluated = 0;
+    let inadmissible = 0;
+    const unresolved: string[][] = [];
+    let exhaustedThrough = -1;
+    const progress = (globalMinimum: boolean) => {
+      exact = { exhaustedThrough, evaluated, inadmissible, unresolved: [...unresolved], globalMinimum };
+    };
+    progress(false);
+    for (let length = 0; length < witness!.length; length++) {
+      const selections: Selection[] = [];
+      for (const selection of selectionsOf(events.length, length)) {
+        if (dependencies.admits(selection)) selections.push(selection);
+        else inadmissible++;
+      }
+      const shorter = await askAll(selections, 1, ({ verdict }, index) => {
+        evaluated++;
+        if (verdict === "inconclusive") unresolved.push(idsOf(selections[index]!));
+        progress(false);
+        return verdict === "reproduces" ? selections[index]! : undefined;
+      });
+      if (shorter !== undefined) {
+        // Shorter lengths came first, so nothing below this one reproduces, unless something there gave no answer.
+        const sound = exhaustedThrough === length - 1;
+        reduceTo(shorter, "exact");
+        progress(sound);
+        await recheck();
+        return;
+      }
+      if (unresolved.length === 0) exhaustedThrough = length;
+      progress(false);
+    }
+    progress(exhaustedThrough === witness!.length - 1);
+  };
+
+  try {
+    const none = await oracle.ask([], confirmRuns);
+    oracle.phase = "confirm";
+    const all = Array.from(events, (_, index) => index);
+    if (none.verdict !== "clean") {
+      problem = `the captured state alone, with no event replayed, is "${none.verdict}" and not clean${none.reason === null ? "" : `: ${none.reason}`}`;
+    } else {
+      const full = await oracle.ask(all, confirmRuns);
+      fullTrace = full.verdict;
+      if (full.verdict === "reproduces") {
+        confirmed = true;
+        witness = all;
+        await reduce();
+        await recheck();
+        if (options.exact) await exhaust();
+      } else {
+        problem = `the full trace is "${full.verdict}" and does not give the declared failure${full.reason === null ? "" : `: ${full.reason}`}`;
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof Stopped)) throw error;
+    stopped = { by: error.by, why: error.message };
+  }
+
+  const proven = confirmed && deletions.length === (witness as Selection | null)?.length && missing.length === 0;
+  // The shortest trace of all is also 1-minimal, so without that proof the stronger claim falls as well.
+  if (exact !== null) exact = { ...(exact as ExactResult), globalMinimum: (exact as ExactResult).globalMinimum && proven };
+  return {
+    confirmed,
+    fullTrace,
+    problem,
+    stopped,
+    witness: witness === null ? null : idsOf(witness),
+    reductions,
+    oneMinimal: { proven, missing, deletions },
+    exact,
+    runs: oracle.runs,
+    remembered: oracle.remembered,
+  };
+}
+
+/** Cuts a selection into `parts` pieces of nearly equal length, in order. */
+function split(selection: Selection, parts: number): Selection[] {
+  return Array.from({ length: parts }, (_, part) =>
+    selection.slice(Math.floor((part * selection.length) / parts), Math.floor(((part + 1) * selection.length) / parts)),
+  ).filter((chunk) => chunk.length > 0);
+}
+
+/** All selections of `length` out of `size` events, in lexicographic order. */
+function* selectionsOf(size: number, length: number, from = 0): Generator<Selection> {
+  if (length === 0) {
+    yield [];
+    return;
+  }
+  for (let first = from; first <= size - length; first++) {
+    for (const rest of selectionsOf(size, length - 1, first + 1)) yield [first, ...rest];
+  }
+}

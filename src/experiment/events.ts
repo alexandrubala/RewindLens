@@ -3,6 +3,9 @@ import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
 import type { SmokeCheck } from "../live/smoke.ts";
+import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
+import type { Reduction } from "../causal/search.ts";
+import type { Failure } from "../causal/trace.ts";
 import type { ResolvedImage, Resource, Timing } from "../providers/virtax/virtax-run.ts";
 
 /** What each event type carries. Adding a type here is all it takes to emit it. */
@@ -27,6 +30,15 @@ export interface EventData {
   "smoke.started": { image: string; build: string; label: string };
   "check.finished": SmokeCheck;
   "smoke.finished": { outcome: "passed" | "failed"; digest: string };
+  /** From a diagnosis. */
+  "diagnosis.started": { incident: string; events: number; failure: Failure; seed: number; forks: "memory" | "rebuilt"; concurrency: number };
+  "source.warmed": { branch: string; instance: string; fingerprint: string; suspended: string[] };
+  "counterfactual.finished": Counterfactual;
+  "trace.reduced": Reduction;
+  "reset.finished": ResetResult;
+  "intervention.judged": InterventionResult;
+  "isolation.checked": { sourceUnchanged: boolean; bystanderUnchanged: boolean };
+  "diagnosis.finished": { outcome: "diagnosed" | "not-reproduced" | "inconclusive"; digest: string };
   "run.finished": { outcome: "conclusive" | "inconclusive"; accepted: string[]; digest: string };
 }
 

@@ -1,0 +1,89 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { canonicalJson, sha256 } from "../core/canonical.ts";
+import { UsageError } from "../core/usage-error.ts";
+import { parseTrace, type Failure, type Trace, type TraceEvent } from "../causal/trace.ts";
+import type { Check } from "../experiment/subject.ts";
+
+/** What a machine reported of its application: its data, and who waits for what. Raw, and judged only out here. */
+export interface Observation {
+  readonly state: unknown;
+  readonly waiting: readonly { readonly key: string; readonly task: string }[];
+}
+
+/** Events and what the books have to say afterwards, worked out by hand. */
+export interface Rehearsal {
+  readonly events: readonly TraceEvent[];
+  judge(seen: Observation): Check[];
+}
+
+/** A change to the application's code, tried on the captured process without restarting it. */
+export interface Intervention {
+  readonly id: string;
+  readonly title: string;
+  readonly hypothesis: string;
+  /** Written in advance, with the bug known, by the coding agent that built this repository. */
+  readonly provenance: "fixture";
+  readonly edits: readonly { readonly find: string; readonly replace: string }[];
+}
+
+/** One application with one incident. Everything the engine knows of either comes from here. */
+export interface Incident {
+  readonly id: string;
+  readonly title: string;
+  readonly synthetic: true;
+  readonly app: string;
+  /** Digest of the module that judges, expectations included. */
+  readonly oracleSha256: string;
+  /** What happened before the capture. Ends with work under way. */
+  readonly warmUp: readonly TraceEvent[];
+  /** What the captured process has to be in the middle of. An empty or idle one would make the capture pointless. */
+  warm(seen: Observation): Check[];
+  /** Every invariant that is broken, by the raw books alone. */
+  judge(seen: Observation): Failure[];
+  readonly interventions: readonly Intervention[];
+  /** The recorded incident, once a repair is in: what the books have to say then. */
+  afterRepair(seen: Observation): Check[];
+  /** Ordinary business from the captured state on. It works before a repair, and has to work after it. */
+  readonly ordinary: Rehearsal;
+  /** The incident as a test on a freshly started application would play it. */
+  readonly cleanRoom: Rehearsal;
+}
+
+const FIXTURES = join(import.meta.dirname, "../../fixtures/incidents");
+
+export const readApp = (id: string): string => readFileSync(join(FIXTURES, id, "app.mjs"), "utf8");
+export const tracePath = (id: string): string => join(FIXTURES, id, "trace.json");
+
+export function readTrace(path: string): Trace {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new UsageError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return parseTrace(value);
+}
+
+/** The application with an intervention in it. An edit that does not fit exactly once is an error, not a guess. */
+export function patched(app: string, { id, edits }: Intervention): string {
+  return edits.reduce((source, { find, replace }) => {
+    if (source.split(find).length !== 2) throw new Error(`intervention ${id} does not fit the application`);
+    return source.replace(find, () => replace);
+  }, app);
+}
+
+/** Short for events that nothing depends on, as the rehearsals run them all. */
+export const happens = (list: readonly (readonly [action: string, args?: TraceEvent["args"]])[]): TraceEvent[] =>
+  list.map(([action, args = {}], index) => ({ id: `s${index + 1}`, action, deps: [], args }));
+
+export const check = (id: string, expected: unknown, actual: unknown): Check => ({
+  id,
+  pass: canonicalJson(expected) === canonicalJson(actual ?? null),
+  expected,
+  actual: actual ?? null,
+});
+
+export const digestOfModule = (path: string): string => sha256(readFileSync(path));
+
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
