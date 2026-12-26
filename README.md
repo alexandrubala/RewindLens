@@ -11,8 +11,8 @@ is still charged twice. Three other events are what it takes.
 > **Verified on real Virtax:** memory, disk, isolation and egress smoke checks passed on a dedicated Linux host.
 > Checkout was reduced from 13 events to an exact 3-event witness; inventory from 12 to a 4-event 1-minimal witness.
 > Both incidents are synthetic. Each replay resumed a captured process on a real microVM. The benchmark is a separate
-> measurement, and its comparative timing is still pending. The local **MOCK** provider reconstructs state and is not
-> evidence of captured RAM or live speed.
+> measurement: the live pilot matched all answers, and the first full comparison correctly withheld a conclusion
+> after infrastructure timeouts. The local **MOCK** provider reconstructs state and is not evidence of captured RAM or live speed.
 
 ## Verified on real Virtax — 26 December 2026
 
@@ -30,6 +30,17 @@ All reported resource cleanup counts were independently read back through the Vi
 Checkout's correct fixture reuses the unknown reference. It passed the witness, full recording, ordinary business and fresh-start checks. An apparently correct repair passed the full recording but failed the witness; another passed fresh-start tests but failed the captured state. Deduplicating by amount broke legitimate orders. Inventory's correct fixture checks available units on write; dropping late refreshes passed fresh-start tests but failed the captured state; refusing during refresh introduced a regression.
 
 The benchmark is a separate measurement with identical selections, seeds, oracle and warm-up for both arms. The smoke's two fork-to-answer samples (1.7409 s and 1.2064 s) are individual observations, not median or benchmark claims.
+
+### Live benchmark verification
+
+Both runs below used commit `a64f117` and the same smoke proof. Nine selections were replayed per arm. Every measured answer must match the diagnosis; a failure withholds the comparison.
+
+| Run | Configuration | Outcome | Cleanup |
+|---|---|---|---|
+| `20261226T134519Z-3987888b` | 20,000 journal entries, one pair, parallel 4 | All 18 replays matched; 51.221 s fork arm and 104.230 s restart arm (single samples, no comparative conclusion) | 116 removed, 0 left |
+| `20261226T134955Z-194f55ec` | 0 and 1,000,000 entries, five pairs per workload, parallel 4 | Inconclusive: timeouts in both arms of the last 1,000,000-entry pair; no speed claim | 0 left |
+
+Both report digests and the figures recomputed from recorded samples were checked independently. The final resource lists for machines, disks, points and networks were empty for both run labels. The host was also undergoing RAID resynchronization during testing; the exact relationship to the timeouts has not been established. A repeat of the 1,000,000-entry comparison with lower concurrency and longer waits is in progress.
 
 ## Demo
 
@@ -595,7 +606,7 @@ candidates/                        repairs
 | **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
-| **Not yet verified live** | The benchmark comparison, the earlier experiment's distinct provider path, and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
+| **Not yet verified live** | A conclusive multi-pair benchmark comparison (pilot verified; full first run inconclusive), the earlier experiment's distinct provider path, and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
 
 ## Limitations
 
@@ -621,7 +632,7 @@ candidates/                        repairs
 
 ## Next steps
 
-1. **Run the benchmark** on the proven cluster and publish its measured report whichever arm it favours.
+1. **Complete the benchmark retry** on the proven cluster and publish the verified report whichever arm it favours; preserve the inconclusive first run.
 2. **Verify the live timeout behavior** of the earlier experiment's exec path.
 3. **Repairs by an AI agent** that is given the witness, against one that is given the log.
 
