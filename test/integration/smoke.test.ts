@@ -1,0 +1,191 @@
+// The live smoke test, on SIMULATED machines behind the vendor's fake control plane. Nothing here is live.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
+import { inventory, simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
+
+const failedChecks = (body: SmokeBody) => body.checks.filter(({ pass }) => !pass).map(({ id }) => id);
+
+test("a cluster that does everything right passes every proof, and is still not called live", async (t) => {
+  const cluster = await simulatedCluster(t);
+  const { body, events } = await smokeOn(cluster);
+  assert.equal(body.error, null);
+  assert.deepEqual(failedChecks(body), []);
+  assert.deepEqual(body.proofs, { memory: "passed", disk: "passed", isolation: "passed", egress: "passed" });
+  assert.equal(body.outcome, "passed");
+  assert.deepEqual(body.cluster, { build: "fake", live: false });
+  assert.match(formatSmoke(sealSmoke(body)), /NOT LIVE/);
+  assert.ok(events.every(({ live }) => !live));
+});
+
+test("evidence holds the ids, the label and a timing of every step, and nothing is left", async (t) => {
+  const cluster = await simulatedCluster(t);
+  const { body, events } = await smokeOn(cluster, { runId: "smoke-7" });
+  const count = (type: string) => body.resources.filter((resource) => resource.type === type).length;
+  assert.deepEqual([count("network"), count("disk"), count("machine"), count("point")], [1, 3, 3, 1]);
+  assert.equal(body.run.label, "forklab-run=smoke-7");
+  assert.deepEqual(body.resources.map(({ id }) => id).sort(), [...body.cleanup.removed].sort());
+  assert.deepEqual(body.cleanup.left, []);
+  assert.deepEqual(await inventory(cluster.client), []);
+
+  const operations = body.timings.map(({ operation }) => operation);
+  for (const expected of ["source.start", "incident.capture", "incident.ready", "fork-a.disk-copy", "fork-a.start", "fork-a.fork-to-answer", "fork-b.fork-to-answer", "cleanup"]) {
+    assert.ok(operations.includes(expected), expected);
+  }
+  // The blocked connection takes seconds to give up on a real network. It is asked after the fork has been timed.
+  assert.ok(operations.indexOf("fork-a.fork-to-answer") < operations.indexOf("fork-a.probe.egress"));
+  const resolved = events.find((event) => event.type === "image.resolved");
+  assert.ok(resolved !== undefined && resolved.type === "image.resolved" && resolved.data.digest === body.imageDigest);
+  assert.ok(body.timings.every(({ ms }) => Number.isFinite(ms) && ms >= 0));
+  // Each id is written down before the wait for it, so that a run that is killed can still be cleaned up by hand.
+  const at = (type: string, matches: (data: any) => boolean) => events.findIndex((event) => event.type === type && matches(event.data));
+  assert.ok(at("resource.created", (data) => data.type === "point") < at("operation.timed", (data) => data.operation === "incident.ready"));
+});
+
+test("every machine is made on the run's own network with egress off, and asked as root", async (t) => {
+  const cluster = await simulatedCluster(t);
+  const { body } = await smokeOn(cluster);
+  const egress = body.checks.filter(({ id }) => id.endsWith("egress-off"));
+  assert.equal(egress.length, 3);
+  assert.ok(egress.every(({ actual }) => JSON.stringify(actual) === '[{"egress":false,"name":"eth0"}]' || JSON.stringify(actual) === '[{"name":"eth0","egress":false}]'));
+  assert.ok(cluster.ran.length >= 7 && cluster.ran.every(({ user }) => user === "root"));
+});
+
+for (const { fault, faults, proofs, checks } of [
+  {
+    fault: "forks that boot again and lose the counter",
+    faults: { coldForks: true },
+    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed" },
+    checks: ["fork-a-inherits-memory", "fork-b-inherits-memory", "fork-a-changes", "fork-b-unchanged"],
+  },
+  {
+    fault: "a counter restored to 7 in another process",
+    faults: { restoredCounter: true },
+    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed" },
+    checks: ["fork-a-inherits-memory", "fork-b-inherits-memory", "fork-a-changes", "fork-b-unchanged"],
+  },
+  {
+    fault: "forks without the source's disk",
+    faults: { emptyForkDisks: true },
+    proofs: { memory: "passed", disk: "failed", isolation: "failed", egress: "passed" },
+    checks: ["fork-a-inherits-disk", "fork-b-inherits-disk", "fork-b-unchanged"],
+  },
+  {
+    fault: "forks that share the source's memory",
+    faults: { sharedMemory: true },
+    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed" },
+    checks: ["source-unchanged", "fork-b-unchanged"],
+  },
+  {
+    fault: "forks that share the source's disk",
+    faults: { sharedDisks: true },
+    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed" },
+    checks: ["source-unchanged", "fork-b-unchanged"],
+  },
+  {
+    fault: "a fork that reaches the outside",
+    faults: { leakyNetwork: true },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "failed" },
+    checks: ["fork-a-cannot-connect-out", "fork-b-cannot-connect-out"],
+  },
+]) {
+  test(`found out: ${fault}`, async (t) => {
+    const cluster = await simulatedCluster(t, faults);
+    const { body } = await smokeOn(cluster);
+    assert.deepEqual(body.proofs, proofs);
+    assert.deepEqual(failedChecks(body), checks);
+    assert.equal(body.outcome, "failed");
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+}
+
+test("a source its worker cannot start fails with the cluster's reason, proves nothing, and is removed", async (t) => {
+  // The words are made up after the shape the Virtax docs give. No cluster said them here.
+  const why = "its worker could not start it, 3 times since 21:02 UTC: cannot map guest memory";
+  const cluster = await simulatedCluster(t, { neverRuns: { name: "forklab-source", why } });
+  const { body, events } = await smokeOn(cluster, { waitMs: 400 });
+  assert.match(body.error!, /did not run within 400 ms; the cluster says: its worker could not start it/);
+  assert.deepEqual(body.proofs, { memory: "not-reached", disk: "not-reached", isolation: "not-reached", egress: "not-reached" });
+  assert.deepEqual(body.checks, []);
+  assert.equal(body.outcome, "failed");
+  assert.ok(events.some((event) => event.type === "machine.waiting" && event.data.why === why));
+  assert.equal(body.resources.filter(({ type }) => type === "machine").length, 1);
+  assert.deepEqual(body.cleanup.left, []);
+  assert.deepEqual(await inventory(cluster.client), []);
+});
+
+test("a fork that never runs leaves the proof unfinished, not passed", async (t) => {
+  const cluster = await simulatedCluster(t, { neverRuns: { name: "forklab-fork-b", why: "no room" } });
+  const { body } = await smokeOn(cluster, { waitMs: 400 });
+  assert.match(body.error!, /fork-b .* the cluster says: no room/);
+  assert.equal(body.proofs.memory, "not-reached");
+  assert.equal(body.outcome, "failed");
+  assert.deepEqual(await inventory(cluster.client), []);
+});
+
+test("output that is not the probe's own answer is refused", async (t) => {
+  for (const [answer, reason] of [
+    [() => "", /found 0/],
+    [(output: string) => output + output, /found 2/],
+    [(output: string, { nonce }: { nonce: string }) => output.replace(nonce, "another"), /found 0/],
+    [(_: string, { nonce }: { nonce: string }) => `FORKLAB-PROBE ${nonce} {"service":{"counter":7}}`, /expected shape/],
+  ] as const) {
+    await t.test(String(reason), async (inner) => {
+      const { body } = await smokeOn(await simulatedCluster(inner, { answer }));
+      assert.match(body.error!, reason);
+      assert.equal(body.outcome, "failed");
+      assert.deepEqual(body.cleanup.left, []);
+    });
+  }
+});
+
+test("a capture refused for a moment is asked again, and one refused for good is not waited out for ever", async (t) => {
+  await t.test("for a moment", async (inner) => {
+    const { body } = await smokeOn(await simulatedCluster(inner, { refusedCaptures: 2 }));
+    assert.equal(body.outcome, "passed");
+  });
+  await t.test("for good", async (inner) => {
+    const { body } = await smokeOn(await simulatedCluster(inner, { refusedCaptures: 1000 }), { retryMs: 300 });
+    assert.match(body.error!, /has not let the disk go yet/);
+    assert.equal(body.proofs.memory, "not-reached");
+  });
+});
+
+test("only what carries the run's label is removed, and what stays is a failure", async (t) => {
+  const cluster = await simulatedCluster(t, { keepsPoint: "refuses" });
+  const { client } = cluster;
+  await client.network.create({ name: "not-ours" });
+  await client.network.create({ name: "another-run", labels: { "forklab-run": "smoke-2" } });
+  await client.disk.fromImage("docker.io/library/node:22-alpine", { name: "forklab-source-boot" });
+  const theirs = await inventory(client);
+
+  const { body } = await smokeOn(cluster);
+  const point = body.resources.find(({ type }) => type === "point")!;
+  assert.equal(body.proofs.memory, "passed");
+  assert.equal(body.outcome, "failed");
+  assert.ok(body.cleanup.left.some(({ id, why }) => id === point.id && why === "the point is held"));
+  assert.ok(!body.cleanup.removed.includes(point.id));
+  const now = await inventory(client);
+  assert.ok(theirs.every((id) => now.includes(id)));
+  assert.ok(body.resources.filter(({ type }) => type !== "point").every(({ id }) => !now.includes(id)));
+});
+
+test("a removal that is answered as done and did nothing is still reported as left", async (t) => {
+  const { body } = await smokeOn(await simulatedCluster(t, { keepsPoint: "pretends" }));
+  const point = body.resources.find(({ type }) => type === "point")!;
+  assert.match(body.cleanup.left.find(({ id }) => id === point.id)!.why, /still lists this point/);
+  assert.ok(!body.cleanup.removed.includes(point.id));
+  assert.equal(body.outcome, "failed");
+});
+
+test("stopping gives up the wait for a machine and still cleans up", async (t) => {
+  const cluster = await simulatedCluster(t, { neverRuns: { name: "forklab-source", why: "no room" } });
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(new Error("the run was stopped")), 300);
+  const started = Date.now();
+  const { body } = await smokeOn(cluster, { waitMs: 60_000, signal: stop.signal });
+  assert.ok(Date.now() - started < 10_000);
+  assert.equal(body.error, "the run was stopped");
+  assert.equal(body.outcome, "failed");
+  assert.deepEqual(await inventory(cluster.client), []);
+});

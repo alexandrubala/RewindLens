@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { sha256 } from "../../core/canonical.ts";
@@ -143,7 +143,11 @@ export class MockProvider implements ForkProvider {
     if (this.#closed) return { removed: [], left: [] };
     const ids = [...this.#directories.keys()];
     try {
-      await rm(this.#root, { recursive: true, force: true, maxRetries: 3 });
+      // On macOS `rm` has been seen to report success and leave an empty directory. The disk is asked, not the call.
+      for (let attempt = 0; attempt < 3 && existsSync(this.#root); attempt++) {
+        await rm(this.#root, { recursive: true, force: true, maxRetries: 3 });
+      }
+      if (existsSync(this.#root)) throw new Error("it is still there after its removal");
     } catch (error) {
       return { removed: [], left: ids.map((id) => ({ id, why: String(error) })) };
     }

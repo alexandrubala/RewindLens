@@ -6,7 +6,10 @@ export interface ProviderInfo {
   readonly label: string;
   /** True only when machines are real microVMs on a real cluster. */
   readonly live: boolean;
-  /** Whether a point holds memory and running processes, or files alone. */
+  /**
+   * Whether a point has been shown to hold memory and running processes, and not files alone. Never true because a
+   * client is configured or a cluster answers: on Virtax it takes a passed live smoke test, checked for that cluster.
+   */
   readonly capturesMemory: boolean;
 }
 

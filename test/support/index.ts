@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { TestContext } from "node:test";
@@ -18,7 +19,10 @@ export async function temporary(t: TestContext): Promise<string> {
   await mkdir(base, { recursive: true });
   // Named after the test, so that a directory left behind says which test left it.
   const directory = await mkdtemp(join(base, `${t.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").slice(0, 50)}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(async () => {
+    // On macOS `rm` has been seen to report success and leave an empty directory, so it is checked.
+    for (let attempt = 0; attempt < 3 && existsSync(directory); attempt++) await rm(directory, { recursive: true, force: true });
+  });
   return directory;
 }
 

@@ -2,6 +2,8 @@ import { closeSync, openSync, writeSync } from "node:fs";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
+import type { SmokeCheck } from "../live/smoke.ts";
+import type { ResolvedImage, Resource, Timing } from "../providers/virtax/virtax-run.ts";
 
 /** What each event type carries. Adding a type here is all it takes to emit it. */
 export interface EventData {
@@ -17,6 +19,14 @@ export interface EventData {
   "baseline.rechecked": { sourceUnchanged: boolean; lateForkMatches: boolean };
   "cleanup.finished": CleanupReceipt;
   "run.failed": { message: string };
+  /** From Virtax only: what was made on the cluster, how long it took, and why a machine is not running yet. */
+  "resource.created": Resource & { label: string };
+  "operation.timed": Timing;
+  "image.resolved": ResolvedImage;
+  "machine.waiting": { machine: string; why: string };
+  "smoke.started": { image: string; build: string; label: string };
+  "check.finished": SmokeCheck;
+  "smoke.finished": { outcome: "passed" | "failed"; digest: string };
   "run.finished": { outcome: "conclusive" | "inconclusive"; accepted: string[]; digest: string };
 }
 

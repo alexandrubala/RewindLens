@@ -1,0 +1,173 @@
+// SIMULATED. The vendor's in-memory control plane (`virtax/testing`) answers the SDK, and this file plays the insides of
+// the machines, which that control plane does not have: a counter "in memory", a marker "on disk", and what a fork
+// inherits of them. It shows that the smoke test asks, compares and cleans up as it should. It shows nothing about Virtax.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { TestContext } from "node:test";
+import { connect, VirtaxError, type Client } from "virtax";
+import { control, type Control, type FakeEntry, type FakeExec, type FakeRan } from "virtax/testing";
+import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
+import { identify } from "../../src/live/connection.ts";
+import { runSmoke, type SmokeBody, type SmokeOptions } from "../../src/live/smoke.ts";
+
+/** Ways for the simulated cluster to be wrong, each of which the smoke test has to find out. */
+export interface Faults {
+  /** Forks boot again and do not carry on: a new process, counting from 0. */
+  readonly coldForks?: boolean;
+  /** Forks restore the number 7 and run another process, as a counter kept in a file would. */
+  readonly restoredCounter?: boolean;
+  readonly emptyForkDisks?: boolean;
+  /** Forks and source go on sharing one memory, or one disk. */
+  readonly sharedMemory?: boolean;
+  readonly sharedDisks?: boolean;
+  /** The network lets connections out, whatever the cluster says of its egress. */
+  readonly leakyNetwork?: boolean;
+  /** The machine of this name never runs, for this reason. */
+  readonly neverRuns?: { readonly name: string; readonly why: string };
+  /** The first captures are refused, as while a disk is still being let go. */
+  readonly refusedCaptures?: number;
+  readonly answer?: (output: string, job: { nonce: string }) => string;
+  /** Removing a point is refused, or is answered as done and does nothing. */
+  readonly keepsPoint?: "refuses" | "pretends";
+}
+
+interface Memory {
+  instance: string;
+  counter: number;
+  readonly pid: number;
+}
+
+export interface SimulatedCluster {
+  readonly client: Client;
+  readonly fake: Control;
+  /** The commands run inside machines so far. */
+  readonly ran: FakeExec[];
+}
+
+const conflict = (code: "disk-not-let-go" | "wrong-phase", message: string) =>
+  new VirtaxError(
+    code === "wrong-phase"
+      ? { class: "conflict", code, phase: "stopped", message }
+      : { class: "conflict", code, disk: "dsk_simulated", worker: "worker-1", message },
+  );
+
+/** The same object with some methods replaced. The rest keep their own `this`, private fields included. */
+function altered<Target extends object>(target: Target, changes: Partial<Record<keyof Target, unknown>>): Target {
+  return new Proxy(target, {
+    get(from, key) {
+      if (Object.hasOwn(changes, key)) return changes[key as keyof Target];
+      const value: unknown = Reflect.get(from, key, from);
+      return typeof value === "function" ? value.bind(from) : value;
+    },
+  });
+}
+
+export async function simulatedCluster(t: TestContext, faults: Faults = {}): Promise<SimulatedCluster> {
+  const memories = new Map<string, Memory>();
+  const points = new Map<string, { memory: Memory; files: Map<string, FakeEntry>; of: string }>();
+  const ran: FakeExec[] = [];
+  let pids = 100;
+  const booted = (): Memory => ({ instance: randomUUID(), counter: 0, pid: pids++ });
+  const memoryOf = (machine: string): Memory => {
+    if (!memories.has(machine)) memories.set(machine, booted());
+    return memories.get(machine)!;
+  };
+
+  const exec = (asked: FakeExec, files: Map<string, FakeEntry>): FakeRan => {
+    ran.push(asked);
+    assert.deepEqual(asked.command.slice(0, 3), ["node", "--input-type=module", "-e"]);
+    const job = JSON.parse(Buffer.from(asked.input).toString("utf8"));
+    const memory = memoryOf(asked.machine);
+    const first = { ...memory };
+    const increments: number[] = [];
+    for (let done = 0; done < job.increment; done++) increments.push(++memory.counter);
+    if (job.mark !== null) {
+      files.set("/forklab", { type: "ENTRY_TYPE_DIRECTORY" });
+      files.set(job.marker, { type: "ENTRY_TYPE_FILE", bytes: Buffer.from(job.mark) });
+    }
+    const stored = files.get(job.marker)?.bytes;
+    const found = {
+      first,
+      increments,
+      service: { ...memory },
+      marker: stored === undefined ? null : Buffer.from(stored).toString("utf8"),
+      pageCacheDropped: true,
+      outbound: job.outbound === null ? null : { connected: faults.leakyNetwork === true, why: "simulated" },
+    };
+    const output = `\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify(found)}\n`;
+    return { output: faults.answer?.(output, job) ?? output, code: 0 };
+  };
+
+  const fake = await control({ exec });
+  const real = await connect({ endpoint: "api.virtax.example", apiKey: "not-a-key" });
+  t.after(async () => {
+    await real.close();
+    await fake.close();
+  });
+
+  let refusals = faults.refusedCaptures ?? 0;
+  const machine = altered(real.machine, {
+    create: async (options: Parameters<Client["machine"]["create"]>[0]) => {
+      const made = await (real.machine.create as (options: unknown) => Promise<{ id: string }>)(options);
+      if ("point" in options.from) {
+        const from = points.get(options.from.point)!;
+        if (faults.sharedMemory) memories.set(made.id, memoryOf(from.of));
+        else if (faults.restoredCounter) memories.set(made.id, { ...booted(), counter: from.memory.counter });
+        else if (!faults.coldForks) memories.set(made.id, { ...from.memory });
+        if (faults.sharedDisks) fake.state["files"].set(made.id, fake.files(from.of));
+        else if (!faults.emptyForkDisks) fake.state["files"].set(made.id, structuredClone(from.files));
+      }
+      if (faults.neverRuns !== undefined && options.name === faults.neverRuns.name) {
+        const record = fake.state["machines"].get(made.id);
+        record.phase = "PHASE_STOPPED";
+        record.waiting = faults.neverRuns.why;
+      }
+      return made;
+    },
+    capture: async (source: { id: string }, described: object) => {
+      if (refusals > 0) {
+        refusals--;
+        throw conflict("disk-not-let-go", "another worker has not let the disk go yet");
+      }
+      const point = await real.machine.capture(source.id as `mch_${string}`, described);
+      points.set(point.id, { memory: { ...memoryOf(source.id) }, files: structuredClone(fake.files(source.id)), of: source.id });
+      return point;
+    },
+    // Stricter than the vendor's fake: what is still wanted running is not there to be removed.
+    remove: async (gone: { id: string }) => {
+      if (fake.state["machines"].get(gone.id)?.wanted !== "PHASE_STOPPED") throw conflict("wrong-phase", "the machine cannot do this in the phase it is in");
+      return await real.machine.remove(gone.id as `mch_${string}`);
+    },
+  });
+  const point = altered(real.point, faults.keepsPoint === undefined ? {} : {
+    remove: async () => {
+      if (faults.keepsPoint === "refuses") throw new Error("the point is held");
+    },
+  });
+  return { client: altered(real, { machine, point }), fake, ran };
+}
+
+export async function smokeOn(
+  { client }: SimulatedCluster,
+  options: Partial<Pick<SmokeOptions, "runId" | "waitMs" | "retryMs" | "signal">> = {},
+): Promise<{ body: SmokeBody; events: ForkLabEvent[] }> {
+  const events: ForkLabEvent[] = [];
+  const runId = options.runId ?? "smoke-1";
+  const info = { kind: "virtax", label: "SIMULATED", live: false, capturesMemory: false } as const;
+  const body = await runSmoke({
+    connection: await identify(client, "0".repeat(64)),
+    image: "docker.io/library/node:22-alpine",
+    emit: eventStream({ runId, provider: info }, [(event) => events.push(event)]),
+    waitMs: 10_000,
+    retryMs: 5_000,
+    execTimeoutMs: 10_000,
+    ...options,
+    runId,
+  });
+  return { body, events };
+}
+
+export async function inventory(client: Client): Promise<string[]> {
+  const lists = await Promise.all([client.machine.list(), client.point.list(), client.disk.list(), client.network.list()]);
+  return lists.flat().map(({ id }) => id).sort();
+}

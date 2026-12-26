@@ -48,6 +48,14 @@ export interface RunInfo {
   readonly maxParallel: number;
   readonly node: string;
   readonly platform: string;
+  /** On a live cluster only. */
+  readonly live?: {
+    /** What the cluster said it runs. */
+    readonly build: string;
+    readonly apiSha256: string;
+    /** The separate smoke test that showed RAM carried into forks here. This experiment does not show it itself. */
+    readonly memoryProof: { readonly runId: string; readonly digest: string; readonly finishedAt: string };
+  };
 }
 
 export interface Report {
@@ -65,7 +73,7 @@ export function seal(body: ReportBody, run: RunInfo): Report {
   return { run, digest: digestOfBody(body), body };
 }
 
-export function formatReport({ body, digest }: Report): string {
+export function formatReport({ run, body, digest }: Report): string {
   const width = Math.max(...body.candidates.map((candidate) => candidate.id.length), "control".length);
   const line = (id: string, scenarios: readonly ScenarioResult[], verdict: string) => {
     const count = (kind: ScenarioResult["kind"]) => {
@@ -76,6 +84,9 @@ export function formatReport({ body, digest }: Report): string {
   };
   const out = [
     `Provider   ${body.provider.label}`,
+    run.live === undefined
+      ? "Memory     not captured, files only"
+      : `Memory     shown by smoke test ${run.live.memoryProof.runId}, not by this run, whose state is in files`,
     `Subject    ${body.subject.id}${body.subject.synthetic ? " (synthetic fixture)" : ""}`,
     `Baseline   ${body.baseline?.fingerprint.slice(0, 16) ?? "none"}`,
     "",
