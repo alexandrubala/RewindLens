@@ -52,12 +52,14 @@ export interface HttpPostgresConfig {
   };
 }
 
-/** Where jobs are taken, in every machine. */
+/** Kept free. The other kind of application takes its jobs there, and nobody should be able to pass for that. */
 export const AGENT_PORT = 8080;
 export const GATE_FILE = "rewind-gate.mjs";
 const DEFAULT_LIMITS = { bootMs: 40_000, settleMs: 10_000 };
 /** `json_build_object` takes 100 arguments, two for each. */
 const MOST_QUERIES = 40;
+/** Files, words of a command, sessions. */
+const MOST_LISTED = 100;
 
 /** Reads a configuration someone wrote. Says exactly what is wrong with it, and guesses at nothing. */
 export function parseConfig(value: unknown): HttpPostgresConfig {
@@ -73,7 +75,7 @@ export function parseConfig(value: unknown): HttpPostgresConfig {
   const text = (each: unknown, what: string): string => (typeof each === "string" && each.trim() !== "" ? each : refuse(`${what} has to be a text`));
   const named = (each: unknown, what: string, form: RegExp, like: string): string => (form.test(text(each, what)) ? (each as string) : refuse(`${what} has to be ${like}, and is ${JSON.stringify(each)}`));
   const list = <Item>(each: unknown, what: string, item: (value: unknown, what: string) => Item, least = 1): Item[] =>
-    Array.isArray(each) && each.length >= least ? each.map((one, index) => item(one, `${what}[${index}]`)) : refuse(`${what} has to be a list${least > 0 ? ` of at least ${least}` : ""}`);
+    Array.isArray(each) && each.length >= least && each.length <= MOST_LISTED ? each.map((one, index) => item(one, `${what}[${index}]`)) : refuse(`${what} has to be a list${least > 0 ? ` of at least ${least}` : ""}, and of at most ${MOST_LISTED}`);
   const whole = (each: unknown, what: string, least: number, most: number): number =>
     typeof each === "number" && Number.isInteger(each) && each >= least && each <= most ? each : refuse(`${what} has to be a whole number from ${least} to ${most}`);
   const file = (each: unknown, what: string): string => {
@@ -112,7 +114,7 @@ export function parseConfig(value: unknown): HttpPostgresConfig {
   const twice = all.find((path, index) => path === GATE_FILE || path.startsWith("node_modules/") || all.indexOf(path) !== index);
   if (twice !== undefined) return refuse(`${twice} is there twice, or is a name this adapter uses itself`);
   const port = whole(app["port"], "app.port", 1024, 65_535);
-  if (port === AGENT_PORT) return refuse(`app.port cannot be ${AGENT_PORT}, where the machine takes its jobs`);
+  if (port === AGENT_PORT) return refuse(`app.port cannot be ${AGENT_PORT}, which is kept for the machine itself`);
   const role = identifier(database["role"], "database.role");
   if (role === "postgres" || role.startsWith("pg_") || role.startsWith("rewind_")) return refuse(`database.role cannot be ${role}. The application gets a role of its own, and never the server's`);
   const sessions = list(database["sessions"], "database.sessions", (each, what) => named(each, what, /^[A-Za-z][A-Za-z0-9_-]{0,40}$/, "of letters, digits, - and _"));

@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Adapter } from "../../causal/adapter.ts";
-import { REPLAY, REPLAY_COMMAND, type Job } from "../../causal/lab.ts";
+import type { Job } from "../../causal/lab.ts";
 import type { Failure, TraceEvent } from "../../causal/trace.ts";
 import { digestOf, sha256 } from "../../core/canonical.ts";
+import { MOST_BYTES, parseJson, readContained, textOf } from "../../core/read-file.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { isRecord, type Observation } from "../../incidents/incident.ts";
 import { argumentsOf, GATE_FILE, parseConfig, type HttpPostgresConfig } from "./config.ts";
 
 const GUEST = join(import.meta.dirname, "../../../fixtures/http-postgres");
 const AGENT = readFileSync(join(GUEST, "agent.mjs"), "utf8");
+const ASK = readFileSync(join(GUEST, "ask.mjs"), "utf8");
 const GATE = readFileSync(join(GUEST, "gate.mjs"), "utf8");
-/** Linux takes no single argument of 128 KiB or more, and the whole application is one. */
-const MOST_BYTES = 120 * 1024;
 
 export interface HttpPostgresApplication {
   readonly adapter: Adapter;
@@ -22,25 +22,13 @@ export interface HttpPostgresApplication {
 }
 
 /**
- * An HTTP application on PostgreSQL, from a directory with its `adapter.json` and the files that names. See
- * guides/adapters.md. The machine runs a real PostgreSQL server; nothing here or in the machine imitates one.
+ * An HTTP application on PostgreSQL, from a directory with its `adapter.json` and the files that names. Nothing outside the
+ * directory is read, also not through a link in it. The machine runs a real PostgreSQL server; nothing here or in the
+ * machine imitates one. See guides/adapters.md.
  */
 export function httpPostgres(directory: string): HttpPostgresApplication {
-  const read = (path: string): string => {
-    try {
-      return readFileSync(join(directory, path), "utf8");
-    } catch (error) {
-      throw new UsageError(`cannot read ${join(directory, path)}: ${(error as Error).message}`);
-    }
-  };
-  let value: unknown;
-  try {
-    value = JSON.parse(read("adapter.json"));
-  } catch (error) {
-    if (error instanceof UsageError) throw error;
-    throw new UsageError(`${join(directory, "adapter.json")} is not JSON: ${(error as Error).message}`);
-  }
-  const config = parseConfig(value);
+  const read = (path: string, most: number = MOST_BYTES.application): string => textOf(readContained(directory, path, most), join(directory, path));
+  const config = parseConfig(parseJson(read("adapter.json", MOST_BYTES.configuration), join(directory, "adapter.json")));
   const files = { ...Object.fromEntries(config.app.files.map((path) => [path, read(path)])), [GATE_FILE]: GATE };
   return { adapter: adapterFor(config, files, config.database.setup.map((file) => ({ file, sql: read(file) }))), app: read(config.app.repairable), config };
 }
@@ -50,16 +38,17 @@ function adapterFor(config: HttpPostgresConfig, files: Readonly<Record<string, s
   const bundle = { app, database: { ...database, setup }, actions, observe, invariants, limits };
   return {
     id: `http-postgres:${config.id}`,
-    sha256: digestOf([sha256(AGENT), sha256(REPLAY), digestOf(bundle), digestOf(files)]),
+    sha256: digestOf([sha256(AGENT), sha256(ASK), digestOf(bundle), digestOf(files)]),
     needs: ["PostgreSQL 17"],
     serve: (port, source) => {
       const whole = JSON.stringify({ ...bundle, files: { ...files, [app.repairable]: source } });
-      if (Buffer.byteLength(whole) > MOST_BYTES) throw new UsageError(`the application and its configuration are ${Buffer.byteLength(whole)} bytes, and at most ${MOST_BYTES} fit into a machine's command`);
+      if (Buffer.byteLength(whole) > MOST_BYTES.application) throw new UsageError(`the application and its configuration are ${Buffer.byteLength(whole)} bytes, and at most ${MOST_BYTES.application} fit into a machine's command`);
       return ["node", "--input-type=module", "-e", AGENT, String(port), whole];
     },
-    ask: REPLAY_COMMAND,
-    // The machine takes jobs only once the database and the application are ready.
-    question: (port: number, job: Job) => JSON.stringify({ port, readyMs: limits.bootMs + 5000, job }),
+    ask: ["node", "--input-type=module", "-e", ASK],
+    // Not at a port, where the application could ask as well, but over a socket that only the agent's own user can reach. And
+    // only once the database and the application are ready.
+    question: (_port: number, job: Job) => JSON.stringify({ readyMs: limits.bootMs + 5000, job }),
     problemWith: ({ action: name, args }: TraceEvent) => {
       const action = Object.hasOwn(actions, name) ? actions[name] : undefined;
       if (action === undefined) return `${config.id} has no action ${name}. It has ${Object.keys(actions).join(", ")}`;

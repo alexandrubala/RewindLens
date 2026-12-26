@@ -1,8 +1,9 @@
-import { lstat, readFile, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { byCodeUnit } from "../core/canonical.ts";
 import type { FileSet } from "../core/manifest.ts";
 import { assertRelativePath } from "../core/paths.ts";
+import { MOST_BYTES, parseJson, readContained, textOf } from "../core/read-file.ts";
 
 /**
  * Where a repair came from. RewindLens reports what the manifest declares and cannot check it: `fixture` means written in
@@ -31,7 +32,7 @@ export async function loadCandidates(directory: string): Promise<Candidate[]> {
 
 export async function loadCandidate(directory: string): Promise<Candidate> {
   const where = join(directory, "candidate.json");
-  const manifest = object(JSON.parse(await readFile(where, "utf8")), where);
+  const manifest = object(parseJson(textOf(readContained(directory, "candidate.json", MOST_BYTES.configuration), where), where), where);
   const id = text(manifest["id"], `${where}: id`);
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error(`${where}: id must be lower-case letters, digits and dashes`);
   if (id !== basename(directory)) throw new Error(`${where}: id ${id} does not match its directory`);
@@ -44,7 +45,7 @@ export async function loadCandidate(directory: string): Promise<Candidate> {
     const path = assertRelativePath(text(file["path"], `${where}: files.path`));
     const from = assertRelativePath(text(file["from"], `${where}: files.from`));
     if (files.has(path)) throw new Error(`${where}: ${path} is listed twice`);
-    files.set(path, await readRegularFile(directory, from));
+    files.set(path, readContained(directory, from, MOST_BYTES.candidate));
   }
   return {
     id,
@@ -69,14 +70,6 @@ function provenanceOf(value: unknown, where: string): Provenance {
     };
   }
   throw new Error(`${where}.kind must be "fixture" or "ai-generated"`);
-}
-
-/** Refuses symlinks at every level, so a candidate cannot pull in a file from outside its own directory. */
-async function readRegularFile(directory: string, from: string): Promise<Uint8Array> {
-  for (let path = from; path !== "."; path = dirname(path)) {
-    if ((await lstat(join(directory, path))).isSymbolicLink()) throw new Error(`${join(directory, path)} is a symlink`);
-  }
-  return await readFile(join(directory, from));
 }
 
 function object(value: unknown, where: string): Record<string, unknown> {

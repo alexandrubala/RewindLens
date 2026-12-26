@@ -336,8 +336,10 @@ request is unanswered, the transaction is open, the number is read and nothing i
 point. Another customer buys the last vase, the held order goes on and writes back what it had worked out, and three
 vases are sold.
 
-> **Not run on Virtax yet.** What follows is from local containers of the same machine image. PostgreSQL is real there, and
-> no memory is captured: every branch is a new container led to the same state. The report says so, and calls itself not live.
+> **This version has not been run on Virtax yet.** What follows is from local containers of the same machine image. PostgreSQL is
+> real there, and no memory is captured: every branch is a new container led to the same state. The report says so, and calls
+> itself not live. The version before it, whose application and agent were one user, was
+> [diagnosed on Virtax](guides/postgres-guest.md) on 26 December 2026.
 
 ```bash
 npm run demo:postgres
@@ -622,7 +624,8 @@ src/causal/adapter.ts              the interface to a kind of application: how i
 src/causal/reproduction.ts         a diagnosis cut short after its first two questions
 src/causal/report.ts               digests, summary, table of replays
 src/adapters/http-postgres/        the adapter for an HTTP application on PostgreSQL, and its configuration
-src/evidence/                      what may be published of a diagnosis
+src/evidence/                      what may be published of a diagnosis, and which words are known to be made up
+src/core/read-file.ts              reads files that somebody else wrote: no links, no more than expected
 src/benchmark/benchmark.ts         both arms, in pairs, against the answers of a diagnosis
 src/benchmark/summary.ts           which samples count, distributions, and when the arms may be compared
 src/benchmark/report.ts            digests, summary, and the figures worked out again
@@ -639,6 +642,7 @@ fixtures/rewind/                   what runs inside a machine: the application's
 fixtures/http-postgres/            the same for HTTP on PostgreSQL: the agent, and the gate given to applications
 fixtures/incidents/                the four applications and their traces
 guest/postgres/                    the machine image with PostgreSQL
+SECURITY.md                        what is kept apart, what is not, and how to report a hole
 src/experiment/run.ts              the experiment, knows no provider and no shop
 src/experiment/verdict.ts          verdicts, pure functions
 src/experiment/events.ts           event types and the JSON lines stream
@@ -694,11 +698,11 @@ candidates/                        repairs
 | **Confirmed by tests here** | The search and its claims, against brute force. The three diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. The benchmark on MOCK: equal answers in both arms, pairs, thresholds, and no comparison. The viewer: valid, changed, malformed, contradictory and hostile reports, on a stand-in for a browser's document. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
-| **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. **No memory was captured** |
+| **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
 | **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
-| **Not yet verified live** | **The benchmark on a prepared disk**: that copies of a disk made from an image boot as that disk would, and how long anything takes. **Everything about PostgreSQL**: whether it starts in Virtax's machines, and whether its processes, connections and open transaction carry on in a fork. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
+| **Not yet verified live** | **The benchmark on a prepared disk**: that copies of a disk made from an image boot as that disk would, and how long anything takes. **PostgreSQL with a user for each part**: the version of 26 December ran there, and this one starts its machines in another way. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
 
 ## Limitations
 
@@ -708,8 +712,8 @@ candidates/                        repairs
   HTTP service on PostgreSQL needs gates in its source, and only what lies between gates is told apart. RewindLens cannot
   take a program as it is and steer its timers, threads and network.
 - **In the first three incidents the application and its host share a process,** and the gateway and the database are simulated
-  in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are processes of their own, under
-  one user.
+  in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are three users of the machine, and
+  [SECURITY.md](SECURITY.md) says what that keeps out and what not.
 - **Repairs are replayed once each,** and `fixes` means that these four rehearsals passed.
 - **An image tag can move.** The smoke test records the digest the cluster booted, but the gate compares only the
   reference.

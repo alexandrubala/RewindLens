@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
@@ -15,10 +15,11 @@ import type { Lab } from "./causal/lab.ts";
 import { counterfactualTable, formatDiagnosis, isIntact, sealDiagnosis, type DiagnosisReport } from "./causal/report.ts";
 import { formatReproduction, isReproduced, REPRODUCTION_REPLAYS } from "./causal/reproduction.ts";
 import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
-import type { Trace } from "./causal/trace.ts";
+import { parseTrace, type Trace } from "./causal/trace.ts";
+import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { redact } from "./core/redact.ts";
 import { UsageError } from "./core/usage-error.ts";
-import { publicationOf } from "./evidence/publication.ts";
+import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
 import { eventStream, jsonlFile, type Emit, type EventSink } from "./experiment/events.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
@@ -54,7 +55,8 @@ and finds out which events the failure needs.
   node src/cli.ts run [options]            judge three repairs of a broken shop side by side, and write a report
   node src/cli.ts verify <report>          check a report's digests, run it again on mock and compare (a benchmark: check its figures)
   node src/cli.ts view <report> [<report>] write one HTML file that shows a diagnosis, a benchmark, or both
-  node src/cli.ts publish <diagnosis>      write a copy of a diagnosis without the names of machines, processes and clusters
+  node src/cli.ts publish <diagnosis>      write a copy of a diagnosis without the names of machines, processes and clusters.
+                                           Words of your own in it have to be read first: --reviewed <digest of the draft>
   node src/cli.ts smoke --live [options]   on a real Virtax cluster: show that forks carry RAM and disk
 
 Options for diagnose, reproduce and benchmark
@@ -236,7 +238,7 @@ async function openVirtax<Made>(
   }
   const settings = settingsFrom(process.env);
   const live = await loadLive();
-  const evidence = await readJson(proofPath);
+  const evidence = readReport(proofPath);
   const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
   return async ({ runId, signal, emit }) => {
     const { client, build } = await live.openCluster(settings);
@@ -314,7 +316,8 @@ async function openContainerLab(incident: Incident, image = LOCAL_GUEST_IMAGE): 
   const digest = await localImage(image);
   return async ({ runId }) => {
     console.error(`Everything this run makes is a container labelled rewindlens-run=${runId}`);
-    return { provider: new ContainerLab({ image, runId, adapter: adapterOf(incident) }), image: () => ({ reference: image, digest }) };
+    // By its digest, so that what runs is what was looked up, also when the tag is moved meanwhile.
+    return { provider: new ContainerLab({ image: digest, runId, adapter: adapterOf(incident) }), image: () => ({ reference: image, digest }) };
   };
 }
 
@@ -507,7 +510,8 @@ async function verify(args: string[]): Promise<number> {
   const [given, ...extra] = positionals;
   if (given === undefined || extra.length > 0) throw new UsageError("verify takes one report");
   const path = await reportIn(given);
-  const old = (await readJson(path)) as Report | DiagnosisReport | BenchmarkReport;
+  const old = readReport(path) as Report | DiagnosisReport | BenchmarkReport | null;
+  if (old === null) throw new UsageError(`${path} is not a RewindLens report`);
   if (isBenchmark(old)) return verifyBenchmark(old, () => followsFromSamples(old));
   if (isPrepared(old)) return verifyBenchmark(old, () => followsFromPrepared(old));
   if (isDiagnosis(old)) return await verifyDiagnosis(old, values.parallel ?? "2");
@@ -533,13 +537,15 @@ async function view(args: string[]): Promise<number> {
   if (positionals.length < 1 || positionals.length > 2) throw new UsageError("view takes a diagnosis, a benchmark, or one of each");
   const reports = await Promise.all(positionals.map(async (given) => {
     const path = await reportIn(given);
-    const report = (await readJson(path)) as DiagnosisReport | BenchmarkReport;
+    // Read once, so that the page holds the very text that was checked.
+    const source = textOf(readNamed(path, MOST_BYTES.report), path);
+    const report = parseJson(source, path) as DiagnosisReport | BenchmarkReport;
     const schema = report?.body?.schema;
     if (report !== null && isPrepared(report)) throw new UsageError(`${path} is a benchmark on a prepared disk, and the page does not show those yet. Its figures are printed when it is made, and verify checks them`);
     if (schema !== "rewind.diagnosis/1" && schema !== "rewind.benchmark/1") throw new UsageError(`${path} is neither a diagnosis nor a benchmark`);
     // The page says so too. It shows the file as it is.
     if (!(schema === "rewind.benchmark/1" ? isIntactBenchmark(report as BenchmarkReport) : isIntact(report as DiagnosisReport))) console.error(`CHANGED    ${path} does not match its digests`);
-    return { schema, name: basename(path), source: await readFile(path, "utf8") };
+    return { schema, name: basename(path), source };
   }));
   if (reports.length === 2 && reports[0]!.schema === reports[1]!.schema) throw new UsageError("view takes one diagnosis and one benchmark, not two of a kind");
   const directory = join(DATA, "views");
@@ -552,16 +558,23 @@ async function view(args: string[]): Promise<number> {
 
 /** What may be shown of a diagnosis, or nothing at all when anything in it has no place in public. */
 async function publish(args: string[]): Promise<number> {
-  const { positionals } = parse(args, true);
+  const { values, positionals } = parse(args, true);
   const [given, ...extra] = positionals;
   if (given === undefined || extra.length > 0) throw new UsageError("publish takes one diagnosis");
   const path = await reportIn(given);
-  const report = (await readJson(path)) as DiagnosisReport;
-  if (report.body?.schema !== "rewind.diagnosis/1") throw new UsageError(`${path} is no diagnosis`);
-  const directory = join(DATA, "published");
-  const text = `${JSON.stringify(publicationOf(clean(report)), null, 2)}\n`;
+  const report = readReport(path) as DiagnosisReport | null;
+  if (report?.body?.schema !== "rewind.diagnosis/1") throw new UsageError(`${path} is no diagnosis`);
+  const { text, digest, unreviewed, released } = release(clean(report), values.reviewed);
+  const directory = join(DATA, released ? "published" : "drafts");
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, `${report.run.id}.json`), text);
+  if (!released) {
+    throw new UsageError(
+      `nothing was published. This report has words that are not known to be synthetic:\n${unreviewed.map((why) => `  - ${why}`).join("\n")}\n` +
+        `Read all of the draft, ${fromHere(directory, `${report.run.id}.json`)}. If all of it may be public, say so for this very text:\n` +
+        `  node src/cli.ts publish ${given} --reviewed ${digest}`,
+    );
+  }
   console.log(`Public copy  ${fromHere(directory, `${report.run.id}.json`)}\nIt has no digest of its own to check it by. Whoever has the report can compare the digest it names.`);
   return EXIT.ok;
 }
@@ -608,9 +621,13 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   }
   const { maxRuns, maxMs, exact } = old.body.settings;
   const concurrency = wholeNumber("--parallel", parallel, 1, MOST_CONCURRENT);
-  const incident = incidentOf(old.body.trace.incident);
+  // Its digests only show that nobody changed it by accident. What is run again is held to the same limits as on the command line.
+  const trace = parseTrace(old.body.trace);
+  wholeNumber("the report's budget of replays", String(maxRuns), 1, 100_000);
+  wholeNumber("the report's longest time", String(maxMs), 100, 86_400_000);
+  const incident = incidentOf(trace.incident);
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
-  const { report, directory } = await executeDiagnosis(old.body.trace, { concurrency, maxRuns, maxMs, exact, execTimeoutMs: 60_000, json: false }, open);
+  const { report, directory } = await executeDiagnosis(trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
   console.log(`Report     ${fromHere(directory, "diagnosis.json")}`);
   return compare(old, report);
 }
@@ -652,6 +669,7 @@ function parse(args: string[], allowPositionals: boolean) {
         wait: { type: "string", default: "120000" },
         image: { type: "string" },
         candidates: { type: "string", default: join(ROOT, "candidates") },
+        reviewed: { type: "string" },
         live: { type: "boolean", default: false },
         json: { type: "boolean", default: false },
       },
@@ -676,13 +694,7 @@ function wholeNumber(name: string, value: string, least: number, most: number): 
   return number;
 }
 
-async function readJson(path: string): Promise<unknown> {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch (error) {
-    throw new UsageError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
+const readReport = (path: string): unknown => readJsonFile(path, MOST_BYTES.report);
 
 const fromHere = (directory: string, file: string) => join(relative(process.cwd(), directory) || ".", file);
 
@@ -698,6 +710,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 async function main([command, ...args]: string[]): Promise<number> {
+  if (command !== "publish" && args.some((arg) => arg === "--reviewed" || arg.startsWith("--reviewed="))) throw new UsageError("--reviewed belongs to publish");
   if (command !== "benchmark" && args.some((arg) => arg === "--boot" || arg.startsWith("--boot="))) throw new UsageError("--boot belongs to benchmark");
   if (command === "run") return await run(args);
   if (command === "diagnose") return await diagnoseCommand(args);

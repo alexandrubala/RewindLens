@@ -18,8 +18,8 @@ stopped at chosen places. See [What has to be said about it](#what-has-to-be-sai
 | - | - |
 | `id`, `sha256` | A name, and a digest of all that runs in the machine besides the application's own code. Both are in every report |
 | `needs` | What the image has to hold besides Node 22. MOCK has only Node, and refuses an adapter that needs more |
-| `serve(port, app)` | The machine's own command, starting with `node`. It hosts the application and takes jobs at that port of 127.0.0.1 |
-| `ask` | The command that hands over one job, run inside the machine. It gets `question(port, job)` on standard input |
+| `serve(port, app)` | The machine's own command, starting with `node`. It hosts the application and takes jobs, at that port of 127.0.0.1 or in a place of its own. Once it takes them it prints `{"listening":<port>}` |
+| `ask` | The command that hands over one job, run inside the machine as root. It gets `question(port, job)` on standard input |
 | `problemWith(event)` | Optional. Why this event could never be sent. Asked before any machine is made |
 
 An incident names its adapter in `adapter`. Without one it is `tasks`.
@@ -110,8 +110,12 @@ A directory holds the application's files and an `adapter.json`.
 
 A key that means nothing here is refused, and so is anything else that is wrong, with the place named.
 
-The application gets `PORT`, `PGHOST` (a socket directory), `PGUSER`, `PGDATABASE` and `REWIND_GATE` in its environment. The
-packages in the image are `pg` 8.23.1 and what that needs. The files, the SQL and the configuration may take 120 KiB together.
+The application gets `PORT`, `PGHOST` (a socket directory), `PGUSER`, `PGDATABASE`, `REWIND_GATE`, `HOME` and `TMPDIR` in its
+environment. It needs no password: PostgreSQL knows it by the user it runs as. It can read its files and change none of them, and
+writes to `HOME` or `TMPDIR` if it has to. The packages in the image are `pg` 8.23.1 and what that needs. The files, the SQL and
+the configuration may take 120 KiB together. All of them have to be in the directory itself: a link in there is refused.
+
+**Put no secret and no real person's data in any of them.** They are part of the machine's command, and reports quote them.
 
 ### 2. Put in the gates
 
@@ -170,12 +174,20 @@ Each of these makes the replay inconclusive. A machine in which a job failed tak
 
 ### What is locked down
 
-PostgreSQL listens on a Unix socket in a directory that only its user can enter, and on no address. The application, the
-gates and the agent listen on 127.0.0.1. The application's role is no superuser and owns only its own database. The role that
-looks is a member of `pg_monitor` and `pg_read_all_data`, and has no right to write. Nothing runs as root.
+PostgreSQL, the application and the agent are three users of the machine. The machine's command starts as root, to give each
+its own, and is root no more once the application is started.
 
-In local containers there is besides no network but loopback, no published port, a read-only file system, no capabilities, and
-a limit of 768 MiB, 2 processors and 128 processes. On Virtax every machine is made with egress off.
+- **PostgreSQL** listens on a Unix socket and on no address. It asks the kernel who is at the other end, and lets each user in as
+  one role only: the application as its own, into its own database, and the agent as the one that looks.
+- **The application's role** is no superuser and owns only its own database. **The role that looks** is a member of `pg_monitor` and
+  `pg_read_all_data`, sees rows whatever policy is on them, and can write nothing.
+- **Jobs** come in through a Unix socket in a directory that only the agent can enter. The application and the gates listen on
+  127.0.0.1, and a gate takes nothing but a name and what was read.
+
+In local containers there is besides no network but loopback, no published port, a read-only file system, three capabilities that
+only the start uses, and a limit of 768 MiB, 2 processors and 128 processes. On Virtax every machine is made with egress off.
+
+[SECURITY.md](../SECURITY.md) says what that keeps out, how it is tested, and what it does not keep out.
 
 ## What has to be said about it
 
@@ -187,5 +199,5 @@ a limit of 768 MiB, 2 processors and 128 processes. On Virtax every machine is m
   made without a sync. Commits are durable as always.
 - **Sessions are few and fixed.** An application with a pool that grows, shrinks or reconnects does not fit yet.
 - **The seed changes nothing here.** One event at a time is played out, and a gate lets go on whoever came first.
-- **The agent and the application run as the same user.** Code that sets out to deceive could reach the agent. The
-  invariants are asked by another role over another connection, which keeps honest bugs out and not an attacker.
+- **An application owns its own data.** It cannot reach the agent, the server's files or the role that judges. But what it writes
+  into its own tables is what the invariants see. See [what is not protected](../SECURITY.md#what-is-not-protected).

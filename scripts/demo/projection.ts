@@ -10,6 +10,7 @@ import { isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
 import type { Verdict } from "../../src/causal/search.ts";
 import { Dependencies, type Trace } from "../../src/causal/trace.ts";
 import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../../src/core/canonical.ts";
+import { isReviewed } from "../../src/evidence/known.ts";
 import type { RunInfo } from "../../src/experiment/report.ts";
 import { patched, readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
@@ -182,6 +183,7 @@ function checkCode(what: string, { incident, trace }: Pick<DiagnosisReport["body
   const ours = incidentOf(incident.id);
   const recording: Trace = readTrace(tracePath(ours.id));
   need(incident.synthetic === true && ours.synthetic, `${what} is not synthetic`);
+  need(isReviewed(ours.id), `${what} is about a fixture that was changed since it was read for the public`);
   need(canonicalJson(trace) === canonicalJson(recording) && sha256(ours.app) === incident.appSha256, `${what} was made from another trace or application than this repository has`);
   return { ours, recording };
 }

@@ -12,8 +12,10 @@ const read = (seen: Observation) => stateOf(seen, { observe: { stock: "", orders
 const job = (events: Job["events"], patch: string | null = null): Omit<Job, "nonce"> => ({ seed: 1, events, patch, onInapplicable: "stop" });
 const buys = (order: string, sku: string) => ["order.placed", { order, sku, quantity: 1 }] as const;
 const continues = (order: string) => ["order.continues", { order }] as const;
-const SOCKET = "/var/lib/postgresql/rewind/socket";
-const psql = ({ id }: Branch, role: string, ...sql: string[]) => docker("exec", id, "psql", "-XAtq", "-h", SOCKET, "-U", role, "-d", "shop", "-v", "ON_ERROR_STOP=1", ...sql.flatMap((each) => ["-c", each]));
+const SOCKET = "/var/lib/rewind/socket";
+/** PostgreSQL lets each user of the machine in as one role only. The agent's gets to the socket by the application's group. */
+const USER_OF: Readonly<Record<string, string>> = { rewind_probe: "rewind:rewind-app", shop: "rewind-app", postgres: "postgres" };
+const psql = ({ id }: Branch, role: string, ...sql: string[]) => docker("exec", "--user", USER_OF[role]!, id, "psql", "-XAtq", "-h", SOCKET, "-U", role, "-d", "shop", "-v", "ON_ERROR_STOP=1", ...sql.flatMap((each) => ["-c", each]));
 
 describe("a real PostgreSQL", { concurrency: 4, skip: withoutPostgres }, () => {
   const started = async (t: TestContext, ...names: string[]) => {
@@ -43,10 +45,10 @@ describe("a real PostgreSQL", { concurrency: 4, skip: withoutPostgres }, () => {
     assert.equal(psql(branch!, "rewind_probe", "SELECT rolname FROM pg_roles WHERE rolsuper ORDER BY 1"), "postgres");
   });
 
-  test("runs where nothing gets in or out: no network but loopback, no port, no rights, not as root", async (t) => {
+  test("runs where nothing gets in or out: no network but loopback, no port, and three rights that only its start needs", async (t) => {
     const { branches: [branch] } = await started(t, "one");
-    const [host] = JSON.parse(docker("inspect", branch!.id)).map(({ HostConfig, NetworkSettings, Config }: any) => ({ network: HostConfig.NetworkMode, readOnly: HostConfig.ReadonlyRootfs, ports: NetworkSettings.Ports, user: Config.User, dropped: HostConfig.CapDrop, binds: HostConfig.Binds }));
-    assert.deepEqual(host, { network: "none", readOnly: true, ports: {}, user: "postgres", dropped: ["ALL"], binds: null });
+    const [host] = JSON.parse(docker("inspect", branch!.id)).map(({ HostConfig, NetworkSettings, Config }: any) => ({ network: HostConfig.NetworkMode, readOnly: HostConfig.ReadonlyRootfs, ports: NetworkSettings.Ports, user: Config.User, dropped: HostConfig.CapDrop, added: HostConfig.CapAdd.map((each: string) => each.replace("CAP_", "")).sort(), privileged: HostConfig.Privileged, binds: HostConfig.Binds }));
+    assert.deepEqual(host, { network: "none", readOnly: true, ports: {}, user: "", dropped: ["ALL"], added: ["CHOWN", "SETGID", "SETUID"], privileged: false, binds: null });
     assert.equal(docker("exec", branch!.id, "ip", "route"), "");
     assert.match(docker("exec", branch!.id, "ip", "-4", "-o", "address"), /^\d+: lo +inet 127\.0\.0\.1\/8 [^\n]*$/);
     assert.equal(psql(branch!, "rewind_probe", "SHOW listen_addresses"), "");

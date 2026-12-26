@@ -3,9 +3,10 @@
 The incident `orders` needs PostgreSQL beside Node in its machines. This is how the image is made, what a Virtax cluster needs
 to use it, and the order in which to show it there.
 
-**State of 26 December 2026: built for x86-64 and arm64, and run in local containers, x86-64 under emulation. It has not been run
-on Virtax.** No image
-has been published.
+**State of 27 December 2026: built for x86-64 and arm64, scanned, and run in local containers on arm64. This version has not
+been run on Virtax and is not published.** The version before it was, on 26 December: `orders` was diagnosed there, and 104 of 104
+forks had all 17 marks of the captured moment. In that one the application, PostgreSQL and the agent were a single user, and it does
+not work with the agent in this repository any more.
 
 ## What is in it
 
@@ -18,8 +19,37 @@ the machine's command, so a change to either needs no new image.
 | `node` from the Official Image `node:22-alpine` | Node 22.24.0 | digest `sha256:83d923b3…96400` |
 | `pg` and what it needs | 8.23.1 | `package-lock.json`, no install scripts |
 
-Both bases come from AWS's public mirror, as in the live benchmark, since Docker Hub limits anonymous pulls. The image runs as
-`postgres`, user 70, and has no entry point.
+| `busybox`, `busybox-binsh`, `ssl_client` | 1.38.0-r13, in place of r9 | SHA-256 of each package, and Alpine's signature |
+| `krb5-libs` | 1.22.5-r0, in place of 1.22.4-r0 | the same |
+
+Both bases come from AWS's public mirror, as in the live benchmark, since Docker Hub limits anonymous pulls. The four packages come
+from Alpine's own server. Their SHA-256 for both platforms are in the Dockerfile. **When Alpine replaces one of them the build stops**
+with a 404 and not with another version. Then look up the new one, put in its digests, build and scan again.
+
+Three things of the PostgreSQL image are taken out, since nothing here starts through them: `gosu`, the entry point with its two
+helpers, and `/docker-entrypoint-initdb.d`. No program in the image has the setuid bit. It has one layer, so what was
+removed is not in there underneath either. It has two users more, `rewind` 901 and `rewind-app` 902, no entry point, and names no
+user to run as, since [the command starts as root](../SECURITY.md#three-users-in-a-postgresql-machine).
+
+## What a scanner finds in it
+
+Trivy 0.77.0 with its database of 26 December 2026, 19:10 UTC, on the image as it is built:
+
+| | Findings | Distinct | Critical | High |
+| - | - | - | - | - |
+| Before: the published image, x86-64 | 79 | 71 | 1 | 30 |
+| Now: x86-64, `sha256:ad0e3ff2…8762ae` | 0 | 0 | 0 | 0 |
+| Now: arm64, `sha256:34a7cb30…d19644` | 0 | 0 | 0 | 0 |
+
+Of the 79, 66 were in `gosu`, which was built with an old Go and which nothing here ever ran, and 13 in the four packages above.
+
+**Zero findings does not mean that there are no holes.** It means that this database knew of none that day in what Trivy can
+read: 45 packages of Alpine and 15 of npm. It does not see `node` and `postgres`, which are no packages in there. By hand: 22.24.0 and
+17.12 were the newest releases of their lines on that day. Scan again before you publish an image, since the list grows every day:
+
+```bash
+trivy image --scanners vuln rewindlens-guest-postgres:hardened
+```
 
 ## Try it here first
 
@@ -53,11 +83,12 @@ them with a line that says `SKIP NOT TESTED`, and its totals are smaller then. `
 The E5 host is x86-64:
 
 ```bash
-docker build --build-arg SOURCE_DATE_EPOCH=0 --platform linux/amd64 --tag <registry>/<name>/rewindlens-guest-postgres:pg17.12-node22.24.0 guest/postgres
+docker build --build-arg SOURCE_DATE_EPOCH=0 --platform linux/amd64 --tag <registry>/<name>/rewindlens-guest-postgres:pg17.12-node22.24.0-hardened guest/postgres
 ```
 
-It is the same image each time. Two builds without a cache gave the same id, `sha256:1b55dedc98b96aa47ecb770819cd8274bc62f2110e5e9e3b559bcd7418655278`,
-on Docker Desktop for macOS. Another version of Docker may pack the layers in another way and come to another id.
+Here it came to `sha256:ad0e3ff211e837192698e0d45193bca868eab3cb14205a0c3a0e461adc8762ae`, with Docker 29.8 on macOS. Two builds for
+arm64 without a cache gave the same id twice. Another version of Docker may pack the layer in another way and come to another
+id. The build needs a Docker that knows `ADD --checksum` and `RUN --network`, and both Alpine's server and AWS's mirror.
 
 ## Put it where the cluster can fetch it
 
@@ -73,13 +104,13 @@ on Docker Desktop for macOS. Another version of Docker may pack the layers in an
 
 | | |
 | - | - |
-| Memory | 124 MiB at most, measured in a container at the captured state. A Virtax machine has 1 GiB unless told otherwise |
-| Disk | 42 MB for the database, on top of the image's 440 MB. A boot disk is 10 GiB |
-| Processors | One is enough. x86-64 without extensions such as AVX2 will do, as far as the packages say. It has not been tried on the E5 |
-| Kernel | **System V shared memory** (`CONFIG_SYSVIPC`). PostgreSQL takes one segment of 56 bytes. `/dev/shm` is not needed. Whether the kernel in Virtax's machines has it is **not known**. Without it the first command says `could not create shared memory segment` |
-| Rights | None. The agent gives up root if it is started with it |
+| Memory | 125 MiB at most, measured in a container at the captured state. A Virtax machine has 1 GiB unless told otherwise |
+| Disk | 43 MB for the database, on top of the image's 440 MB. A boot disk is 10 GiB |
+| Processors | One is enough. x86-64 without extensions such as AVX2 will do, as far as the packages say. The same two programs ran on the E5 on 26 December |
+| Kernel | **System V shared memory** (`CONFIG_SYSVIPC`). PostgreSQL takes one segment of 56 bytes. `/dev/shm` is not needed. The machines had it on 26 December, when PostgreSQL started there. Without it the first command says `could not create shared memory segment` |
+| Rights | The command starts as root, which is what Virtax does with an image that names no user. It needs `CHOWN`, `SETGID` and `SETUID`, and gives all of it up once the application is started |
 | Network | None but loopback |
-| Command | 36 KB, the longest argument 24 KB. The V2 incidents have 9 KB. Not known to be too long for the API, and not tried |
+| Command | 47 KB, the longest argument 35 KB. The version before had 36 KB, and the cluster took that. 47 KB has not been tried |
 
 ## Show it on the cluster
 
@@ -90,8 +121,8 @@ for one image, so the smoke test comes first, with this one:
 node src/cli.ts smoke --live --image <image@digest> --wait 300000
 ```
 
-Then the captured state, clean twice, and the full failure from it, twice. This is six machines, and it is the first time that
-PostgreSQL starts there:
+Then the captured state, clean twice, and the full failure from it, twice. This is six machines, and it shows whether the three
+users can be set up there:
 
 ```bash
 node src/cli.ts reproduce --incident orders --provider virtax --image <image@digest> --proof .forklab/live/<run>/smoke.json --wait 300000
@@ -118,4 +149,6 @@ node src/cli.ts publish .forklab/diagnoses/<run>
 ```
 
 It writes what it names field by field, then searches the text for this run's own private values and for anything that looks
-like an address, a path, an id or a token, and writes nothing if it finds one. Read it all the same before you share it.
+like an address, a path, an id or a token, and writes nothing if it finds one. A report with words that are not this
+repository's own is not published before somebody has read it:
+[Before a report gets out](../SECURITY.md#before-a-report-gets-out).

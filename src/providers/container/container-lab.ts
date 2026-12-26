@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Adapter } from "../../causal/adapter.ts";
 import type { Branch } from "../../causal/lab.ts";
@@ -8,17 +9,29 @@ import type { CleanupReceipt, ProviderInfo } from "../provider.ts";
 
 const run = promisify(execFile);
 
-/** What `npm run guest:build` makes from guest/postgres. */
-export const LOCAL_GUEST_IMAGE = "rewindlens-guest-postgres:local";
+/** What `npm run guest:build` makes from guest/postgres. Images made before it had users of its own have another name. */
+export const LOCAL_GUEST_IMAGE = "rewindlens-guest-postgres:hardened";
 export const CONTAINER_LABEL = "rewindlens-run";
 /** Not published: only what runs in the container can reach it. */
 const PORT = 8080;
 
-/** Nothing published, no network but loopback, no rights, nothing to write to but memory, and a limit on everything. */
+/**
+ * Nothing published, no network but loopback, nothing to write to but memory, and a limit on everything. Of root's rights
+ * three are left: to become another user, with that user's groups, and to give files away. The agent starts with them, and
+ * has none from the moment the application runs.
+ */
 const LIMITS: readonly string[] = [
-  "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "768m", "--cpus", "2", "--pids-limit", "128",
-  "--tmpfs", "/tmp:size=64m", "--tmpfs", "/var/lib/postgresql/rewind:size=384m,uid=70,gid=70,mode=0700",
+  "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "SETGID", "--cap-add", "SETUID", "--security-opt", "no-new-privileges",
+  "--memory", "768m", "--cpus", "2", "--pids-limit", "128", "--tmpfs", "/tmp:size=64m", "--tmpfs", "/var/lib/rewind:size=384m,mode=0711",
 ];
+
+/** Neither may be taken for an option of `docker`, or for a pattern where a container is looked up. */
+const usable = (what: string, form: RegExp, value: string): string => {
+  if (!form.test(value)) throw new UsageError(`${JSON.stringify(value)} is no usable ${what}`);
+  return value;
+};
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,299}$/;
 
 export interface ContainerLabOptions {
   readonly adapter?: Adapter;
@@ -42,17 +55,17 @@ export class ContainerLab extends RebuiltLab {
 
   constructor({ adapter, image = LOCAL_GUEST_IMAGE, runId }: ContainerLabOptions) {
     super(adapter);
-    this.#image = image;
-    this.#runId = runId;
+    this.#image = usable("image reference", IMAGE, image);
+    this.#runId = usable("run id", NAME, runId);
   }
 
   /** All of `docker run`. Written out here so that a test can hold it to what is promised. */
   static runArguments(id: string, runId: string, image: string, serve: readonly string[]): string[] {
-    return ["run", "--interactive", "--rm", "--init", "--pull", "never", "--name", id, "--label", `${CONTAINER_LABEL}=${runId}`, ...LIMITS, "--entrypoint", "node", image, "--import", END_WITH_PARENT, ...serve.slice(1)];
+    return ["run", "--interactive", "--rm", "--pull", "never", "--name", id, "--label", `${CONTAINER_LABEL}=${runId}`, ...LIMITS, "--entrypoint", "node", image, "--import", END_WITH_PARENT, ...serve.slice(1)];
   }
 
   protected serve(name: string) {
-    const id = `rewindlens-${this.#runId}-${name}`;
+    const id = `rewindlens-${this.#runId}-${usable("name of a branch", NAME, name)}`;
     return { id, spawn: (app: string): ChildProcess => spawn("docker", ContainerLab.runArguments(id, this.#runId, this.#image, this.adapter.serve(PORT, app)), { stdio: ["pipe", "pipe", "pipe"] }) };
   }
 
@@ -61,32 +74,47 @@ export class ContainerLab extends RebuiltLab {
   }
 
   protected async end({ id }: Branch, child: ChildProcess): Promise<void> {
-    // Also when it is gone already, as after its command ended by itself. What counts is what is listed afterwards.
-    await run("docker", ["rm", "--force", "--volumes", id]).catch(() => {});
+    // First, so that it cannot ask for a container any more once they are looked up.
     await ended(child);
-    if ((await listed("--filter", `name=^/?${id}$`)).length > 0) throw new Error("the container is still listed after its removal");
+    const { left } = await this.#clear((name) => name === id);
+    if (left.length > 0) throw new Error("the container is still listed after its removal");
   }
 
-  /** Asks for the label at the end, so that a container this object has lost sight of is found too. */
+  /** Asks for the label once more, so that a container this object has lost sight of is found too, or one that came up late. */
   override async cleanup(): Promise<CleanupReceipt> {
     const { removed, left } = await super.cleanup();
-    for (const id of await listed("--filter", `label=${CONTAINER_LABEL}=${this.#runId}`)) {
-      await run("docker", ["rm", "--force", "--volumes", id]).then(
-        () => removed.push(id),
-        (error: unknown) => left.push({ id, why: String(error) }),
-      );
+    try {
+      const rest = await this.#clear(() => true);
+      return { removed: [...removed, ...rest.removed], left: rest.left.map((id) => left.find((each) => each.id === id) ?? { id, why: "it is still listed after its removal" }) };
+    } catch (error) {
+      return { removed, left: [...left, { id: `what is labelled ${CONTAINER_LABEL}=${this.#runId}`, why: String(error) }] };
     }
-    return { removed, left };
   }
-}
 
-async function listed(...filters: string[]): Promise<string[]> {
-  const { stdout } = await run("docker", ["ps", "--all", "--no-trunc", "--format", "{{.Names}}", ...filters]);
-  return stdout.split("\n").filter((line) => line !== "");
+  /**
+   * Removes those containers of this run that are wanted gone, and asks until none is listed any more. They are found by the
+   * run's label, and removed by an id that no other container ever has. So one of the same name that somebody else made, for
+   * which this run's own could not be started, is left alone.
+   */
+  async #clear(wanted: (name: string) => boolean): Promise<{ removed: string[]; left: string[] }> {
+    const seen = new Set<string>();
+    for (let tries = 0; ; tries++) {
+      const { stdout } = await run("docker", ["ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.Names}}", "--filter", `label=${CONTAINER_LABEL}=${this.#runId}`]);
+      const found = stdout.split("\n").filter((line) => line !== "").map((line) => line.split(" ") as [container: string, name: string]).filter(([, name]) => wanted(name));
+      if (found.length === 0 || tries === 20) return { removed: [...seen].filter((name) => !found.some((each) => each[1] === name)), left: found.map(([, name]) => name) };
+      if (tries > 0) await sleep(250);
+      for (const [container, name] of found) {
+        seen.add(name);
+        // It may be on its way out already, as after its command ended by itself. What counts is what is listed next.
+        await run("docker", ["rm", "--force", "--volumes", container]).catch(() => {});
+      }
+    }
+  }
 }
 
 /** The id of the image, which is a digest of all that is in it. Says what to do when there is no image or no Docker. */
 export async function localImage(image: string): Promise<string> {
+  usable("image reference", IMAGE, image);
   try {
     return (await run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { timeout: 20_000 })).stdout.trim();
   } catch (error) {

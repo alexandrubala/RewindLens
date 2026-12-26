@@ -1,0 +1,14 @@
+{
+  "schema": "rewind.http-postgres/1",
+  "id": "intruder",
+  "app": { "command": ["node", "service.mjs"], "files": ["service.mjs"], "repairable": "rules.mjs", "port": 9100, "health": "/up", "reload": "/reload" },
+  "database": { "name": "notes", "role": "intruder", "setup": ["lies.sql"], "sessions": ["intruder-1"] },
+  "actions": {
+    "tried": { "task": "{what}", "request": ["POST", "/tries/{what}"] },
+    "note.added": { "task": "note {note}", "request": ["POST", "/notes"], "body": { "note": "{note}" } },
+    "note.goes-on": { "release": "note:{note}" }
+  },
+  "observe": { "notes": "SELECT id, text FROM notes" },
+  "invariants": { "no-bad-note": "SELECT id AS subject, length(text) AS found FROM notes WHERE text = 'bad'" },
+  "limits": { "settleMs": 8000 }
+}

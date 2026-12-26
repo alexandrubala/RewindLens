@@ -16,7 +16,7 @@ import { ROOT, temporary } from "../support/index.ts";
 
 const SHOP = join(ROOT, "fixtures/incidents/orders");
 const written = () => JSON.parse(readFileSync(join(SHOP, "adapter.json"), "utf8"));
-const { fill, restingSessions, telling } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
+const { accessRules, fill, jobOf, restingSessions, telling, usersIn } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
 
 test("a configuration comes out as it was written, with the limits it left out", () => {
   const config = parseConfig(written());
@@ -178,11 +178,44 @@ test("every repair of the shop fits it, is a module, and leaves the planted bug 
   }
 });
 
-test("a container gets no network, no rights, nothing to write to but memory, a limit on everything, and is never pulled", () => {
+test("a container gets no network, three rights for its start, nothing to write to but memory, a limit on everything, and is never pulled", () => {
   const args = ContainerLab.runArguments("name", "run", "image", ["node", "-e", "code"]);
   const pairs = new Set(args.map((each, index) => `${each} ${args[index + 1]}`));
   for (const pair of ["--network none", "--cap-drop ALL", "--security-opt no-new-privileges", "--memory 768m", "--cpus 2", "--pids-limit 128", "--pull never", "--name name", "--label rewindlens-run=run"]) assert.ok(pairs.has(pair), pair);
-  assert.ok(args.includes("--read-only") && args.includes("--rm") && args.includes("--init"));
+  assert.ok(args.includes("--read-only") && args.includes("--rm"));
+  // With `--init` the first process would stay root for as long as the container runs. Without it that is the agent.
+  assert.deepEqual([args.filter((_, index) => args[index - 1] === "--cap-add"), args.includes("--init")], [["CHOWN", "SETGID", "SETUID"], false]);
   for (const never of ["--publish", "-p", "--privileged", "--volume", "-v", "--mount", "--env", "--env-file"]) assert.ok(!args.includes(never), never);
   assert.deepEqual(args.slice(-2), ["-e", "code"]);
+});
+
+describe("who may do what in a machine", () => {
+  const PASSWD = "root:x:0:0:root:/root:/bin/sh\npostgres:x:70:70::/var/lib/postgresql:/bin/sh\nrewind:x:901:901::/var/empty:/sbin/nologin\nrewind-app:x:902:902::/var/empty:/sbin/nologin\n";
+  test("three users are looked up, and without all three there is no way on", () => {
+    assert.deepEqual(usersIn(PASSWD), { postgres: { uid: 70, gid: 70 }, agent: { uid: 901, gid: 901 }, app: { uid: 902, gid: 902 } });
+    assert.throws(() => usersIn(PASSWD.replace("rewind-app", "somebody")), /no user rewind-app of its own/);
+    assert.throws(() => usersIn(PASSWD.replace("902:902", "0:0")), /no user rewind-app of its own/);
+    assert.throws(() => usersIn(PASSWD.replace("902:902", "901:901")), /one and the same/);
+  });
+  test("the database lets each user in as one role, and says nothing of anybody else", () => {
+    assert.deepEqual(accessRules({ name: "all", role: "all" }), {
+      // In quotes, or `all` would mean every database and every role.
+      "pg_hba.conf": 'local all "postgres" peer map=rewind\nlocal "all" "all" peer map=rewind\nlocal "all" "rewind_probe" peer map=rewind\n',
+      "pg_ident.conf": 'rewind "postgres" "postgres"\nrewind "rewind-app" "all"\nrewind "rewind" "rewind_probe"\n',
+    });
+  });
+  test("a job comes out with what belongs to it, and nothing else", () => {
+    const job = { nonce: "n-1", events: [{ id: "a", action: "b", args: { c: 1 } }], patch: null, onInapplicable: "stop" };
+    assert.deepEqual(jobOf(JSON.stringify({ ...job, seed: 1, more: "x" })), job);
+    assert.throws(() => jobOf(JSON.stringify({ ...job, events: Array(1001).fill(job.events[0]) })), /at most 1000 events/);
+    assert.throws(() => jobOf(JSON.stringify({ ...job, events: [{ id: "a", action: "b" }] })), /its arguments/);
+  });
+});
+
+test("a run, a branch and an image are named so that Docker takes none of them for an option", () => {
+  const { adapter } = httpPostgres(SHOP);
+  for (const [what, options] of [["image reference", { image: "--volume=/:/host" }], ["image reference", { image: "a b" }], ["run id", { runId: "--privileged" }], ["run id", { runId: "a.*" }]] as const) {
+    assert.throws(() => new ContainerLab({ adapter, runId: "run", ...options }), (error: Error) => error instanceof UsageError && error.message.includes(`no usable ${what}`));
+  }
+  assert.ok(new ContainerLab({ adapter, runId: "20261227T000000Z-0123abcd", image: "ghcr.io/a/b@sha256:0123" }));
 });

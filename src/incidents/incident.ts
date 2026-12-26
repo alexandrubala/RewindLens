@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalJson, sha256 } from "../core/canonical.ts";
-import { UsageError } from "../core/usage-error.ts";
+import { MOST_BYTES, readJsonFile } from "../core/read-file.ts";
 import type { Adapter } from "../causal/adapter.ts";
 import { parseTrace, type Failure, type Trace, type TraceEvent } from "../causal/trace.ts";
 import type { Check } from "../experiment/subject.ts";
@@ -68,15 +68,7 @@ const FIXTURES = join(import.meta.dirname, "../../fixtures/incidents");
 export const readApp = (id: string): string => readFileSync(join(FIXTURES, id, "app.mjs"), "utf8");
 export const tracePath = (id: string): string => join(FIXTURES, id, "trace.json");
 
-export function readTrace(path: string): Trace {
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw new UsageError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  return parseTrace(value);
-}
+export const readTrace = (path: string): Trace => parseTrace(readJsonFile(path, MOST_BYTES.trace));
 
 /** The application with an intervention in it. An edit that does not fit exactly once is an error, not a guess. */
 export function patched(app: string, { id, edits }: Intervention): string {

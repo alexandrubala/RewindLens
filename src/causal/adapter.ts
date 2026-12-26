@@ -15,7 +15,10 @@ export interface Adapter {
   readonly sha256: string;
   /** What the machine's image has to hold besides Node 22, for people to read. Empty when Node is enough. */
   readonly needs: readonly string[];
-  /** The machine's own command, for Node. It hosts the application, and takes jobs at this port of the loopback interface. */
+  /**
+   * The machine's own command, for Node. It hosts the application and takes jobs, at this port of the loopback interface or
+   * at a place that only `ask` can reach. Once it takes them it says `{"listening":<port>}`, with this port in either case.
+   */
   serve(port: number, app: string): string[];
   /** The command, for Node, that hands over one job from inside the machine. It reads `question` from standard input. */
   readonly ask: readonly string[];

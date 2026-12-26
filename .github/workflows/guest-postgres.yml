@@ -2,7 +2,7 @@ name: Build PostgreSQL guest image
 
 on:
   push:
-    branches: [v3-postgres]
+    branches: [v3-postgres, v3-hardening]
     paths:
       - 'guest/postgres/**'
       - '.github/workflows/guest-postgres.yml'

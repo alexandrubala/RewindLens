@@ -2,12 +2,15 @@
 // is refused before anything is made. And `reproduce` and `publish`, on MOCK.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
+import { sealDiagnosis } from "../../src/causal/report.ts";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
+import { ContainerLab } from "../../src/providers/container/container-lab.ts";
 import { ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
@@ -102,4 +105,57 @@ test("reproduce on a trace that does not fail says so with its exit code", async
   const { code, output } = await rewindlens(["reproduce", "--trace", path]);
   assert.equal(code, 1, output);
   assert.match(output, /NOT REPRODUCED/);
+});
+
+test("publish keeps a report with somebody's own words back until they have read the very text", async (t) => {
+  const trace = JSON.parse(await readFile(join(ROOT, "fixtures/incidents/checkout/trace.json"), "utf8"));
+  const path = join(await temporary(t), "trace.json");
+  await writeFile(path, JSON.stringify({ ...trace, title: "What happened to Jane Example of 12 Harbour Street" }));
+  const made = await rewindlens(["reproduce", "--trace", path]);
+  assert.equal(made.code, 0, made.output);
+  const report = join(ROOT, /Report +(\S+diagnosis\.json)/.exec(made.output)![1]!);
+  const { run } = JSON.parse(await readFile(report, "utf8"));
+  const [draft, published] = ["drafts", "published"].map((directory) => join(ROOT, ".forklab", directory, `${run.id}.json`)) as [string, string];
+
+  const refused = await rewindlens(["publish", report]);
+  assert.equal(refused.code, 2, refused.output);
+  assert.match(refused.output, /nothing was published[^]*the trace is not a part of this repository's/);
+  assert.deepEqual([existsSync(draft), existsSync(published)], [true, false]);
+  const digest = /--reviewed ([0-9a-f]{64})/.exec(refused.output)![1]!;
+  assert.equal(createHash("sha256").update(await readFile(draft)).digest("hex"), digest);
+
+  const other = await rewindlens(["publish", report, "--reviewed", "0".repeat(64)]);
+  assert.deepEqual([other.code, existsSync(published)], [2, false], other.output);
+  const read = await rewindlens(["publish", report, "--reviewed", digest]);
+  assert.equal(read.code, 0, read.output);
+  assert.equal(await readFile(published, "utf8"), await readFile(draft, "utf8"));
+});
+
+test("a report that somebody else wrote is refused before anything is run because of it", async (t) => {
+  const directory = await temporary(t);
+  const made = await rewindlens(["reproduce"]);
+  const { run, body, evidence } = JSON.parse(await readFile(join(ROOT, /Report +(\S+diagnosis\.json)/.exec(made.output)![1]!), "utf8"));
+  // Each one sealed as if it had come out like that, since anybody can work a digest out.
+  const files: [string, string | object, string[], RegExp][] = [
+    ["null", "null", ["verify"], /is not a RewindLens report/],
+    ["deep", "[".repeat(5000) + "]".repeat(5000), ["verify"], /nested more than 64 deep/],
+    ["key", '{"__proto__":{}}', ["view"], /a key "__proto__"/],
+    ["budget", sealDiagnosis(run, { ...body, settings: { ...body.settings, maxRuns: 1e9 } }, evidence), ["verify"], /budget of replays takes a whole number from 1 to 100000/],
+    ["events", sealDiagnosis(run, { ...body, trace: { ...body.trace, events: Array.from({ length: 201 }, (_, index) => ({ id: `e${index}`, action: "x", deps: [], args: {} })) } }, evidence), ["verify"], /201 events, and 1 to 200 are possible/],
+    ["image", sealDiagnosis({ ...run, image: { reference: "--volume=/:/host", digest: "x" } }, { ...body, provider: { ...body.provider, label: ContainerLab.label } }, evidence), ["verify"], /is no usable image reference/],
+  ];
+  for (const [name, content, command, why] of files) {
+    const path = join(directory, `${name}.json`);
+    await writeFile(path, typeof content === "string" ? content : JSON.stringify(content));
+    const { code, output } = await rewindlens([...command, path]);
+    assert.equal(code, 2, `${name}: ${output}`);
+    assert.match(output, why, name);
+    assert.doesNotMatch(output, /^Report/m, name);
+  }
+});
+
+test("--reviewed belongs to publish", async () => {
+  const { code, output } = await rewindlens(["reproduce", "--reviewed", "0".repeat(64)]);
+  assert.equal(code, 2, output);
+  assert.match(output, /--reviewed belongs to publish/);
 });
