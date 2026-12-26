@@ -44,6 +44,9 @@ export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
   return { runId: body.run.id, digest, finishedAt: body.run.finishedAt, build: body.cluster.build };
 }
 
+/** What the image of an accepted smoke test stood for, or null where the cluster did not say. A tag can have moved since. */
+export const provenDigest = (accepted: unknown): string | null => (accepted as SmokeEvidence).body.imageDigest;
+
 /** The last thing to compare, once the cluster has said what it runs. */
 export function sameBuild(proof: MemoryProof, build: string): void {
   if (proof.build !== build) {

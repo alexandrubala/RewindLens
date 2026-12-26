@@ -1,13 +1,11 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { failed, type Client, type OciMachine, type OciPoint } from "virtax";
 import { tasksAdapter, type Adapter } from "../../causal/adapter.ts";
 import type { Branch, CapturedPoint, Job, Lab } from "../../causal/lab.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
+import { patiently } from "./patiently.ts";
 import { messageOf, RUN_LABEL, VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
 
 const PORT = 8080;
-/** Refusals that pass by themselves. As in `VirtaxRun`, which the live smoke test's proof holds a digest of. */
-const MOMENTARY = ["wrong-phase", "not-ready", "disk-not-let-go", "disk-in-use"];
 
 export interface VirtaxLabOptions extends VirtaxRunOptions {
   /** `vendor-fake` is the in-memory control plane of `virtax/testing`. It is never reported as live. */
@@ -120,35 +118,22 @@ export class VirtaxLab implements Lab {
 
   async #machinesOf(name: string) {
     const { labels } = this.#run;
-    const listed = await this.#patiently(() => this.#client.machine.list({ labels }));
+    const listed = await patiently(this.#retryMs, () => this.#client.machine.list({ labels }));
     return listed.filter((machine) => machine.labels?.[RUN_LABEL] === labels[RUN_LABEL] && machine.name === `forklab-${name}`);
   }
 
   async #disksOf(name: string) {
     const { labels } = this.#run;
-    const listed = await this.#patiently(() => this.#client.disk.list({ labels, frozen: false }));
+    const listed = await patiently(this.#retryMs, () => this.#client.disk.list({ labels, frozen: false }));
     return listed.filter((disk) => disk.labels?.[RUN_LABEL] === labels[RUN_LABEL] && disk.name === `forklab-${name}-boot`);
   }
 
   async #untilGone(remove: () => Promise<void>): Promise<void> {
     try {
-      await this.#patiently(remove);
+      await patiently(this.#retryMs, remove);
     } catch (error) {
       // Gone already, as after a removal whose answer was lost.
       if (!failed(error, "missing")) throw error;
-    }
-  }
-
-  async #patiently<Result>(ask: () => Promise<Result>): Promise<Result> {
-    const deadline = performance.now() + this.#retryMs;
-    for (let pause = 100; ; pause = Math.min(pause * 2, 2000)) {
-      try {
-        return await ask();
-      } catch (error) {
-        const passes = failed(error) && (MOMENTARY.includes(error.failure.code) || error.failure.class === "unavailable");
-        if (!passes || performance.now() + pause > deadline) throw error;
-        await sleep(pause);
-      }
     }
   }
 

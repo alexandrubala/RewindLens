@@ -5,6 +5,8 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
+import { preparedBenchmark, type PreparedSource } from "./benchmark/prepared.ts";
+import { followsFromPrepared, formatPrepared, type PreparedBenchmarkReport } from "./benchmark/prepared-report.ts";
 import { followsFromSamples, formatBenchmark, isIntactBenchmark, sealBenchmark, type BenchmarkReport } from "./benchmark/report.ts";
 import { MEDIAN_FROM, P95_FROM } from "./benchmark/statistics.ts";
 import { diagnose, type DiagnosisOptions } from "./causal/diagnosis.ts";
@@ -67,6 +69,8 @@ Options for diagnose
 
 Options for benchmark
   --pairs <n>           how often each arm is measured, 1 to 200 (default ${MEDIAN_FROM}, the fewest that give a median; a p95 takes ${P95_FROM})
+  --boot <kind>         image (default): the disk of every machine that boots is made from the image. pristine: it is a copy
+                        of one disk that is prepared once, for both arms alike, and timed apart from them
   --workload <n,n,...>  how much the warm-up does, up to 6 lengths, for an incident where that can be chosen: ${MEASURED}
 
 Options for diagnose, reproduce, benchmark and run
@@ -199,14 +203,15 @@ const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await M
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
   try {
-    const [connection, proof, smoke, provider, lab] = await Promise.all([
+    const [connection, proof, smoke, provider, lab, pristine] = await Promise.all([
       import("./live/connection.ts"),
       import("./live/proof.ts"),
       import("./live/smoke.ts"),
       import("./providers/virtax/virtax-provider.ts"),
       import("./providers/virtax/virtax-lab.ts"),
+      import("./providers/virtax/pristine-disk.ts"),
     ]);
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab };
+    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
@@ -221,7 +226,7 @@ async function openVirtax<Made>(
   proofPath: string | undefined,
   image: string,
   waitMs: number,
-  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions) => Made,
+  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit; provenDigest: string | null }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
     throw new UsageError(
@@ -231,7 +236,8 @@ async function openVirtax<Made>(
   }
   const settings = settingsFrom(process.env);
   const live = await loadLive();
-  const proof = live.acceptProof(await readJson(proofPath), { apiSha256: settings.apiSha256, image, now: new Date() });
+  const evidence = await readJson(proofPath);
+  const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
   return async ({ runId, signal, emit }) => {
     const { client, build } = await live.openCluster(settings);
     let digest: string | null = null;
@@ -255,7 +261,7 @@ async function openVirtax<Made>(
           },
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
         },
-      });
+      }, { emit, provenDigest: live.provenDigest(evidence) });
       return {
         provider,
         live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
@@ -364,6 +370,8 @@ async function diagnoseCommand(args: string[]): Promise<number> {
 }
 
 const mockLabs: LabSource = { info: new MockLab().info, forks: "rebuilt", open: () => new MockLab() };
+/** MOCK has no disks. It shows the order of things, and that nothing is compared. */
+const mockPrepared: PreparedSource = { ...mockLabs, prepare: async () => null, inspect: async () => null, remove: async () => ({ removed: [], left: [] }) };
 
 async function benchmarkCommand(args: string[]): Promise<number> {
   const { values } = parse(args, false);
@@ -378,6 +386,8 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     workloads: workloadsOf(values.workload, incident),
   } satisfies Partial<BenchmarkOptions>;
   if (values.provider === "mock") openMockLab(incident);
+  if (values.boot === "pristine") return await preparedCommand(values, incident, trace, limits);
+  if (values.boot !== undefined && values.boot !== "image") throw new UsageError(`--boot takes image or pristine, not ${values.boot}`);
   const open = await opener(values, incident, async () => ({ provider: mockLabs }), (live, made): LabSource => {
     const { info, forks } = new live.VirtaxLab(made);
     const open: LabSource["open"] = (timed) =>
@@ -393,6 +403,25 @@ async function benchmarkCommand(args: string[]): Promise<number> {
   });
   print(values.json, [formatBenchmark(report), `Report       ${fromHere(directory, "benchmark.json")}`, `Events       ${fromHere(directory, "events.jsonl")}`]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
+  return report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
+}
+
+async function preparedCommand(values: Values, incident: Incident, trace: Trace, limits: Pick<BenchmarkOptions, "pairs" | "parallel" | "maxMs" | "execTimeoutMs" | "workloads">): Promise<number> {
+  const open = await opener<PreparedSource>(values, incident, async () => ({ provider: mockPrepared }), (live, made, { emit, provenDigest }) => {
+    const label = `forklab-run=${live.pristineRunId(made.runId)}`;
+    console.error(`The prepared disk has a label of its own: ${label}`);
+    return new live.PristineDisk({ lab: made, provenDigest, created: (resource) => emit("resource.created", { ...resource, label }) });
+  });
+  const started = new Date();
+  const { report, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {
+    const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, ...limits });
+    const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, live, image?.()), clean(body), clean(evidence));
+    await save(into, "benchmark.json", sealed);
+    return sealed;
+  });
+  print(values.json, [formatPrepared(report), `Report       ${fromHere(directory, "benchmark.json")}`, `Events       ${fromHere(directory, "events.jsonl")}`]);
+  const { cleanup, removal } = report.evidence;
+  if (reportLeftovers({ removed: [], left: [...cleanup.left, ...removal.left] })) return EXIT.leftovers;
   return report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
 }
 
@@ -433,7 +462,7 @@ async function opener<Made>(
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
       throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
     }
-    return await openVirtax(values.proof, values.image ?? DEFAULT_IMAGE, waitMs, (live, made) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }));
+    return await openVirtax(values.proof, values.image ?? DEFAULT_IMAGE, waitMs, (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
@@ -479,7 +508,8 @@ async function verify(args: string[]): Promise<number> {
   if (given === undefined || extra.length > 0) throw new UsageError("verify takes one report");
   const path = await reportIn(given);
   const old = (await readJson(path)) as Report | DiagnosisReport | BenchmarkReport;
-  if (isBenchmark(old)) return verifyBenchmark(old);
+  if (isBenchmark(old)) return verifyBenchmark(old, () => followsFromSamples(old));
+  if (isPrepared(old)) return verifyBenchmark(old, () => followsFromPrepared(old));
   if (isDiagnosis(old)) return await verifyDiagnosis(old, values.parallel ?? "2");
   if (old.body?.schema !== "forklab.report/1") throw new UsageError(`${path} is not a RewindLens report`);
 
@@ -505,6 +535,7 @@ async function view(args: string[]): Promise<number> {
     const path = await reportIn(given);
     const report = (await readJson(path)) as DiagnosisReport | BenchmarkReport;
     const schema = report?.body?.schema;
+    if (report !== null && isPrepared(report)) throw new UsageError(`${path} is a benchmark on a prepared disk, and the page does not show those yet. Its figures are printed when it is made, and verify checks them`);
     if (schema !== "rewind.diagnosis/1" && schema !== "rewind.benchmark/1") throw new UsageError(`${path} is neither a diagnosis nor a benchmark`);
     // The page says so too. It shows the file as it is.
     if (!(schema === "rewind.benchmark/1" ? isIntactBenchmark(report as BenchmarkReport) : isIntact(report as DiagnosisReport))) console.error(`CHANGED    ${path} does not match its digests`);
@@ -546,14 +577,16 @@ async function reportIn(given: string): Promise<string> {
 
 const isBenchmark = (report: Report | DiagnosisReport | BenchmarkReport): report is BenchmarkReport => report.body?.schema === "rewind.benchmark/1";
 
+const isPrepared = (report: object): report is PreparedBenchmarkReport => (report as PreparedBenchmarkReport).body?.schema === "rewind.prepared-benchmark/1";
+
 /** Measured times never come out the same twice, so there is nothing to run again. The figures can be worked out again. */
-function verifyBenchmark(old: BenchmarkReport): number {
+function verifyBenchmark(old: BenchmarkReport | PreparedBenchmarkReport, follows: () => boolean): number {
   if (!isIntactBenchmark(old)) {
     console.error("CHANGED    the benchmark no longer matches its digests");
     return EXIT.mismatch;
   }
   console.log("Intact     conclusions and measurements match their digests");
-  if (!followsFromSamples(old)) {
+  if (!follows()) {
     console.error("DIFFERENT  its figures do not follow from the samples in it");
     return EXIT.mismatch;
   }
@@ -612,6 +645,7 @@ function parse(args: string[], allowPositionals: boolean) {
         budget: { type: "string" },
         pairs: { type: "string" },
         workload: { type: "string" },
+        boot: { type: "string" },
         time: { type: "string", default: "600000" },
         parallel: { type: "string" },
         timeout: { type: "string" },
@@ -664,6 +698,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 async function main([command, ...args]: string[]): Promise<number> {
+  if (command !== "benchmark" && args.some((arg) => arg === "--boot" || arg.startsWith("--boot="))) throw new UsageError("--boot belongs to benchmark");
   if (command === "run") return await run(args);
   if (command === "diagnose") return await diagnoseCommand(args);
   if (command === "reproduce") return await reproduceCommand(args);

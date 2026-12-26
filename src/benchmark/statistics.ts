@@ -12,11 +12,12 @@ export interface Distribution {
   readonly p95: number | null;
 }
 
-export function medianOf(values: readonly number[]): number | null {
+/** To a tenth unless told otherwise, as for times in ms. */
+export function medianOf(values: readonly number[], round: (value: number) => number = tenth): number | null {
   if (values.length < MEDIAN_FROM) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
-  return tenth(sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2);
+  return round(sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2);
 }
 
 /** Null for no values at all. The 95th percentile is by nearest rank, so it is always a value that was measured. */
@@ -33,3 +34,5 @@ export function distributionOf(values: readonly number[]): Distribution | null {
 }
 
 export const tenth = (value: number): number => Math.round(value * 10) / 10;
+/** For how many times one is the other. */
+export const hundredth = (value: number): number => Math.round(value * 100) / 100;

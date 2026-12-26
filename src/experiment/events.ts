@@ -3,6 +3,7 @@ import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
 import type { SmokeCheck } from "../live/smoke.ts";
+import type { PreparedDisk } from "../benchmark/prepared.ts";
 import type { Sample } from "../benchmark/sample.ts";
 import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
 import type { Reduction } from "../causal/search.ts";
@@ -44,6 +45,9 @@ export interface EventData {
   "benchmark.started": { incident: string; workloads: (number | null)[]; pairs: number; parallel: number };
   "benchmark.planned": { workload: number | null; selections: number; diagnosisDigest: string };
   "sample.finished": Sample;
+  /** From a benchmark on a prepared disk. Both times are in neither arm. */
+  "preparation.finished": { ms: number; disk: PreparedDisk | null };
+  "prepared-disk.removed": { ms: number } & CleanupReceipt;
   "benchmark.finished": { outcome: "measured" | "inconclusive"; digest: string };
   "run.finished": { outcome: "conclusive" | "inconclusive"; accepted: string[]; digest: string };
 }

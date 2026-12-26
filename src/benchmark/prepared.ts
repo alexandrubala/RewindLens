@@ -1,0 +1,129 @@
+import { digestOf } from "../core/canonical.ts";
+import type { Emit } from "../experiment/events.ts";
+import type { CleanupReceipt } from "../providers/provider.ts";
+import { benchmark, type BenchmarkBody, type BenchmarkEvidence, type BenchmarkOptions, type LabSource } from "./benchmark.ts";
+import { amortize, comparePairs, resourcesOf, type Amortized, type PairedComparison, type ResourcesUsed } from "./prepared-figures.ts";
+import type { Arm, Sample } from "./sample.ts";
+import { tenth } from "./statistics.ts";
+import { summarize } from "./summary.ts";
+
+/** The disk that every machine started anew boots a copy of, in both arms. No machine is given the disk itself. */
+export interface PreparedDisk {
+  readonly id: string;
+  readonly name: string;
+  /** It is found and removed by this. The machines carry another one, so that their cleanup leaves it alone. */
+  readonly label: string;
+  /** What the cluster says it was made from, where it says so. */
+  readonly reference: string | null;
+  readonly digest: string | null;
+  readonly sizeBytes: number;
+}
+
+/** Labs whose machines boot copies of one disk, which is made before the first of them and removed after the last. */
+export interface PreparedSource extends LabSource {
+  /** Makes the disk, once. Null where there are no disks, as on MOCK. */
+  prepare(): Promise<PreparedDisk | null>;
+  /** What is wrong with the disk after all the copying, or null. */
+  inspect(): Promise<string | null>;
+  /** Also after `prepare` failed. */
+  remove(): Promise<CleanupReceipt>;
+}
+
+/** What an arm makes once, what it holds on to, and what it makes again. It is the whole difference between the two. */
+export const HOLDS: Readonly<Record<Arm, { readonly once: readonly string[]; readonly kept: readonly string[]; readonly again: readonly string[] }>> = {
+  fork: {
+    once: ["a copy of the prepared disk", "a source machine booted from it", "the warm-up", "a capture of its memory and disk"],
+    kept: ["the source machine", "the captured point"],
+    again: ["a copy of the point's disk", "a machine that carries on from the point's memory"],
+  },
+  restart: {
+    once: [],
+    kept: [],
+    again: ["a copy of the prepared disk", "a machine booted from it", "the warm-up"],
+  },
+};
+
+export interface PreparedBenchmarkBody extends Omit<BenchmarkBody, "schema"> {
+  readonly schema: "rewind.prepared-benchmark/1";
+  /** Null where there are no disks. */
+  readonly bootDisk: Pick<PreparedDisk, "reference" | "digest"> | null;
+  /** Null where a fork is no fork of memory. */
+  readonly holds: typeof HOLDS | null;
+}
+
+export interface PreparedBenchmarkEvidence extends Omit<BenchmarkEvidence, "comparison"> {
+  /** Done once, before anything else, and in the time of neither arm. */
+  readonly preparation: { readonly ms: number; readonly disk: PreparedDisk | null };
+  /** Done once, after everything else, and in the time of neither arm. */
+  readonly removal: { readonly ms: number } & CleanupReceipt;
+  readonly resources: readonly ResourcesUsed[];
+  readonly amortized: readonly Amortized[];
+  readonly comparison: PairedComparison;
+}
+
+/**
+ * The same benchmark, with machines that boot copies of one prepared disk: the source of the fork arm and every machine of
+ * the restart arm. No sample asks for the image. Preparing the disk and removing it are timed by themselves. Never
+ * rejects for what happens along the way.
+ */
+export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOptions, "source"> & { readonly source: PreparedSource }): Promise<{ body: PreparedBenchmarkBody; evidence: PreparedBenchmarkEvidence }> {
+  const { emit } = options;
+  const problems: string[] = [];
+  let disk: PreparedDisk | null = null;
+  let failure: Error | null = null;
+  const began = performance.now();
+  try {
+    disk = await source.prepare();
+  } catch (error) {
+    failure = new Error(`the disk could not be prepared, so nothing was measured: ${messageOf(error)}`);
+  }
+  const preparation = { ms: tenth(performance.now() - began), disk };
+  emit("preparation.finished", preparation);
+
+  // The one that is told at the end is the outcome below, which knows of the disk as well.
+  const quietly: Emit = (type, data, branch) => void (type !== "benchmark.finished" && emit(type, data, branch));
+  // Without a disk it is stopped before it makes anything, and still says for which trace and settings.
+  const measured = await benchmark({ ...options, source, emit: quietly, ...(failure === null ? {} : { signal: AbortSignal.abort(failure) }) });
+  const { samples } = measured.evidence;
+  problems.push(...measured.body.problems);
+  if (disk !== null) {
+    const changed = await source.inspect().catch(messageOf);
+    if (changed !== null) problems.push(changed);
+    const elsewhere = samples.find(bootedElsewhere);
+    if (elsewhere !== undefined) problems.push(`${elsewhere.arm}, pair ${elsewhere.pair}: a machine did not boot a copy of the prepared disk`);
+  }
+
+  const removing = performance.now();
+  const receipt = await source.remove().catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "the prepared disk", why: messageOf(error) }] }));
+  const removal = { ms: tenth(performance.now() - removing), ...receipt };
+  emit("prepared-disk.removed", removal);
+  if (removal.left.length > 0) problems.push("the prepared disk could not be removed");
+
+  const unique = [...new Set(problems)];
+  const body: PreparedBenchmarkBody = {
+    ...measured.body,
+    schema: "rewind.prepared-benchmark/1",
+    bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest },
+    holds: source.forks === "memory" ? HOLDS : null,
+    outcome: unique.length === 0 ? measured.body.outcome : "inconclusive",
+    problems: unique,
+    cleanedUp: measured.body.cleanedUp && removal.left.length === 0,
+  };
+  emit("benchmark.finished", { outcome: body.outcome, digest: digestOf(body) });
+  return { body, evidence: { ...measured.evidence, preparation, removal, ...figuresOf(body, { samples, preparation, removal }) } };
+}
+
+/** All that is worked out from what was measured. `verify` does it again. */
+export function figuresOf(body: PreparedBenchmarkBody, { samples, preparation, removal }: Pick<PreparedBenchmarkEvidence, "samples" | "preparation" | "removal">) {
+  const shared = preparation.ms + removal.ms;
+  return { summary: summarize(samples), resources: resourcesOf(samples), amortized: amortize(samples, shared), comparison: comparePairs(samples, body, shared) };
+}
+
+/** Whether the operations of a sample that counts say anything else than one copy of the prepared disk for each boot. */
+function bootedElsewhere(sample: Sample): boolean {
+  if (sample.problem !== null) return false;
+  const [used] = resourcesOf([sample], [sample]);
+  return used!.disksFromImage > 0 || used!.copiesOfPreparedDisk !== used!.machinesBooted;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

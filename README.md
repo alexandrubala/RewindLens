@@ -300,11 +300,29 @@ from the raw samples. `view` shows it, alone or beside a diagnosis.
 - **It can go against forks.** With a short warm-up a restart may well win. That is why the length is varied, and where it
   turns is a result, whichever side it is on.
 - **The restart arm could be tuned.** Each of its machines gets its disk from the image anew, and is started by one more
-  command than a fork. Whoever keeps a warmed disk or a pool of machines would do better than this arm.
+  command than a fork. Whoever keeps a warmed disk or a pool of machines would do better than this arm. The mode below
+  takes the first of these away.
 - **It holds for this work,** one trace of 10 events with 9 selections, on that host and that build. It is no promise for
   others.
 - **A real incident has no warm-up that could be repeated.** There the second arm does not exist, and no benchmark of
   speed shows that.
+
+### On a prepared disk
+
+`--boot pristine` makes one disk from the image, once, and gives **both** arms copies of it: the source of the fork arm and
+every machine of the restart arm. So a restart is a copy, a boot and a warm-up, and no longer the making of a disk. Preparing
+the disk and removing it are timed apart, and shown once more charged in full to each arm. The report also says what each arm
+keeps while it replays. The fork arm has a source machine standing by, and the restart arm has nothing.
+
+```bash
+node src/cli.ts benchmark --boot pristine --workload 20000 --pairs 5
+```
+
+> **Not run on Virtax yet, so there are no figures.** MOCK has no disks, and says so. The live result above is of the original
+> mode and is not a result of this one.
+
+It has a report of its own kind, which `verify` works out again. What it needs, the commands for a cluster and its limits are in
+[guides/prepared-disk-benchmark.md](guides/prepared-disk-benchmark.md).
 
 ## An HTTP service on a real PostgreSQL
 
@@ -492,6 +510,8 @@ vx disk list --label forklab-run=<run>
 vx network list --label forklab-run=<run>
 ```
 
+The disk of a benchmark with `--boot pristine` has the label `forklab-run=<run>-pristine`.
+
 Points are in `events.jsonl` as `resource.created`, with their ids, and in `vx point list`. Remove machines first, then
 points, disks and the network:
 
@@ -606,6 +626,7 @@ src/evidence/                      what may be published of a diagnosis
 src/benchmark/benchmark.ts         both arms, in pairs, against the answers of a diagnosis
 src/benchmark/summary.ts           which samples count, distributions, and when the arms may be compared
 src/benchmark/report.ts            digests, summary, and the figures worked out again
+src/benchmark/prepared*.ts         the same on copies of one prepared disk: its report, its figures and what each arm keeps
 src/viewer/viewer.ts               puts reports into the viewer, and seals it
 viewer/index.html                  the evidence viewer, one file
 src/incidents/                     the four incidents: warm-up, invariants, repairs, rehearsals
@@ -613,6 +634,7 @@ src/providers/mock/rebuilt-lab.ts  forks rebuilt by replay, whatever runs them
 src/providers/mock/mock-lab.ts     MOCK for diagnoses, as local processes
 src/providers/container/           the machine image in local containers
 src/providers/virtax/virtax-lab.ts microVMs for diagnoses, validated on a real cluster
+src/providers/virtax/pristine-disk.ts  one disk from the image, and labs whose machines boot copies of it
 fixtures/rewind/                   what runs inside a machine: the application's host and scheduler, and the replayer
 fixtures/http-postgres/            the same for HTTP on PostgreSQL: the agent, and the gate given to applications
 fixtures/incidents/                the four applications and their traces
@@ -671,12 +693,12 @@ candidates/                        repairs
 | - | - |
 | **Confirmed by tests here** | The search and its claims, against brute force. The three diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. The benchmark on MOCK: equal answers in both arms, pairs, thresholds, and no comparison. The viewer: valid, changed, malformed, contradictory and hostile reports, on a stand-in for a browser's document. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
-| **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared |
+| **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
 | **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. **No memory was captured** |
 | **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
-| **Not yet verified live** | **Everything about PostgreSQL**: whether it starts in Virtax's machines, and whether its processes, connections and open transaction carry on in a fork. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
+| **Not yet verified live** | **The benchmark on a prepared disk**: that copies of a disk made from an image boot as that disk would, and how long anything takes. **Everything about PostgreSQL**: whether it starts in Virtax's machines, and whether its processes, connections and open transaction carry on in a fork. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
 
 ## Limitations
 
