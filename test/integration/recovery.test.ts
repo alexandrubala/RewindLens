@@ -14,6 +14,7 @@ import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
 import { commandLine, KEY } from "../support/command-line.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
+import { insideOf } from "../support/inside.ts";
 import { temporary } from "../support/index.ts";
 import { note, rewritten } from "../support/journals.ts";
 import { inventory } from "../support/simulated-cluster.ts";
@@ -454,7 +455,8 @@ describe("two that recover one run", () => {
 
 describe("a real cluster", () => {
   test("is asked for nothing without a journal in a file, whichever way a run begins", SOON, async (t) => {
-    const cluster = await faultyCluster(t);
+    // The machines of a real cluster are asked which variables are in them, so this one has to play that.
+    const cluster = await faultyCluster(t, { exec: (exec) => insideOf(exec) });
     const { client } = cluster;
     const inMemory = [undefined, new Journal(), new Journal({ owner: "o".repeat(36), write: () => {} })];
     for (const journal of inMemory) {

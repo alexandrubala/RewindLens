@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { describe, test, type TestContext } from "node:test";
 import type { OciMachine } from "virtax";
-import type { Control } from "virtax/testing";
+import type { Control, FakeRan } from "virtax/testing";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { faultyCluster } from "../support/faulty-cluster.ts";
+import { insideOf, isLook, type Inside } from "../support/inside.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 
 const COMMAND = ["node", "-e", "0"];
@@ -102,5 +103,83 @@ describe("a machine that runs with something that nobody asked for", () => {
     assert.ok(!ran.some((id) => id !== (one as PromiseFulfilledResult<OciMachine>).value.id));
     await run.cleanup();
     assert.deepEqual(await inventory(client), []);
+  });
+});
+
+/** The SDK does not say of a machine that it takes variables from a store of secrets as a whole. So the cluster says nothing here, and the machine does. */
+describe("a variable that only the machine itself tells of", () => {
+  async function asking(t: TestContext, insides: (machine: string, nth: number) => Inside | FakeRan) {
+    const [looks, others]: [string[], string[]] = [[], []];
+    const cluster = await faultyCluster(t, {
+      exec: (exec) => {
+        if (!isLook(exec)) return others.push(exec.machine), { output: exec.machine, code: 0 };
+        looks.push(exec.machine);
+        const inside = insides(exec.machine, looks.filter((id) => id === exec.machine).length);
+        return "output" in inside ? inside : insideOf(exec, inside as Inside);
+      },
+    });
+    return { ...cluster, looks, others, run: new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-1", ...QUICK }) };
+  }
+
+  test("nothing in it, for comparison: every machine is asked before anything else is, and its source on both sides of a capture", SOON, async (t) => {
+    const { client, looks, others, run } = await asking(t, () => ({}));
+    const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
+    assert.deepEqual([looks, others], [[source.id], []]);
+    const point = await run.capture(source, "p");
+    assert.deepEqual(looks, [source.id, source.id, source.id]);
+    const fork = await run.fork(point, "fork");
+    assert.deepEqual([looks.at(-1), looks.length, others], [fork.id, 4, []]);
+    await run.cleanup();
+    assert.deepEqual(await inventory(client), []);
+  });
+
+  for (const [what, inside, why] of [
+    ["seen by a command", { here: ["REGION"] }, /a command in it sees 1 variable that neither its image nor this program gave it: REGION/],
+    ["given to its own command alone", { command: ["REGION", "ZONE"] }, /its own command was started with 2 variables that neither.*: REGION, ZONE/],
+    ["with a name that is a secret itself", { here: ["AKIAABCDEFGHIJKLMNOP"] }, /1 variable that neither.*: one whose name is not shown/],
+    ["its own command is not there", { command: null }, /its own command was not found in it within 5000 ms/],
+    ["no answer", { output: CANARY, code: 0 }, /did not say which variables are in it: the answer is not whole/],
+    ["an answer to another question", { output: `REWIND-ENVIRONMENT another {"here":{"count":0,"some":[]},"command":{"count":0,"some":[]}}\n`, code: 0 }, /the answer is not whole/],
+    ["a program that fails", { output: CANARY, code: 1 }, /did not say which variables are in it: the look ended with code 1/],
+  ] as [string, Inside | FakeRan, RegExp][]) {
+    test(`${what}: the machine is not used`, SOON, async (t) => {
+      const { client, others, run } = await asking(t, () => inside);
+      await refuses(run.boot("source", DEFAULT_IMAGE, COMMAND), why);
+      assert.deepEqual([others, (await run.cleanup()).left, await inventory(client)], [[], [], []]);
+    });
+  }
+
+  test("an answer that says less than it counts is none", SOON, async (t) => {
+    for (const said of [`{"here":{"count":3,"some":[]},"command":{"count":0,"some":[]}}`, `{"here":{"count":0,"some":[]}}`, `{"command":null}`, "null", "{"]) {
+      const cluster = await faultyCluster(t, { exec: ({ input }) => ({ output: `REWIND-ENVIRONMENT ${JSON.parse(Buffer.from(input).toString("utf8")).nonce} ${said}\n`, code: 0 }) });
+      await refuses(new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-1", ...QUICK }).boot("source", DEFAULT_IMAGE, COMMAND), /the answer is not whole/);
+    }
+  });
+
+  test("put in since it was started: it is not captured, and a point that was captured meanwhile starts nothing", SOON, async (t) => {
+    const before = await asking(t, (_machine, nth) => (nth === 2 ? { here: ["REGION"] } : {}));
+    const source = await before.run.boot("source", DEFAULT_IMAGE, COMMAND);
+    await refuses(before.run.capture(source, "p"), /a command in it sees 1 variable.*REGION/);
+    assert.ok(!before.calls.arrived.includes("Machine.Capture"));
+
+    const after = await asking(t, (_machine, nth) => (nth === 3 ? { here: ["REGION"] } : {}));
+    await refuses(after.run.boot("source", DEFAULT_IMAGE, COMMAND).then((machine) => after.run.capture(machine, "p")), /a command in it sees 1 variable.*REGION/);
+    const [point] = await after.client.point.list();
+    await assert.rejects(after.run.fork(point as never, "fork"), /was not captured here, so nobody can say what its machine was started with/);
+    assert.equal((await after.client.machine.list()).length, 1);
+    assert.deepEqual((await after.run.cleanup()).left, []);
+    assert.deepEqual(await inventory(after.client), []);
+  });
+
+  test("LIMIT: put in and taken out again between two looks is not seen, by the cluster's word or the machine's", SOON, async (t) => {
+    const { client, run } = await asking(t, () => ({}));
+    const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
+    await client.machine.setEnv(source, "REGION", CANARY);
+    await client.machine.setEnv(source, "REGION", undefined);
+    await run.exec(source, ["whoami"], { timeoutMs: 2000 });
+    // While it is in there, it is.
+    await client.machine.setEnv(source, "REGION", CANARY);
+    await refuses(run.exec(source, ["whoami"], { timeoutMs: 2000 }), /somebody has changed its environment/);
+    await run.cleanup();
   });
 });

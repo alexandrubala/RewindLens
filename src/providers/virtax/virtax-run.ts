@@ -9,6 +9,7 @@ import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } 
 import { askedOf, assertAsAsked, type Asked } from "./as-asked.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type AttemptRecord, type CallRecord } from "./calls.ts";
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
+import { assertClean } from "./inside.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
 import { carries, sweep, type Kind, type Labelled } from "./sweep.ts";
@@ -94,6 +95,8 @@ export interface VirtaxRunOptions {
   readonly secrets?: readonly string[];
   /** When whatever is left of the run is overdue. It is a label for people and for `recover`: the cluster removes nothing by itself. */
   readonly expires?: string;
+  /** Only for the vendor's fake, whose machines have no inside unless a test plays it. Any other cluster's machines are always asked. */
+  readonly lookInside?: boolean;
 }
 
 /**
@@ -123,6 +126,7 @@ export class VirtaxRun {
   readonly #fence: Fence;
   /** What each machine of this run was asked for with, and what each point of this run was captured from, by their ids. */
   readonly #asked = new Map<string, Asked>();
+  readonly #inside: boolean;
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -144,6 +148,7 @@ export class VirtaxRun {
     this.#calls = new Calls({ until: options.until, callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: this.#signal, observe: (record) => this.#tell(({ call }) => call?.(record)), attempt: (record) => this.#tell(({ attempt }) => attempt?.(record)) });
     this.#provenDigest = options.provenDigest;
     this.#fence = new Fence(this.#client, this.#calls, this.labels);
+    this.#inside = options.cluster !== "vendor-fake" || options.lookInside === true;
   }
 
   /**
@@ -163,7 +168,7 @@ export class VirtaxRun {
     const onDisk = async () => await this.#imageOn(await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described)), image);
     const [from, network] = await both(onDisk(), shared ?? this.#ownNetwork(name));
     const { cpus, memoryBytes: memory } = this.#size;
-    return await this.#start(name, network, this.#size, askedOf(from, command), (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] }));
+    return await this.#looked(name, await this.#start(name, network, this.#size, askedOf(from, command), (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] })));
   }
 
   /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
@@ -206,17 +211,20 @@ export class VirtaxRun {
 
   /**
    * Captures memory, processors and disks at one instant, and waits until any worker could start from it. The machine is looked at
-   * before and after: what came into it over an open network would be in the point, and in every fork of it.
+   * before and after: what came into it over an open network would be in the point, and in every fork of it. So would a variable
+   * that it was given since, and the machine is asked for those both times as well.
    */
   async capture(machine: Machine, name: string): Promise<OciPoint> {
     await this.assertStillCutOff(machine);
     const asked = this.#asked.get(machine.id)!;
+    await this.#looked(`${name}.source`, machine);
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
     this.#tell(({ storage }) => storage?.(pointSeen(ready, "ready")));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
     assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
     await this.assertStillCutOff(machine);
+    await this.#looked(`${name}.source-after`, machine);
     this.#asked.set(ready.id, asked);
     return ready;
   }
@@ -238,7 +246,7 @@ export class VirtaxRun {
       return await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
     };
     const [from, network] = await both(onDisk(), this.#ownNetwork(name));
-    return await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, asked, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
+    return await this.#looked(name, await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, asked, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] })));
   }
 
   /** Asks a machine for something. Before that it has to be as it was started, and after it too, or its answer does not count. */
@@ -391,6 +399,12 @@ export class VirtaxRun {
       this.#fence.keep(name, running, network);
       return running;
     });
+  }
+
+  /** Asks the machine itself which variables are in it. The cluster does not tell of all of them. */
+  async #looked<Of extends Machine>(name: string, machine: Of): Promise<Of> {
+    if (this.#inside) await this.#timed(`${name}.environment`, async () => await assertClean(`${name} (${machine.id})`, this.#asked.get(machine.id)!, (command, options) => this.exec(machine, command, options)));
+    return machine;
   }
 
   /** Follows the machine and not only its phase, so that a failure says what the cluster says. */
