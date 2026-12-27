@@ -6,9 +6,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test, type TestContext } from "node:test";
 import vm from "node:vm";
-import { project, projectBenchmark, projectIncident, projectSmoke, Refused, type Projection, type PublicIncident, type Sources } from "../../scripts/demo/projection.ts";
+import { FOLDERS, needAllRead, project, projectBenchmark, projectIncident, projectPostgres, projectPrepared, projectReproduction, projectSmoke, Refused, type Projection, type PublicIncident, type Sources } from "../../scripts/demo/projection.ts";
 import { asFile, assertPublic, LINKS, privateValues, projectionIn, render } from "../../scripts/demo/publish.ts";
+import { GUEST, RUNS, SCAN, type Scan } from "../../scripts/evidence/projection.ts";
 import { benchmark } from "../../src/benchmark/benchmark.ts";
+import { figuresOf } from "../../src/benchmark/prepared.ts";
 import { sealBenchmark } from "../../src/benchmark/report.ts";
 import { compare, summarize } from "../../src/benchmark/summary.ts";
 import { sealDiagnosis, type DiagnosisReport } from "../../src/causal/report.ts";
@@ -16,6 +18,7 @@ import { readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
 import { sealSmoke, type SmokeEvidence } from "../../src/live/smoke.ts";
 import { ROOT } from "../support/index.ts";
+import { MARKS, ordersFrom, reproductionFrom, type MadeUp } from "../support/made-up-orders.ts";
 import { diagnosisOf, inProcess, scriptOf } from "../support/page.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
@@ -32,7 +35,7 @@ const ADDRESS = "5ec4e7".padEnd(64, "ab");
 const PLANTED = { machine: "mch_0badc0de0badc0de", disk: "dsk_0badc0de0badc0de", instance: "0badc0de-0bad-4bad-8bad-0badc0de0bad" };
 const VIRTAX = { kind: "virtax", label: "Virtax cluster", live: true, capturesMemory: true } as const;
 const runOf = (id: string, smoke: SmokeEvidence) => ({
-  id, startedAt: "2026-01-01T00:00:00.000Z", durationMs: 1234.5, maxParallel: 2, node: "v22.0.0", platform: "test",
+  id, startedAt: "2026-01-01T00:00:00.000Z", durationMs: 1234, maxParallel: 2, node: "v22.0.0", platform: "test",
   live: { build: smoke.body.cluster.build, apiSha256: ADDRESS, memoryProof: { runId: smoke.body.run.id, digest: smoke.digest, finishedAt: smoke.body.run.finishedAt } },
 });
 /** As if it had been made on a cluster, with the kind of values in it that must never get out. */
@@ -45,6 +48,11 @@ function madeUpLive(report: DiagnosisReport, smoke: SmokeEvidence, change: (repo
   change(made);
   return JSON.parse(JSON.stringify(sealDiagnosis(made.run, made.body, made.evidence)));
 }
+
+const SCANNED = { Trivy: { Version: "1.2.3" }, CreatedAt: "2026-01-01T00:00:00Z", Metadata: { RepoDigests: [GUEST] }, Results: [{ Type: "alpine", Packages: [{}, {}] }, { Type: "node-pkg", Packages: [{}] }] } satisfies Scan;
+/** The agent as versions A and C had it. */
+const EARLIER = ["23cf0759b218d6d225b72ef0ece5fe631f6dd2cf8b41ba05be828733f8f382dc", "8b5f0199d93ce43c2c52e136542347192418465d729655d79a4637332cd788a4"] as const;
+const given = (smoke: SmokeEvidence, id: string, more: Partial<MadeUp> = {}): MadeUp => ({ smoke, ids: PLANTED, run: runOf(id, smoke), ...more });
 
 let mocks: { checkout: DiagnosisReport; inventory: DiagnosisReport };
 let sources: Sources;
@@ -65,8 +73,19 @@ const prepare = async () => {
   Object.assign(made.body, { provider: VIRTAX, forks: "memory" });
   for (const sample of made.evidence.samples) sample.operations = [{ operation: "image-disk", ms: 1 }];
   Object.assign(made.evidence, { summary: summarize(made.evidence.samples), comparison: compare(made.evidence.samples, made.body) });
+  // The same samples once more, as if every machine had booted a copy of one prepared disk.
+  const ready = copy(made);
+  const [preparation, removal] = [{ ms: 100, disk: { id: PLANTED.disk, name: "ready", label: "ready", digest: null, reference: GUEST, sizeBytes: 1 } }, { ms: 10, removed: [PLANTED.disk], left: [] }];
+  Object.assign(ready.body, { schema: "rewind.prepared-benchmark/1", bootDisk: null, holds: null });
+  for (const sample of ready.evidence.samples) sample.operations = [{ operation: "source.pristine-copy", ms: 1 }];
+  Object.assign(ready.evidence, { preparation, removal, ...figuresOf(ready.body, { samples: ready.evidence.samples, preparation, removal }) });
   sources = {
-    checkout: madeUpLive(checkout, smoke), inventory: madeUpLive(inventory, smoke), smoke, benchmarkSmoke: smoke,
+    checkout: madeUpLive(checkout, smoke), inventory: madeUpLive(inventory, smoke), smoke, benchmarkSmoke: smoke, ordersSmoke: smoke, preparedSmoke: smoke,
+    orders: ordersFrom(PUBLISHED, given(smoke, "20260101T000000Z-0000000d")),
+    ordersC: ordersFrom(PUBLISHED, given(smoke, "20260101T000000Z-0000000e", { guestSha256: EARLIER[1] })),
+    ordersA: ordersFrom(PUBLISHED, given(smoke, "20260101T000000Z-0000000f", { guestSha256: EARLIER[0] })),
+    reproduction: reproductionFrom(PUBLISHED, given(smoke, "20260101T000000Z-00000010")),
+    prepared: JSON.parse(JSON.stringify(sealBenchmark(runOf("20260101T000000Z-00000011", smoke), ready.body, ready.evidence))),
     benchmark: JSON.parse(JSON.stringify(sealBenchmark(runOf("20260101T000000Z-0000000c", smoke), made.body, made.evidence))),
   };
 };
@@ -80,7 +99,7 @@ describe("what gets out of a report", () => {
   const checkout = (change: (report: Any) => void) => () => projectIncident("checkout", madeUpLive(mocks.checkout, sources.smoke, change), sources.smoke);
 
   test("the reductions, claims and counts are those of the search, and the same every time", () => {
-    const projection = project(sources);
+    const projection = project(sources, SCANNED);
     const [lamp, consoles] = projection.incidents as [PublicIncident, PublicIncident];
     assert.deepEqual([lamp.events.length, lamp.witness, lamp.claim, lamp.shorter], [13, ["e03", "e06", "e09"], "global-minimum", { possible: 40, replayed: 40, failed: 0 }]);
     assert.deepEqual([consoles.events.length, consoles.witness, consoles.claim, consoles.shorter.possible], [12, ["i03", "i05", "i07", "i09"], "1-minimal", 243]);
@@ -93,7 +112,7 @@ describe("what gets out of a report", () => {
       const { baseline, confirm, reduce, recheck, exact } = replays.byPurpose as Record<string, number>;
       assert.equal(answers.reduce((sum, each) => sum + each.replays, 0), baseline! + confirm! + reduce! + recheck! + exact!);
     }
-    assert.equal(asFile(project(copy(sources))), asFile(projection));
+    assert.equal(asFile(project(copy(sources), SCANNED)), asFile(projection));
   });
 
   test("replays of a fresh start or a repaired program are no answer for the captured moment", () => {
@@ -110,7 +129,7 @@ describe("what gets out of a report", () => {
       report.body.note = "smuggled"; report.run.host = "smuggled"; report.body.interventions[0].log = "smuggled"; report.evidence.counterfactuals[0].stdout = "smuggled";
     });
     const theirs = { ...sources, checkout: smuggled };
-    const projection = project(theirs);
+    const projection = project(theirs, SCANNED);
     const text = asFile(projection);
     for (const secret of [ADDRESS, ADDRESS.slice(0, 12), ...Object.values(PLANTED), "smuggled", "made-up-build", "v22.0.0"]) assert.ok(!text.includes(secret), "a private value got out");
     const secrets = privateValues(Object.values(theirs));
@@ -158,6 +177,97 @@ describe("what gets out of a report", () => {
     refuses(checkout(({ body }) => (body.interventions[0].patchedSha256 = "0".repeat(64))), /another version of a repair/);
   });
 
+  /** The three reports on `orders`, with a change to one of them. */
+  const vase = (change: (report: Any) => void) => ordersFrom(PUBLISHED, given(sources.smoke, "20260101T000000Z-0000000d"), change);
+  const earlier = () => [["ordersC", sources.ordersC], ["ordersA", sources.ordersA]] as const;
+  const postgres = (change: (report: Any) => void) => () => projectPostgres(vase(change), earlier());
+
+  test("the PostgreSQL case is what its named fields say: a report with those and made-up private values gives it again", () => {
+    const published = PUBLISHED.incidents[2]!;
+    const made = projectIncident("orders", sources.orders, sources.smoke);
+    assert.deepEqual({ ...made, origin: published.origin }, published);
+    assert.deepEqual({ ...projectPostgres(sources.orders, earlier()), before: PUBLISHED.postgres.before }, PUBLISHED.postgres);
+    const again = projectReproduction(sources.reproduction, sources.smoke);
+    assert.deepEqual({ ...again, origin: PUBLISHED.audited.origin, smoke: PUBLISHED.audited.smoke }, PUBLISHED.audited);
+    // The marks are counted, and not one of their values is told, nor the digest of all of them.
+    const text = asFile(project(sources, SCANNED));
+    const secrets = privateValues(Object.values(sources));
+    const digests = new Set(sources.orders.evidence.counterfactuals.map(({ continuity }) => continuity!));
+    for (const secret of [...Object.values(MARKS).filter((value) => typeof value === "string"), ...digests]) assert.ok(secrets.has(secret) && !text.includes(secret), "a value of a mark got out");
+    for (const [name, value] of Object.entries(MARKS)) {
+      assert.ok(!secrets.has(name));
+      if (typeof value === "number") assert.ok(!text.includes(String(value)), `the value of ${name} got out`);
+    }
+  });
+
+  test("an open transaction that was not carried on, or was another one, is not shown", () => {
+    const row = (report: Any) => report.evidence.counterfactuals[0];
+    const check = (report: Any, id: string) => report.body.captured.checks.find((each: Any) => each.id === id);
+    refuses(postgres((report) => (row(report).continuity = "0".repeat(64))), /does not carry on what was captured/);
+    refuses(postgres((report) => delete row(report).continuity), /does not carry on what was captured/);
+    refuses(postgres((report) => delete report.evidence.sourceContinuity), /does not carry on what was captured/);
+    refuses(postgres((report) => report.body.captured.continuity.push("shop-1.password")), /a continuity that nobody has read/);
+    refuses(postgres((report) => (report.body.captured.continuity[1] = report.body.captured.continuity[0])), /marks of something else/);
+    refuses(postgres((report) => (report.body.captured.continuity = report.body.captured.continuity.filter((name: string) => !name.startsWith("shop-1")))), /marks of something else/);
+    for (const change of [
+      (report: Any) => check(report, "transaction-is-open").actual["shop-1"] = "idle",
+      (report: Any) => Object.assign(check(report, "stock-it-has-read"), { expected: [], actual: [] }),
+      (report: Any) => (check(report, "its-last-statement").pass = false),
+      (report: Any) => report.body.captured.checks.pop(),
+      (report: Any) => report.body.captured.checks.push({ id: "host", pass: true, expected: "10.1.2.3", actual: "10.1.2.3" }),
+    ]) refuses(postgres(change), /captured at another moment/);
+  });
+
+  test("words, agents and verdicts of the PostgreSQL case that nobody has read are refused, however well they are sealed", () => {
+    const orders = (change: (report: Any) => void) => () => projectIncident("orders", vase(change), sources.smoke);
+    refuses(orders(({ body }) => body.timeline[0].notes.push("order O-103: 201 {\"customer\":\"somebody\"}")), /a note that nobody has read/);
+    refuses(orders(({ evidence }) => evidence.counterfactuals.forEach((each: Any) => (each.reason = "could not reach db.internal"))), /a reason that nobody has read/);
+    refuses(orders(({ body }) => (body.captured.suspended = ["order O-999"])), /a task that nobody has read/);
+    refuses(orders(({ body }) => (body.incident.guestSha256 = "0".repeat(64))), /changed since it was read/);
+    refuses(orders(({ body }) => (body.interventions[1].verdict = "regression")), /does not follow from its tests/);
+    refuses(orders(({ body }) => (body.interventions[3].verdict = "does-not-fix")), /does not follow from its tests/);
+    refuses(orders(({ body }) => (body.interventions[1].witness.reproduces = body.interventions[1].recorded.reproduces = false)), /does not follow from its tests/);
+    refuses(orders(({ evidence }) => evidence.counterfactuals.splice(evidence.counterfactuals.findIndex(({ purpose }: Any) => purpose === "exact"), 1)), /smallest witness that its replays do not show/);
+    refuses(postgres(({ body }) => (body.unrepaired.witness = { ...body.unrepaired.witness, pass: true, reproduces: false })), /tell the broken program from a good one/);
+    refuses(postgres(({ body }) => (body.unrepaired.sound = false)), /tell the broken program from a good one/);
+  });
+
+  test("an earlier diagnosis with other conclusions, and a reproduction with more to it, are refused", () => {
+    const with_ = (change: (report: Any) => void) => () => projectPostgres(sources.orders, [["ordersC", ordersFrom(PUBLISHED, given(sources.smoke, "20260101T000000Z-0000000e", { guestSha256: EARLIER[1] }), change)]]);
+    refuses(with_(({ body }) => (body.interventions[0].verdict = "regression")), /came to other conclusions/);
+    refuses(with_(({ evidence }) => (evidence.counterfactuals[0].continuity = "0".repeat(64))), /came to other conclusions/);
+    refuses(with_(({ body }) => (body.provider = mocks.checkout.body.provider)), /is not live/);
+    const twice = (change: (report: Any) => void) => () => projectReproduction(reproductionFrom(PUBLISHED, given(sources.smoke, "20260101T000000Z-00000010"), change), sources.smoke);
+    refuses(twice(({ evidence }) => (evidence.counterfactuals.at(-1).verdict = "clean")), /does not show the failure, or shows it without any event/);
+    refuses(twice(({ evidence }) => (evidence.counterfactuals[0].verdict = "reproduces")), /does not show the failure, or shows it without any event/);
+    refuses(twice(({ evidence }) => evidence.counterfactuals.push({ ...evidence.counterfactuals[0], purpose: "reduce" })), /other replays than a reproduction/);
+    refuses(twice(({ evidence }) => evidence.counterfactuals.pop()), /other replays than a reproduction/);
+    refuses(twice(({ body }) => (body.claim = "global-minimum")), /other replays than a reproduction/);
+    refuses(twice(({ evidence }) => (evidence.counterfactuals[1].continuity = "0".repeat(64))), /does not carry on what was captured/);
+  });
+
+  test("the comparison on a prepared disk is not taken for the older one, nor the older one for it", () => {
+    const shown = projectPrepared(sources.prepared, sources.smoke);
+    assert.deepEqual([shown.pairs.length, shown.replays.asInDiagnosis, shown.cleanup.left], [5, shown.replays.total, 0]);
+    refuses(() => projectPrepared(sources.benchmark as Any, sources.smoke), /is none/);
+    refuses(() => projectBenchmark(sources.prepared as Any, sources.smoke), /./);
+    const faster = copy(sources.prepared);
+    faster.evidence.samples.forEach((sample: Any) => sample.arm === "fork" && (sample.totalMs = 1));
+    refuses(() => projectPrepared(faster, sources.smoke), /not intact/);
+    refuses(() => projectPrepared(JSON.parse(JSON.stringify(sealBenchmark(faster.run, faster.body, faster.evidence))), sources.smoke), /do not follow from its samples/);
+  });
+
+  test("a build takes the very reports that were read, in the image that was looked at, and no other", () => {
+    for (const [name, folder] of Object.entries(FOLDERS)) assert.match(RUNS.find((each) => each.name === folder)?.digest ?? "", /^[0-9a-f]{64}$/, `${name} is held to no digest`);
+    // Whole, live, consistent, and with a fitting seal. But nobody has read them.
+    refuses(() => needAllRead(sources), /other conclusions than those that were read/);
+    const digestOf = (name: keyof typeof FOLDERS) => RUNS.find((each) => each.name === FOLDERS[name])!.digest!;
+    const one = (name: "orders" | "ordersSmoke", report: object) => () => needAllRead({ [name]: { ...report, digest: digestOf(name) } } as Any);
+    assert.doesNotThrow(one("orders", sources.orders));
+    refuses(one("orders", { ...sources.orders, run: { ...sources.orders.run, image: { reference: "postgres:18", digest: null } } }), /was in another image/);
+    assert.throws(() => project(sources, { ...SCANNED, Metadata: { RepoDigests: ["another@sha256:0"] } }), /the scan is of another image/);
+  });
+
   test("texts with an unexpected form are refused, and the message does not repeat them", () => {
     const planted = "10.1.2.3 </script>";
     for (const change of [
@@ -170,7 +280,7 @@ describe("what gets out of a report", () => {
   });
 
   test("the last look at the files finds what must not be there, and does not repeat it", () => {
-    const projection = project(sources);
+    const projection = project(sources, SCANNED);
     for (const planted of ["10.11.12.13", "fe80:0:0:0:1:2:3:4", "/Users/somebody/x", "/home/somebody", PLANTED.machine, PLANTED.instance, "forklab-run", "a.b@example.com", "Bearer abcdefghijkl", "ghp_abcdefghijklmnop", "VIRTAX_API", "c".repeat(64), "https://example.com/x.js", "http://localhost:80", "wss://example.com"]) {
       assert.throws(() => assertPublic("a file", `before ${planted} after`, projection), (error) => error instanceof Refused && !error.message.includes(planted), planted);
     }
@@ -182,7 +292,7 @@ describe("what gets out of a report", () => {
   });
 
   test("no text can leave its block of data", () => {
-    const projection = copy(project(sources));
+    const projection = copy(project(sources, SCANNED));
     projection.incidents[0].title = "</script><script>alert(1)</script><!--";
     const page = render(TEMPLATE, projection);
     assert.equal(page.match(/<\/script>/g)!.length, TEMPLATE.match(/<\/script>/g)!.length);
@@ -193,13 +303,14 @@ describe("what gets out of a report", () => {
 describe("what the page answers", () => {
   const lamp = model.open(PUBLISHED.incidents[0]);
   const consoles = model.open(PUBLISHED.incidents[1]);
+  const vase = model.open(PUBLISHED.incidents[2]);
   const look = (ids: unknown, index = lamp) => {
     const { status, why, answer } = model.look(index, ids);
     return [status, why ?? answer.verdict];
   };
 
   test("a selection that was replayed has the answer that was recorded, in whatever order it is asked for", () => {
-    for (const index of [lamp, consoles]) for (const answer of index.incident.answers) assert.equal(model.look(index, answer.kept).answer, answer);
+    for (const index of [lamp, consoles, vase]) for (const answer of index.incident.answers) assert.equal(model.look(index, answer.kept).answer, answer);
     assert.deepEqual(look(["e03", "e06", "e09"]), ["recorded", "reproduces"]);
     assert.deepEqual(look(["e09", "e03", "e06", "e03"]), ["recorded", "reproduces"]);
     assert.deepEqual(look(new Set(["e09", "e06", "e03"])), ["recorded", "reproduces"]);
@@ -217,6 +328,19 @@ describe("what the page answers", () => {
     const incident = copy(PUBLISHED.incidents[0]);
     incident.answers = incident.answers.filter(({ kept }: Any) => kept.join(" ") !== "e03 e06 e09");
     assert.deepEqual(look(["e03", "e06", "e09"], model.open(incident)), ["unknown", "never-replayed"]);
+  });
+
+  test("for the open transaction too it tells what was recorded, what cannot happen and what nobody tried", () => {
+    assert.deepEqual(look(["p06", "p08", "p11"], vase), ["recorded", "reproduces"]);
+    for (const [without, kept] of [["p06", ["p11"]], ["p08", ["p06", "p11"]], ["p11", ["p06", "p08"]]] as const) assert.deepEqual(look(kept, vase), ["recorded", "clean"], without);
+    assert.deepEqual(look(["p05", "p11"], vase), ["recorded", "other-failure"]);
+    assert.deepEqual(look(["p08", "p11"], vase), ["impossible", "needs"]);
+    assert.deepEqual(model.look(vase, ["p08", "p11"]).missing, [{ id: "p08", needs: "p06" }]);
+    // The witness is in it, and still nobody has seen what it does.
+    assert.deepEqual(look(["p06", "p08", "p11", "p13"], vase), ["unknown", "never-replayed"]);
+    assert.equal(model.look(vase, ["p06", "p08", "p11", "p13"]).answer, null);
+    for (const id of ["p06", "p08", "p11"]) assert.equal(model.without(vase, [id]).failed, 0);
+    assert.ok(model.without(vase, ["p09", "p10", "p12"]).failed > 0);
   });
 
   test("a selection that breaks a declared dependency is said to be that, and is no recorded result", () => {
@@ -247,7 +371,8 @@ describe("what the page answers", () => {
     };
     assert.deepEqual(count(lamp, 3), PUBLISHED.incidents[0]!.shorter);
     assert.deepEqual(count(consoles, 4), PUBLISHED.incidents[1]!.shorter);
-    assert.deepEqual([model.possible(lamp), model.possible(consoles)], [1536, 3072]);
+    assert.deepEqual(count(vase, 3), PUBLISHED.incidents[2]!.shorter);
+    assert.deepEqual([model.possible(lamp), model.possible(consoles), model.possible(vase)], [1536, 3072, 6912]);
     assert.ok(model.without(lamp, ["e08", "e10"]).failed > 0);
     for (const id of ["e03", "e06", "e09"]) assert.equal(model.without(lamp, [id]).failed, 0);
     const near = model.nearest(lamp, ["e03", "e06", "e09", "e11"]);
@@ -256,7 +381,7 @@ describe("what the page answers", () => {
 });
 
 describe("what is published", () => {
-  const [lamp, consoles] = PUBLISHED.incidents as [PublicIncident, PublicIncident];
+  const [lamp, consoles, vase] = PUBLISHED.incidents as [PublicIncident, PublicIncident, PublicIncident];
 
   test("the page is the template with the published data in it, and passes the last look", () => {
     assert.equal(render(TEMPLATE, PUBLISHED), PAGE, "run: node scripts/build-demo.ts --page");
@@ -276,6 +401,33 @@ describe("what is published", () => {
     assert.deepEqual([pairsWonByFork, replays], [pairs.filter(({ forkMs, restartMs }) => forkMs < restartMs).length, { total: 90, asInDiagnosis: 90 }]);
   });
 
+  test("the PostgreSQL case is the newest whole diagnosis, by the code that is named", () => {
+    assert.deepEqual([vase.origin.runId, vase.origin.sourceDigest.slice(0, 16), PUBLISHED.commits["orders"]], ["20261227T004104Z-6ffee2f8", "59314e47df387cfc", "952b4a9"]);
+    assert.deepEqual([vase.events.length, vase.witness, vase.claim, vase.shorter, vase.replays.total, vase.cleanup], [14, ["p06", "p08", "p11"], "global-minimum", { possible: 70, replayed: 70, failed: 0 }, 112, { removed: 230, left: 0 }]);
+    assert.deepEqual([vase.reductions.map((ids) => ids.length), vase.deletions.map(({ verdict, replays }) => [verdict, replays])], [[8, 6, 4, 3], [["clean", 2], ["clean", 2], ["clean", 2]]]);
+    assert.deepEqual(vase.repairs.map(({ id, verdict }) => [id, verdict]), [["guarded-update", "fixes"], ["lock-on-read", "does-not-fix"], ["repeatable-read", "does-not-fix"], ["send-what-is-left", "regression"]]);
+    // Two pass what one would usually test, and still sell the captured vase.
+    assert.deepEqual(vase.repairs.filter(({ checks }) => checks.cleanRoom.pass && checks.ordinary.pass && checks.witness.reproduces).map(({ id }) => id), ["lock-on-read", "repeatable-read"]);
+    const { continuity, before, moment } = PUBLISHED.postgres;
+    assert.deepEqual(continuity, { marks: 17, forks: 104, same: 104, of: { application: 2, postgres: 3, connections: [6, 6] } });
+    assert.deepEqual([moment.open, moment.read["VASE"], before.map(({ version, commit, forks, same }) => [version, commit, forks, same])], ["shop-1", 1, [["C", "b1ebe39", 104, 104], ["A", "f8bc151", 104, 104]]]);
+    const { audited, checks, guest } = PUBLISHED;
+    assert.deepEqual([audited.clean, audited.reproduces, audited.continuity, audited.cleanup, audited.smoke.checksPassed], [2, 2, { marks: 17, forks: 4, same: 4 }, { removed: 14, left: 0 }, 18]);
+    assert.deepEqual([checks, guest.knownFindings, guest.packages], [{ commit: "952b4a9", tests: { passed: 551, of: 551 }, findingsFixed: 24, refusedAttempts: 32 }, 0, { alpine: 45, npm: 15 }]);
+  });
+
+  test("the two comparisons stay apart, and the three figures of the newer one are what their names say", () => {
+    const { prepared, benchmark: older, commits } = PUBLISHED;
+    assert.deepEqual([prepared.pairs.length, prepared.pairsWonByFork, prepared.replays, prepared.cleanup, commits["prepared"]], [6, 6, { total: 108, asInDiagnosis: 108 }, { removed: 325, left: 0 }, "56698dd"]);
+    assert.deepEqual([prepared.medianOfPairRatios, prepared.ratioOfMedians, prepared.preparing.ratio, older.restartOverFork], [1.79, 1.81, 1.6, 2.74]);
+    const middle = (values: number[]) => values.sort((a, b) => a - b).slice(2, 4).reduce((sum, each) => sum + each / 2, 0);
+    const hundredths = (value: number) => Math.round(value * 100) / 100;
+    assert.equal(hundredths(middle(prepared.pairs.map(({ forkMs, restartMs }) => restartMs / forkMs))), prepared.medianOfPairRatios);
+    assert.equal(hundredths(middle(prepared.pairs.map(({ restartMs }) => restartMs)) / middle(prepared.pairs.map(({ forkMs }) => forkMs))), prepared.ratioOfMedians);
+    const app = scriptOf("app", PAGE);
+    for (const said of ["An older figure, and another question.", "do not read this one as the other", "It has changed since, and this was not run again", "That is no certificate", "So this is not “no holes”", "This was tested in local containers, and not on the cluster", "No incident in production was diagnosed", "The page does not guess"]) assert.ok(app.includes(said), said);
+  });
+
   test("it says what it is, has words for every event, loads nothing and sends nothing", () => {
     assert.equal(PUBLISHED.notice, "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof");
     const app = scriptOf("app", PAGE);
@@ -283,7 +435,7 @@ describe("what is published", () => {
     for (const { events, witness, repairs } of PUBLISHED.incidents) {
       for (const { id } of events) assert.match(app, new RegExp(`\\b${id}: "`), id);
       for (const id of witness) assert.ok(app.split(`${id}: "`).length >= 3, `${id} has no explanation`);
-      if (repairs === lamp.repairs) for (const { id } of repairs) assert.ok(app.includes(`"${id}": [`), id);
+      if (repairs !== consoles.repairs) for (const { id } of repairs) assert.match(app, new RegExp(`"${id}": (?:\\["|")`), id);
     }
     assert.match(PAGE, /content="default-src 'none'; script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'sha256-[^']+'; img-src data:; base-uri 'none'; form-action 'none'"/);
     for (const banned of [/<(?:script|img|iframe|video|audio|source|embed|object)[^>]*\ssrc=/i, /<link(?![^>]*rel="icon" href="data:)/i, /@import|url\((?!#)/i, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(/, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/, /localStorage|sessionStorage|document\.cookie|indexedDB/, /<form/i, /autoplay/i, /\sstyle="/i, /\son[a-z]+="/i]) assert.doesNotMatch(PAGE, banned);
@@ -293,10 +445,16 @@ describe("what is published", () => {
 
   test("it is what the private reports give, where they are at hand", (t) => {
     const read = (path: string) => JSON.parse(readFileSync(join(ROOT, ".forklab/evidence", path), "utf8"));
-    const paths = { checkout: "live-checkout/diagnosis.json", inventory: "live-inventory/diagnosis.json", smoke: "live-smoke/smoke.json", benchmark: "live-benchmark/benchmark.json", benchmarkSmoke: "live-smoke-ecr/smoke.json" };
-    if (!Object.values(paths).every((path) => existsSync(join(ROOT, ".forklab/evidence", path)))) return t.skip("the private reports are not in this checkout");
-    const real = Object.fromEntries(Object.entries(paths).map(([name, path]) => [name, read(path)])) as unknown as Sources;
-    assert.equal(asFile(project(real)), asFile(PUBLISHED));
+    const paths = Object.entries(FOLDERS).map(([name, folder]) => [name, join(folder, RUNS.find((each) => each.name === folder)!.file)] as const);
+    if (![...paths.map(([, path]) => path), SCAN].every((path) => existsSync(join(ROOT, ".forklab/evidence", path)))) return t.skip("the private reports are not in this checkout");
+    const real = Object.fromEntries(paths.map(([name, path]) => [name, read(path)])) as unknown as Sources;
+    needAllRead(real);
+    assert.equal(asFile(project(real, read(SCAN))), asFile(PUBLISHED));
     for (const text of [PAGE, asFile(PUBLISHED)]) assertPublic("docs", text, PUBLISHED, real);
+    // One bit of a report is enough to stop the build, and so is one report in the place of another.
+    const other = copy(real);
+    other.orders.body.interventions[1].verdict = "fixes";
+    assert.throws(() => project(other, read(SCAN)), Refused);
+    assert.throws(() => needAllRead({ ...real, orders: real.ordersC }), /other conclusions than those that were read/);
   });
 });

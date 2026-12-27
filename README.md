@@ -9,31 +9,33 @@ is charged twice, and the recording holds a duplicate payment notice, the usual 
 is still charged twice. Three other events are what it takes.
 
 <!-- evidence:summary -->
-> **Recorded on real Virtax on 26 December 2026, by earlier versions of this code.** The checks of memory, disk, isolation and
+> **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** The checks of memory, disk, isolation and
 > egress passed. `checkout` went from 13 events to exactly 3, `inventory` from 12 to 4 (1-minimal), and `orders`, on a real
 > PostgreSQL, from 14 to exactly 3, where 104/104 forks had all 17 marks of the captured moment.
 > Starting again took 2.74× as long as forking when every start made its disk from the image, and 1.79× as long
 > when both arms copied a disk that was prepared once. These are two comparisons with different opponents, each of one trace on
-> one host. They are no promise for other work. All incidents are synthetic. What has changed in the code since has not run on a
-> cluster yet. The local **MOCK** provider builds state anew, and is no evidence of captured memory or of speed.
+> one host. They are no promise for other work. All incidents are synthetic. The code after its audit, `952b4a9`, ran the smoke test
+> and `orders` there, and no benchmark: both comparisons are by earlier versions. The local **MOCK** provider builds state anew, and is
+> no evidence of captured memory or of speed.
 <!-- /evidence:summary -->
 
-**[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — challenge the recorded event selections, inspect counterfactuals and candidate repairs, and compare the five measured benchmark pairs. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
+**[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — see in 30 seconds how one open PostgreSQL transaction is captured and carried into its forks, then pick events yourself, look up what was recorded for them, and compare repairs and both benchmarks. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
 
 [Watch the 2:36 hackathon demo (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v2/rewindlens-demo-v2.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2)
 
-## Recorded on real Virtax — 26 December 2026
+## Recorded on real Virtax — 26 and 27 December 2026
 
 The incidents are **synthetic, deliberately constructed fixtures**, not production incidents or customer traffic. The microVMs and the in-flight RAM snapshots are real: Virtax 0.1.21 on a dedicated 4-core Linux x86-64 host with hard disks.
 
 <!-- evidence:runs -->
 Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in
-[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Three versions made them,
-**and none of them is the code beside this file**, which has not run on a cluster yet:
+[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Four versions made them,
+and **a run says nothing about a later version**, the code beside this file included:
 
 - **A**, before the guest was hardened: `2a8493e` to `f8bc151`
 - **B**, the comparison on a prepared disk: `56698dd`
 - **C**, the hardened guest: `b1ebe39`
+- **D**, the code after its audit: `952b4a9`
 
 | Diagnosis | Version | Run | Result | Replays | Time | Cleanup |
 | - | - | - | - | -: | -: | - |
@@ -43,6 +45,8 @@ Every figure here is taken from a report of its run by [scripts/build-evidence.t
 | orders | A `f8bc151` | `20261226T221213Z-dd7c11ed` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 316.033 s | 230 removed, 0 left |
 | orders | C `b1ebe39` | `20261226T230549Z-d7f1d434` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 101.872 s | 14 removed, 0 left |
 | orders | C `b1ebe39` | `20261226T231155Z-2dbeb6c3` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 332.053 s | 230 removed, 0 left |
+| orders | D `952b4a9` | `20261227T003839Z-6b2472a0` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 107.457 s | 14 removed, 0 left |
+| orders | D `952b4a9` | `20261227T004104Z-6ffee2f8` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 353.505 s | 230 removed, 0 left |
 
 | Smoke test | Version | Run | Result | Cleanup |
 | - | - | - | - | - |
@@ -50,6 +54,7 @@ Every figure here is taken from a report of its run by [scripts/build-evidence.t
 | node, from AWS's mirror | A `a64f117` | `20261226T143954Z-f6cf7113` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
 | the PostgreSQL guest | A `f8bc151` | `20261226T215429Z-535a7c03` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
 | the PostgreSQL guest | C `b1ebe39` | `20261226T230353Z-11c9b581` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
+| the PostgreSQL guest | D `952b4a9` | `20261227T003521Z-ee412639` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
 
 ### Forking against starting again
 
@@ -98,7 +103,7 @@ node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/librar
 
 ## Demo
 
-The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its public projection can be rebuilt with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included.
+The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its centre is `orders`: an open PostgreSQL transaction in forks of a live machine, by version D. `checkout`, `inventory` and both benchmarks follow, each with the commit that made it. The page can be built again from its public projection with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included, and the build refuses any whose digest is not that of a report that was read.
 
 Needs Node 22.24.0 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
 
@@ -391,8 +396,9 @@ point. Another customer buys the last vase, the held order goes on and writes ba
 vases are sold.
 
 > **What follows is what local containers of the same machine image show.** PostgreSQL is real there, and no memory is captured:
-> every branch is a new container led to the same state. The report says so, and calls itself not live. An earlier version of
-> this code was [diagnosed on Virtax](guides/postgres-guest.md) on 26 December 2026, with the same result. This version was not yet.
+> every branch is a new container led to the same state. The report says so, and calls itself not live. On Virtax, with
+> memory captured, [three versions of this code](guides/postgres-guest.md) came to the same result, the last of them, `952b4a9`,
+> on 27 December 2026.
 
 ```bash
 npm run demo:postgres
@@ -769,10 +775,10 @@ candidates/                        repairs
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
 | **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
-| **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, and phone width. Not tried: Firefox, Safari, a screen reader |
+| **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, reduced motion, and phone width. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
-| **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-december-2026) |
-| **Not yet verified live** | **Everything that was changed after `b1ebe39`**, the newest version that ran on a cluster: the image that is held to the proven digest, the one network for a run, the way the agent tells sessions apart, and the time limit on a whole diagnosis. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`) |
+| **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
+| **Not yet verified live** | **Everything that was changed after `952b4a9`**, the newest version that ran on a cluster. Of that version, `checkout`, `inventory` and both benchmarks: their runs are by earlier ones. What only shows when something goes wrong was not provoked there: the time limit on a whole diagnosis, the refusal of another image than the proven one, and a stop halfway. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`) |
 
 ## Limitations
 
@@ -807,7 +813,7 @@ candidates/                        repairs
 ## Branches and licence
 
 What is on this branch is not on `main` before it is reviewed and merged. On 27 December 2026 `main` was at `d755fa8`. That is
-older than the versions B and C above, and has neither [SECURITY.md](SECURITY.md) nor the checks on GitHub. The judge demo that
+older than the versions B, C and D above, and has neither [SECURITY.md](SECURITY.md) nor the checks on GitHub. The judge demo that
 is online is from before this branch as well.
 
 **No licence has been chosen.** All rights are reserved, and `package.json` says `UNLICENSED`. That the code can be read here

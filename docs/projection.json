@@ -1,5 +1,5 @@
 {
-  "schema": "rewind.public-projection/1",
+  "schema": "rewind.public-projection/2",
   "notice": "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof",
   "incidents": [
     {
@@ -2071,8 +2071,1260 @@
         "sourceUnchanged": true,
         "bystanderUnchanged": true
       }
+    },
+    {
+      "id": "orders",
+      "title": "Two vases are delivered, and three are sold",
+      "synthetic": true,
+      "origin": {
+        "runId": "20261227T004104Z-6ffee2f8",
+        "startedAt": "2026-12-27T00:41:04.765Z",
+        "durationMs": 353505,
+        "sourceDigest": "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c",
+        "smokeRunId": "20261227T003521Z-ee412639"
+      },
+      "seed": 1,
+      "failure": {
+        "invariant": "no-oversell",
+        "subject": "VASE",
+        "found": 3
+      },
+      "events": [
+        {
+          "id": "p01",
+          "action": "health.checked",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "p02",
+          "action": "catalog.viewed",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "p03",
+          "action": "basket.placed",
+          "about": "O-102 PLATE 2 BOWL 1",
+          "needs": []
+        },
+        {
+          "id": "p04",
+          "action": "order.continues",
+          "about": "O-102",
+          "needs": [
+            "p03"
+          ]
+        },
+        {
+          "id": "p05",
+          "action": "stock.delivered",
+          "about": "MUG 6",
+          "needs": []
+        },
+        {
+          "id": "p06",
+          "action": "order.placed",
+          "about": "O-103 VASE 1",
+          "needs": []
+        },
+        {
+          "id": "p07",
+          "action": "health.checked",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "p08",
+          "action": "order.continues",
+          "about": "O-103",
+          "needs": [
+            "p06"
+          ]
+        },
+        {
+          "id": "p09",
+          "action": "order.placed",
+          "about": "O-103 VASE 1",
+          "needs": []
+        },
+        {
+          "id": "p10",
+          "action": "price.changed",
+          "about": "VASE 6900",
+          "needs": []
+        },
+        {
+          "id": "p11",
+          "action": "order.continues",
+          "about": "O-101",
+          "needs": []
+        },
+        {
+          "id": "p12",
+          "action": "order.placed",
+          "about": "O-104 VASE 1",
+          "needs": []
+        },
+        {
+          "id": "p13",
+          "action": "order.placed",
+          "about": "O-105 PLATE 1",
+          "needs": []
+        },
+        {
+          "id": "p14",
+          "action": "order.continues",
+          "about": "O-105",
+          "needs": [
+            "p13"
+          ]
+        }
+      ],
+      "suspended": [
+        "order O-101"
+      ],
+      "claim": "global-minimum",
+      "witness": [
+        "p06",
+        "p08",
+        "p11"
+      ],
+      "reductions": [
+        [
+          "p06",
+          "p08",
+          "p09",
+          "p10",
+          "p11",
+          "p12",
+          "p13",
+          "p14"
+        ],
+        [
+          "p06",
+          "p08",
+          "p11",
+          "p12",
+          "p13",
+          "p14"
+        ],
+        [
+          "p06",
+          "p08",
+          "p11",
+          "p12"
+        ],
+        [
+          "p06",
+          "p08",
+          "p11"
+        ]
+      ],
+      "deletions": [
+        {
+          "event": "p06",
+          "kept": [
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "p08",
+          "kept": [
+            "p06",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "p11",
+          "kept": [
+            "p06",
+            "p08"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        }
+      ],
+      "shorter": {
+        "possible": 70,
+        "replayed": 70,
+        "failed": 0
+      },
+      "steps": [
+        {
+          "id": "p06",
+          "notes": [
+            "order O-103 waits at order:O-103:stock-read, having read {\"VASE\":1}"
+          ]
+        },
+        {
+          "id": "p08",
+          "notes": [
+            "order O-103: 201 {\"order\":\"O-103\",\"status\":\"confirmed\"}"
+          ]
+        },
+        {
+          "id": "p11",
+          "notes": [
+            "order O-101: 201 {\"order\":\"O-101\",\"status\":\"confirmed\"}"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "kept": [],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p02"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p03"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p02",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p04"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p05"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p03",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p06"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p11"
+          ],
+          "verdict": "other-failure",
+          "replays": 1,
+          "reason": "stock-adds-up of MUG, found 10"
+        },
+        {
+          "kept": [
+            "p05",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p05",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07",
+            "p09"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p07",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p10",
+            "p11"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p10",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p10",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p11",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p11",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p12",
+            "p13"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p13",
+            "p14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p11"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p11",
+            "p12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p09",
+            "p10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p11",
+            "p12"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p13",
+            "p14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p11",
+            "p12",
+            "p13",
+            "p14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p09",
+            "p10",
+            "p11",
+            "p12"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p09",
+            "p10",
+            "p13",
+            "p14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p11",
+            "p12",
+            "p13",
+            "p14"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p09",
+            "p10",
+            "p11",
+            "p12",
+            "p13",
+            "p14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p02",
+            "p03",
+            "p04",
+            "p05",
+            "p06",
+            "p07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p06",
+            "p08",
+            "p09",
+            "p10",
+            "p11",
+            "p12",
+            "p13",
+            "p14"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "p01",
+            "p02",
+            "p03",
+            "p04",
+            "p05",
+            "p06",
+            "p07",
+            "p08",
+            "p09",
+            "p10",
+            "p11",
+            "p12",
+            "p13",
+            "p14"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        }
+      ],
+      "freshStart": {
+        "strict": {
+          "verdict": "invalid",
+          "reason": "p11 cannot happen: nothing was waiting at order:O-101:stock-read",
+          "skipped": []
+        },
+        "lenient": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "p11"
+          ]
+        },
+        "recorded": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "p11"
+          ]
+        }
+      },
+      "repairs": [
+        {
+          "id": "guarded-update",
+          "title": "Take the units off with one guarded UPDATE, and drop the whole order when a line gets none",
+          "hypothesis": "The number an order has read is out of date by the time it writes. Only the write itself can tell whether there is one left.",
+          "verdict": "fixes",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "lock-on-read",
+          "title": "Read the stock with SELECT … FOR UPDATE",
+          "hypothesis": "Two orders read the same number at once. With the rows locked from the read on, the second has to wait.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": true
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "repeatable-read",
+          "title": "Run every order at REPEATABLE READ",
+          "hypothesis": "PostgreSQL refuses an update of a row that changed since the transaction's snapshot, so the isolation level is enough.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": true
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "send-what-is-left",
+          "title": "Take the units off with a guarded UPDATE, and leave out a line that gets none",
+          "hypothesis": "Nothing is sold twice when the write is guarded. A customer would rather have most of an order than none of it.",
+          "verdict": "regression",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": false,
+              "reproduces": false
+            }
+          }
+        }
+      ],
+      "replays": {
+        "total": 112,
+        "byPurpose": {
+          "baseline": 2,
+          "confirm": 2,
+          "reduce": 21,
+          "recheck": 4,
+          "exact": 61,
+          "reset": 3,
+          "control": 3,
+          "intervention": 16
+        },
+        "byVerdict": {
+          "reproduces": 13,
+          "clean": 93,
+          "other-failure": 5,
+          "invalid": 1,
+          "inconclusive": 0
+        },
+        "mostAtOnce": 4
+      },
+      "cleanup": {
+        "removed": 230,
+        "left": 0
+      },
+      "isolation": {
+        "sourceUnchanged": true,
+        "bystanderUnchanged": true
+      }
     }
   ],
+  "postgres": {
+    "moment": {
+      "open": "shop-1",
+      "idle": "shop-2",
+      "statement": "SELECT sku, available FROM stock WHERE sku = ANY ($1) ORDER BY sku",
+      "read": {
+        "MUG": 12,
+        "VASE": 1
+      },
+      "written": [
+        "O-100"
+      ]
+    },
+    "continuity": {
+      "marks": 17,
+      "forks": 104,
+      "same": 104,
+      "of": {
+        "application": 2,
+        "postgres": 3,
+        "connections": [
+          6,
+          6
+        ]
+      }
+    },
+    "unrepaired": {
+      "witness": {
+        "pass": false,
+        "reproduces": true
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false
+      },
+      "cleanRoom": {
+        "pass": false,
+        "reproduces": false
+      }
+    },
+    "before": [
+      {
+        "version": "C",
+        "commit": "b1ebe39",
+        "runId": "20261226T231155Z-2dbeb6c3",
+        "startedAt": "2026-12-26T23:11:55.300Z",
+        "forks": 104,
+        "same": 104
+      },
+      {
+        "version": "A",
+        "commit": "f8bc151",
+        "runId": "20261226T221213Z-dd7c11ed",
+        "startedAt": "2026-12-26T22:12:13.139Z",
+        "forks": 104,
+        "same": 104
+      }
+    ]
+  },
+  "audited": {
+    "origin": {
+      "runId": "20261227T003839Z-6b2472a0",
+      "startedAt": "2026-12-27T00:38:39.804Z",
+      "durationMs": 107457,
+      "sourceDigest": "1080a096cc9a2feb99d482d631a33217feac20a8429341364b73e86aca9b2f47",
+      "smokeRunId": "20261227T003521Z-ee412639"
+    },
+    "clean": 2,
+    "reproduces": 2,
+    "continuity": {
+      "marks": 17,
+      "forks": 4,
+      "same": 4
+    },
+    "smoke": {
+      "runId": "20261227T003521Z-ee412639",
+      "startedAt": "2026-12-27T00:35:22.032Z",
+      "sourceDigest": "b5b8b2b55eb755bba82c20fb07aeeb38d4dfa741e96a76888a376e8dd7e7b965",
+      "proofs": {
+        "memory": "passed",
+        "disk": "passed",
+        "isolation": "passed",
+        "egress": "passed"
+      },
+      "checksPassed": 18,
+      "counters": {
+        "before": [
+          7,
+          7,
+          7
+        ],
+        "after": [
+          7,
+          12,
+          7
+        ]
+      },
+      "cleanup": {
+        "removed": 8,
+        "left": 0
+      }
+    },
+    "cleanup": {
+      "removed": 14,
+      "left": 0
+    }
+  },
   "smoke": {
     "runId": "20261226T130609Z-d461a94f",
     "startedAt": "2026-12-26T13:06:10.658Z",
@@ -2098,6 +3350,75 @@
     },
     "cleanup": {
       "removed": 8,
+      "left": 0
+    }
+  },
+  "prepared": {
+    "origin": {
+      "runId": "20261226T223006Z-07c382ad",
+      "startedAt": "2026-12-26T22:30:06.290Z",
+      "durationMs": 894277,
+      "sourceDigest": "89798a76ea571889963636fe80f602a04c7002699c23ac4c19b065903a43189e",
+      "smokeRunId": "20261226T215429Z-535a7c03"
+    },
+    "incident": "payouts",
+    "workload": 1000000,
+    "unit": "journal entries",
+    "parallel": 2,
+    "pairs": [
+      {
+        "first": "fork",
+        "forkMs": 41544.4,
+        "restartMs": 73495.3
+      },
+      {
+        "first": "restart",
+        "forkMs": 41483.6,
+        "restartMs": 76188.9
+      },
+      {
+        "first": "fork",
+        "forkMs": 42365.3,
+        "restartMs": 76089.3
+      },
+      {
+        "first": "restart",
+        "forkMs": 40360.8,
+        "restartMs": 76099.9
+      },
+      {
+        "first": "fork",
+        "forkMs": 39380.9,
+        "restartMs": 67386.5
+      },
+      {
+        "first": "restart",
+        "forkMs": 41114.6,
+        "restartMs": 73585.2
+      }
+    ],
+    "medianMs": {
+      "fork": 41299.1,
+      "restart": 74837.3
+    },
+    "medianOfPairRatios": 1.79,
+    "ratioOfMedians": 1.81,
+    "pairsWonByFork": 6,
+    "preparing": {
+      "ms": 82745.1,
+      "removingMs": 186.7,
+      "eachReplayMs": {
+        "fork": 6096,
+        "restart": 9736.6
+      },
+      "ratio": 1.6
+    },
+    "replays": {
+      "total": 108,
+      "asInDiagnosis": 108
+    },
+    "cleanup": {
+      "removed": 325,
       "left": 0
     }
   },
@@ -2167,5 +3488,37 @@
       "removed": 282,
       "left": 0
     }
+  },
+  "guest": {
+    "scanner": "Trivy 0.77.0",
+    "scannedAt": "2026-12-26T23:03:35.597Z",
+    "packages": {
+      "alpine": 45,
+      "npm": 15
+    },
+    "knownFindings": 0
+  },
+  "checks": {
+    "commit": "952b4a9",
+    "tests": {
+      "passed": 551,
+      "of": 551
+    },
+    "findingsFixed": 24,
+    "refusedAttempts": 32
+  },
+  "commits": {
+    "checkout": "0ccf295",
+    "inventory": "0ccf295",
+    "smoke": "2a8493e",
+    "orders": "952b4a9",
+    "ordersC": "b1ebe39",
+    "ordersA": "f8bc151",
+    "reproduction": "952b4a9",
+    "ordersSmoke": "952b4a9",
+    "prepared": "56698dd",
+    "preparedSmoke": "f8bc151",
+    "benchmark": "a64f117",
+    "benchmarkSmoke": "a64f117"
   }
 }

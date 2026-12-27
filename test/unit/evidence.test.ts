@@ -39,16 +39,18 @@ test("the figures follow from the pairs, and the three ratios are told apart", (
   assert.match(WRITTEN["prepared"]!, /\*\*1\.79×\*\* is the median of the ratios of the pairs[^]*1\.81× is the ratio of the two medians[^]*1\.60× is what is left for each replay/);
   const cold = run(EVIDENCE, "benchmark", "live-benchmark");
   assert.deepEqual([cold.figures!.ratioOfMedians, cold.figures!.pairsWonByFork, cold.replays], [2.74, 5, { made: 90, asTheDiagnosis: 90 }]);
-  const orders = run(EVIDENCE, "diagnosis", "live-v3-hardening-orders");
-  assert.deepEqual([orders.runId, orders.events, orders.witness, orders.claim, orders.shorterReplayed, orders.replays, orders.marks, orders.cleanup], ["20261226T231155Z-2dbeb6c3", 14, 3, "global-minimum", 70, 112, { forks: 104, same: 104, marks: 17 }, { removed: 230, left: 0 }]);
+  const orders = run(EVIDENCE, "diagnosis", "live-v3-audit-orders");
+  assert.deepEqual([orders.runId, orders.version, orders.commit, orders.events, orders.witness, orders.claim, orders.shorterReplayed, orders.replays, orders.marks, orders.cleanup], ["20261227T004104Z-6ffee2f8", "D", "952b4a9", 14, 3, "global-minimum", 70, 112, { forks: 104, same: 104, marks: 17 }, { removed: 230, left: 0 }]);
 });
 
 test("what is recorded is called recorded, by which version, and nothing is said of the code beside it", () => {
   for (const { version, commit } of EVIDENCE.runs) assert.ok(version in EVIDENCE.versions && /^[0-9a-f]{7}$/.test(commit));
-  assert.match(WRITTEN["summary"]!, /by earlier versions of this code/);
-  assert.match(WRITTEN["runs"]!, /none of them is the code beside this file/);
+  assert.match(WRITTEN["summary"]!, /each by the version named below/);
+  assert.match(WRITTEN["summary"]!, /`952b4a9`, ran the smoke test\n> and `orders` there, and no benchmark: both comparisons are by earlier versions/);
+  assert.match(WRITTEN["runs"]!, /a run says nothing about a later version\*\*, the code beside this file included/);
   assert.match(WRITTEN["guest"]!, /That is no proof that it has no holes/);
-  for (const text of [WRITTEN["summary"]!, WRITTEN["runs"]!, WRITTEN["guest"]!, WRITTEN["prepared"]!]) assert.match(text, /not run on a|has not been run again/);
+  assert.match(WRITTEN["guest"]!, /What a version has not run on a cluster is not shown there by an earlier one/);
+  assert.match(WRITTEN["prepared"]!, /has not been run again/);
 });
 
 test("nothing is public but numbers, run ids, and words that are written down here", () => {
@@ -84,5 +86,7 @@ test("it is what the private reports give, where they are at hand", (t) => {
   const changed = structuredClone(reports) as Record<string, any>;
   changed["live-v3-pristine-full"].evidence.samples[0].totalMs = 1;
   assert.throws(() => projectEvidence(changed, scan), /not intact/);
+  // Nor one that is whole and live, and that nobody has read.
+  assert.throws(() => projectEvidence({ ...reports, "live-v3-audit-orders": reports["live-v3-hardening-orders"]! }, scan), /other conclusions than those that were read/);
   assert.throws(() => projectEvidence(reports, { ...scan, Metadata: { RepoDigests: ["another"] } }), /the scan is of another image/);
 });

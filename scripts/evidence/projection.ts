@@ -11,7 +11,7 @@ import { digestOf } from "../../src/core/canonical.ts";
 import { incidentIds } from "../../src/incidents/index.ts";
 import { outcomeOf, type SmokeEvidence } from "../../src/live/smoke.ts";
 import type { CleanupReceipt } from "../../src/providers/provider.ts";
-import { Refused } from "../demo/projection.ts";
+import { instant, need, Refused, runId } from "../demo/forms.ts";
 
 export { Refused };
 
@@ -19,45 +19,51 @@ export const SCHEMA = "rewind.public-evidence/1";
 export const NOTICE = "Figures of recorded live runs, taken from private reports that are not public. They hold for the version, host, trace and configuration of their run. This is no signed proof.";
 
 /**
- * Which code made what. The reports name no commit: these are the ones that were current at the time of each run. None of
- * them is the code beside this file.
+ * Which code made what. The reports name no commit: these are the ones that were current at the time of each run. A run says
+ * nothing about a later one.
  */
 export const VERSIONS = {
   A: { commits: "2a8493e to f8bc151", what: "before the guest was hardened" },
   B: { commits: "56698dd", what: "the comparison on a prepared disk" },
   C: { commits: "b1ebe39", what: "the hardened guest" },
+  D: { commits: "952b4a9", what: "the code after its audit" },
 } as const;
 export type Version = keyof typeof VERSIONS;
 
-/** Every run that is cited, with the folder of its report under .forklab/evidence. */
-export const RUNS: readonly { readonly name: string; readonly version: Version; readonly commit: string; readonly file: "smoke.json" | "diagnosis.json" | "benchmark.json"; readonly image: "node" | "node, from AWS's mirror" | "the PostgreSQL guest" }[] = [
-  { name: "live-smoke", version: "A", commit: "2a8493e", file: "smoke.json", image: "node" },
-  { name: "live-smoke-ecr", version: "A", commit: "a64f117", file: "smoke.json", image: "node, from AWS's mirror" },
-  { name: "live-v3-smoke", version: "A", commit: "f8bc151", file: "smoke.json", image: "the PostgreSQL guest" },
-  { name: "live-v3-hardening-smoke", version: "C", commit: "b1ebe39", file: "smoke.json", image: "the PostgreSQL guest" },
-  { name: "live-checkout", version: "A", commit: "0ccf295", file: "diagnosis.json", image: "node" },
-  { name: "live-inventory", version: "A", commit: "0ccf295", file: "diagnosis.json", image: "node" },
+export interface CitedRun {
+  /** The folder of its report under .forklab/evidence. */
+  readonly name: string;
+  readonly version: Version;
+  readonly commit: string;
+  readonly file: "smoke.json" | "diagnosis.json" | "benchmark.json";
+  readonly image: "node" | "node, from AWS's mirror" | "the PostgreSQL guest";
+  /** Of the conclusions that were read before they were cited. A report with any other is refused, however well it is sealed. */
+  readonly digest?: string;
+}
+
+/** Every run that is cited. */
+export const RUNS: readonly CitedRun[] = [
+  { name: "live-smoke", version: "A", commit: "2a8493e", file: "smoke.json", image: "node", digest: "4cd063c77758ac972c232f261e2cfb155eb22df098f354be0f3d824a7d2338d9" },
+  { name: "live-smoke-ecr", version: "A", commit: "a64f117", file: "smoke.json", image: "node, from AWS's mirror", digest: "d8482e33a4bef60a4a3601c701a37882d8af63961a557a00c80a77a337f36895" },
+  { name: "live-v3-smoke", version: "A", commit: "f8bc151", file: "smoke.json", image: "the PostgreSQL guest", digest: "386f831432c168878b0941da70d780df6b48800d770c5b0eb8f99d9ded68fdc3" },
+  { name: "live-v3-hardening-smoke", version: "C", commit: "b1ebe39", file: "smoke.json", image: "the PostgreSQL guest", digest: "424dc02f616c625a94d89d3d7062a18cb1b2eec79d48f3a478d9d95866385058" },
+  { name: "live-checkout", version: "A", commit: "0ccf295", file: "diagnosis.json", image: "node", digest: "9c44724869d72e7b8f2881da6b5aaf71e90c232e719fbd159f29aee2d5c9f0a7" },
+  { name: "live-inventory", version: "A", commit: "0ccf295", file: "diagnosis.json", image: "node", digest: "b284ea1f1c3bbb5617af2919b59849ce739dbc9a9a158398338ffeddde0cfe4f" },
   { name: "live-inventory-budget", version: "A", commit: "0ccf295", file: "diagnosis.json", image: "node" },
-  { name: "live-v3-orders", version: "A", commit: "f8bc151", file: "diagnosis.json", image: "the PostgreSQL guest" },
+  { name: "live-v3-orders", version: "A", commit: "f8bc151", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "a8846027e160486c07c61cdc2e470b5f55a8fe697fd534fac45767a152a1fed3" },
   { name: "live-v3-hardening-reproduce", version: "C", commit: "b1ebe39", file: "diagnosis.json", image: "the PostgreSQL guest" },
-  { name: "live-v3-hardening-orders", version: "C", commit: "b1ebe39", file: "diagnosis.json", image: "the PostgreSQL guest" },
+  { name: "live-v3-hardening-orders", version: "C", commit: "b1ebe39", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "472ddc147990e70ea3a7ab4fd16def521d8bac05d211c6845dc66589564d6d8a" },
+  { name: "live-v3-audit-smoke", version: "D", commit: "952b4a9", file: "smoke.json", image: "the PostgreSQL guest", digest: "b5b8b2b55eb755bba82c20fb07aeeb38d4dfa741e96a76888a376e8dd7e7b965" },
+  { name: "live-v3-audit-reproduce", version: "D", commit: "952b4a9", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "1080a096cc9a2feb99d482d631a33217feac20a8429341364b73e86aca9b2f47" },
+  { name: "live-v3-audit-orders", version: "D", commit: "952b4a9", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c" },
   { name: "live-benchmark-pilot", version: "A", commit: "a64f117", file: "benchmark.json", image: "node" },
   { name: "live-benchmark-inconclusive", version: "A", commit: "a64f117", file: "benchmark.json", image: "node" },
   { name: "live-benchmark-retry-inconclusive", version: "A", commit: "a64f117", file: "benchmark.json", image: "node" },
-  { name: "live-benchmark", version: "A", commit: "a64f117", file: "benchmark.json", image: "node, from AWS's mirror" },
+  { name: "live-benchmark", version: "A", commit: "a64f117", file: "benchmark.json", image: "node, from AWS's mirror", digest: "77fffcbb6fcd1ec9a910d06b9ef6a01748359ad710e1a61dda66a9034c42b262" },
   { name: "live-v3-pristine-pilot", version: "B", commit: "56698dd", file: "benchmark.json", image: "the PostgreSQL guest" },
-  { name: "live-v3-pristine-full", version: "B", commit: "56698dd", file: "benchmark.json", image: "the PostgreSQL guest" },
+  { name: "live-v3-pristine-full", version: "B", commit: "56698dd", file: "benchmark.json", image: "the PostgreSQL guest", digest: "89798a76ea571889963636fe80f602a04c7002699c23ac4c19b065903a43189e" },
 ];
 
-const need: (holds: boolean, otherwise: string) => asserts holds = (holds, otherwise) => {
-  if (!holds) throw new Refused(otherwise);
-};
-const matching = (form: RegExp) => (value: unknown): string => {
-  need(typeof value === "string" && form.test(value), "a run id or a time does not have the expected form");
-  return value;
-};
-const runId = matching(/^\d{8}T\d{6}Z-[0-9a-f]{8}$/);
-const instant = matching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/);
 const number = (value: unknown): number => {
   need(typeof value === "number" && Number.isFinite(value) && value >= 0, "a figure is no number");
   return value;
@@ -101,7 +107,7 @@ function diagnosisOf(report: DiagnosisReport) {
   };
 }
 
-function benchmarkOf(report: BenchmarkReport | PreparedBenchmarkReport) {
+export function benchmarkOf(report: BenchmarkReport | PreparedBenchmarkReport) {
   const { run, body, evidence } = report;
   const prepared = body.schema === "rewind.prepared-benchmark/1" ? (evidence as PreparedBenchmarkReport["evidence"]) : null;
   need(isIntactBenchmark(report as BenchmarkReport) && body.provider.live && body.provider.kind === "virtax", "a benchmark is not intact, or not live");
@@ -147,7 +153,7 @@ export function figuresOf(pairs: readonly { readonly forkMs: number; readonly re
   };
 }
 
-/** The image that version C ran in. It is public, and so is its digest. */
+/** The image that versions C and D ran in. It is public, and so is its digest. */
 export const GUEST = "ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5";
 export const SCAN = "v3-security/hardening/trivy-published-amd64.json";
 /** What the scanner writes, as far as it is read here. */
@@ -157,7 +163,7 @@ export interface Scan {
   readonly Metadata: { readonly RepoDigests?: readonly string[] };
   readonly Results?: readonly { readonly Type?: string; readonly Packages?: readonly unknown[]; readonly Vulnerabilities?: readonly unknown[] }[];
 }
-function scanOf(scan: Scan) {
+export function scanOf(scan: Scan) {
   need(scan.Metadata.RepoDigests?.includes(GUEST) === true, "the scan is of another image");
   const packages = (type: string) => scan.Results?.find((each) => each.Type === type)?.Packages?.length;
   const scanner = scan.Trivy?.Version;
@@ -176,14 +182,26 @@ export interface PublicEvidence {
   readonly guest: ReturnType<typeof scanOf>;
 }
 
+/** Whether a report is the one that was read. The message names the folder and nothing out of it. */
+export function needRead(name: string, report: Report): void {
+  const run = RUNS.find((each) => each.name === name);
+  need(run?.digest !== undefined && run.digest === report.digest, `the report in ${name} has other conclusions than those that were read. Read it, and then write its digest into scripts/evidence/projection.ts`);
+}
+
+/** Versions C and D ran in the published image, which is the one that was scanned. */
+export function needGuest(version: Version, report: Report): void {
+  if (version !== "C" && version !== "D") return;
+  need(((report as SmokeEvidence).body.image ?? (report as DiagnosisReport).run.image?.reference) === GUEST, `a run of version ${version} was in another image`);
+}
+
 /** From the reports, by the name of their folder. */
 export function projectEvidence(reports: Readonly<Record<string, Report>>, scan: Scan): PublicEvidence {
-  const runs = RUNS.map(({ name, version, commit, file, image }): PublicRun => {
+  const runs = RUNS.map(({ name, version, commit, file, image, digest }): PublicRun => {
     const report = reports[name];
     need(report !== undefined, "a report is missing");
-    // What ran in the published image is what was scanned.
-    if (version === "C") need(((report as SmokeEvidence).body.image ?? (report as DiagnosisReport).run.image?.reference) === GUEST, "a run of version C was in another image");
+    needGuest(version, report);
     const taken = file === "smoke.json" ? smokeOf(report as SmokeEvidence) : file === "diagnosis.json" ? diagnosisOf(report as DiagnosisReport) : benchmarkOf(report as BenchmarkReport);
+    if (digest !== undefined) needRead(name, report);
     return { name, version, commit, image, ...taken };
   });
   return { schema: SCHEMA, notice: NOTICE, synthetic: true, versions: VERSIONS, runs, guest: scanOf(scan) };

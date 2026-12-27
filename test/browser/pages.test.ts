@@ -77,9 +77,9 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
   test("the check that the next tests rest on finds what it looks for", async (t) => {
     const [bad] = await files(t, { "bad.html": `<!doctype html><title>x</title><body style="background:#fff"><h1>One</h1><h3>Three</h3><p id="a" style="color:#999">pale</p><p id="a" aria-labelledby="nobody">x</p>
       <div style="background:linear-gradient(#fff,#000)">on a pattern</div><button></button><button style="width:9px;height:9px;padding:0;overflow:hidden">x</button>
-      <div style="width:90px;overflow:auto;white-space:nowrap">much too long for a box as narrow as this one</div><div style="width:3000px">wide</div>` });
+      <div style="width:90px;overflow:auto;white-space:nowrap">much too long for a box as narrow as this one</div><div style="width:3000px">wide</div><div style="width:40px;background:#fff"><span>unbreakable</span></div>` });
     const found = (await (await browser.open(bad!)).evaluate<string[]>(AUDIT)).join("\n");
-    for (const each of [/h1 is followed by h3/, /contrast of only 2\.8\d: <p> a/, /contrast of only 1\.00: <div> on a pattern/, /two elements have the id a/, /labelled by nothing/, /has no name: <button>/, /smaller than 24 by 24: <button> x/, /cannot be reached with the keyboard: <div> much too long/, /wider than the window/]) assert.match(found, each);
+    for (const each of [/h1 is followed by h3/, /contrast of only 2\.8\d: <p> a/, /contrast of only 1\.00: <div> on a pattern/, /two elements have the id a/, /labelled by nothing/, /has no name: <button>/, /smaller than 24 by 24: <button> x/, /cannot be reached with the keyboard: <div> much too long/, /reaches out of its card: <span> unbreakable/, /wider than the window/]) assert.match(found, each);
   });
 
   for (const [name, options] of [["a desktop", {}], ["a dark desktop", { dark: true }], ["a phone", PHONE], ["a dark phone", { ...PHONE, dark: true }]] as const) {
@@ -88,6 +88,11 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
       await Promise.all([viewer, demo].map((page) => page.evaluate("for (const each of document.querySelectorAll('details')) each.open = true")));
       // Each card and each repair has its own colours and headings.
       await demo.evaluate("document.querySelector('#choices button').click(), document.querySelector('#repairs button').click()");
+      // The other half of what can be switched: a story at its end, the other tests of the repairs, and answers of another kind.
+      const other = await browser.open(DEMO, options);
+      await other.evaluate(`document.querySelectorAll('details').forEach((each) => (each.open = true)), document.querySelector('#stage .ticks button:last-child').click(), document.querySelector('#board-switch [data-view=captured]').click(), document.querySelectorAll('.lab').forEach((each) => each.querySelector('input').click())`);
+      assert.deepEqual(await other.evaluate(AUDIT), []);
+      quiet(other);
       assert.deepEqual({ empty: await empty.evaluate(AUDIT), viewer: await viewer.evaluate(AUDIT), demo: await demo.evaluate(AUDIT) }, { empty: [], viewer: [], demo: [] });
       for (const page of [empty, viewer, demo]) quiet(page);
     });
@@ -184,6 +189,146 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
       stops.add(stop);
     }
     assert.ok(stops.size > 20, String(stops.size));
+    quiet(page);
+  });
+
+  const told = (page: Page) => page.evaluate<{ step: string | null; title: string; button: string; live: string; now: string[] }>(`(() => { const stage = document.getElementById("stage"); return {
+    step: stage.dataset.step ?? null, title: stage.querySelector(".tells h3").textContent, button: stage.querySelector(".tells .main").textContent, live: stage.querySelector("[aria-live]").getAttribute("aria-live"),
+    now: [...stage.querySelectorAll(".ticks [aria-current=step]")].map((each) => each.getAttribute("aria-label")) }; })()`);
+  /** The page asks for its own pauses. They are written down, and are over at once. */
+  const FAST = `window.asked = []; { const real = window.setTimeout; window.setTimeout = (work, ms, ...rest) => (window.asked.push(ms), real(work, ms === 5000 ? 60 : ms, ...rest)); }`;
+
+  test("the story of the open transaction takes 30 seconds, tells six steps, and is not read out over the reader", async () => {
+    const page = await browser.open(DEMO, { calm: false });
+    const { step, title, button } = await told(page);
+    assert.deepEqual([step, title, button], [null, "One captured moment, and all that came of it.", "Play, 30 s"]);
+    await page.evaluate(`${FAST} window.titles = []; new MutationObserver(() => { const now = document.querySelector("#stage .tells h3").textContent; if (window.titles.at(-1) !== now) window.titles.push(now); }).observe(document.querySelector("#stage .tells h3"), { childList: true, characterData: true, subtree: true });`);
+    // It is on the screen already: at this speed the page would not have come to it, and the story stops when nobody sees it.
+    await page.evaluate("document.getElementById('stage').scrollIntoView({ behavior: 'instant' }), document.getElementById('see').focus({ preventScroll: true })");
+    await page.press("Enter");
+    // The button that pauses it has the focus, wherever it was started.
+    assert.equal(await focused(page), "Pause");
+    assert.equal((await told(page)).live, "off");
+    await page.until(`document.querySelector("#stage .tells .main").textContent === "Play again"`);
+    assert.deepEqual(await page.evaluate("window.titles"), ["An order is caught in the middle.", "The whole machine is captured.", "Every fork goes on with that transaction.", "Same moment, different events.", "A restart loses the bug.", "Exact, with a repair that holds."]);
+    assert.equal(await page.evaluate("window.asked.filter((ms) => ms === 5000).length * 5"), 30);
+    assert.deepEqual([(await told(page)).step, (await told(page)).live], ["6", "polite"]);
+    const words = await page.evaluate<string>("document.getElementById('stage').innerText");
+    for (const said of [/104 of 104 forks|17 marks/, /70 \/ 70/, /1 \/ 4/, /idle in transaction/, /VASE 1 left/]) assert.match(words, said);
+    quiet(page);
+  });
+
+  test("the story waits when it is told to, goes step by step with the keyboard, and does not move for those who want none of it", async () => {
+    const page = await browser.open(DEMO, { calm: false });
+    await page.evaluate("document.getElementById('see').focus()");
+    await page.press("Enter");
+    await page.until("(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(document.querySelector('#stage .tells').getBoundingClientRect())");
+    assert.deepEqual([(await told(page)).step, (await told(page)).button, (await told(page)).live], ["1", "Pause", "off"]);
+    await page.press("Space");
+    assert.deepEqual([(await told(page)).step, (await told(page)).button, (await told(page)).live], ["1", "Go on", "polite"]);
+    // The same with the button beside it: on its own it is silent again, until somebody stops it.
+    await page.press("Space");
+    assert.deepEqual([(await told(page)).button, (await told(page)).live], ["Pause", "off"]);
+    await page.press("Space");
+    assert.deepEqual([(await told(page)).button, (await told(page)).live], ["Go on", "polite"]);
+    await page.press("Tab");
+    assert.equal(await focused(page), "Step on");
+    await page.press("Enter");
+    assert.deepEqual([(await told(page)).step, (await told(page)).now], ["2", ["Step 2 of 6: The whole machine is captured."]]);
+    await page.press("Tab");
+    for (let count = 0; count < 5; count++) await page.press("Tab");
+    assert.match(await focused(page), /^Step 6 of 6/);
+    await page.press("Space");
+    assert.deepEqual([(await told(page)).step, (await told(page)).button], ["6", "Play again"]);
+    // Every part of the drawing is there without a story, and nothing in it moves by itself.
+    const still = await browser.open(DEMO);
+    const moving = "document.getAnimations().filter((each) => each.playState === 'running' && each.effect.getComputedTiming().duration > 1).length";
+    assert.equal(await still.evaluate(`[...document.querySelectorAll("#stage .origin, #stage .lanes, #stage .fresh, #stage .tried")].every((each) => each.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))`), true);
+    await still.evaluate("document.querySelector('#stage .ticks button:nth-child(4)').click()");
+    assert.deepEqual([(await told(still)).step, await still.evaluate("document.getElementById('stage').classList.contains('live')"), await still.evaluate(moving)], ["4", false, 0]);
+    quiet(page);
+    quiet(still);
+  });
+
+  for (const [name, options] of [["a desktop", {}], ["a phone", PHONE]] as const) {
+    test(`on ${name} the events of the open transaction can be picked, and each answer says what kind it is`, async () => {
+      const page = await browser.open(DEMO, options);
+      const answer = () => page.evaluate<string[]>("[...document.querySelectorAll('#lab-orders .says [role=status] > *')].map((each) => each.textContent)");
+      const press = async (selector: string, key = "Space") => {
+        await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+        await page.press(key);
+      };
+      const box = (id: string) => `#lab-orders li:nth-child(${Number(id.slice(1))}) input`;
+      assert.deepEqual((await answer()).slice(0, 2), ["Recorded", "Sold twice"]);
+      await press("#lab-orders .pushes button:nth-child(2)", "Enter");
+      assert.deepEqual((await answer()).slice(0, 2), ["Recorded", "Not sold twice"]);
+      // An event that needs another, and the way out of it that the page offers.
+      await press(box("p08"));
+      const [kind, title, why] = await answer();
+      assert.deepEqual([kind, title], ["Cannot happen", "Not a possible story"]);
+      assert.match(why!, /p08 needs p06.*never tried/);
+      await press("#lab-orders .says .push", "Enter");
+      assert.equal(await focused(page), (await answer())[1]);
+      assert.equal(await page.evaluate(`document.querySelector('${box("p06")}').checked`), true);
+      await press(box("p11"));
+      assert.deepEqual((await answer()).slice(0, 2), ["Recorded", "Sold twice"]);
+      assert.match(await page.evaluate("document.querySelector('#lab-orders .best').textContent"), /You found it: 3 events\. All 70 shorter selections were replayed too, and none still sells/);
+      // The three are in it, and the page still does not say what nobody has seen.
+      await press(box("p13"));
+      assert.deepEqual(await answer(), ["Not tried", "Nobody tried this", "No recorded replay has exactly these 4 events, so there is no answer. This page does not guess."]);
+      await press("#lab-orders .says .push", "Enter");
+      assert.equal((await answer())[0], "Recorded");
+      quiet(page);
+    });
+  }
+
+  test("three of the four repairs look fixed, and one holds on the captured moment", async () => {
+    const page = await browser.open(DEMO, PHONE);
+    const board = () => page.evaluate<{ sum: string; says: string[] }>("({ sum: document.getElementById('sum').textContent, says: [...document.querySelectorAll('#board li')].map((each) => each.querySelector('b').textContent + ': ' + each.querySelector('.says').textContent) })");
+    const usual = await board();
+    assert.equal(usual.sum, "3 of 4 look fixed.");
+    assert.equal(usual.says.filter((each) => each.endsWith(": Looks fixed")).length, 3);
+    await page.evaluate("document.querySelector('#board-switch [data-view=captured]').focus()");
+    await page.press("Enter");
+    const captured = await board();
+    assert.equal(captured.sum, "1 of 4 holds.");
+    assert.deepEqual(captured.says.map((each) => each.split(": ").at(-1)), ["Holds", "Still sold twice", "Still sold twice", "Breaks something else"]);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#board-switch button')].map((each) => each.getAttribute('aria-pressed'))"), ["false", "true"]);
+    assert.equal(await focused(page), "The captured moment");
+    quiet(page);
+  });
+
+  test("light and dark can be chosen, start as the system has them, and leave nothing behind", async () => {
+    const page = await browser.open(DEMO, { dark: true });
+    const look = () => page.evaluate<{ name: string; dark: boolean }>(`(() => { const probe = new OffscreenCanvas(1, 1).getContext("2d"); probe.fillStyle = getComputedStyle(document.body).backgroundColor; probe.fillRect(0, 0, 1, 1); const [r, g, b] = probe.getImageData(0, 0, 1, 1).data; return { name: document.getElementById("theme").getAttribute("aria-label"), dark: r + g + b < 384 }; })()`);
+    assert.deepEqual(await look(), { name: "Use light colours", dark: true });
+    await page.evaluate("document.getElementById('theme').focus()");
+    await page.press("Enter");
+    assert.deepEqual(await look(), { name: "Use dark colours", dark: false });
+    // Chosen against the system: every text can still be read.
+    assert.deepEqual(await page.evaluate(AUDIT), []);
+    assert.deepEqual(await page.evaluate("[localStorage.length, sessionStorage.length, document.cookie]"), [0, 0, ""]);
+    quiet(page);
+  });
+
+  test("the demo can be gone through with the keyboard alone, and shows where one is", async () => {
+    const page = await browser.open(DEMO);
+    const stops = new Set<string>();
+    let ended = false;
+    for (let count = 0; count < 260; count++) {
+      await page.press("Tab");
+      const stop = await focused(page);
+      if (stop === "nothing") {
+        ended = true;
+        break;
+      }
+      assert.notEqual(stop, "");
+      const outline = await page.evaluate<boolean>("(() => { const seen = (each) => getComputedStyle(each).outlineStyle !== 'none'; return seen(document.activeElement) || seen(document.activeElement.closest('label') ?? document.activeElement); })()");
+      assert.equal(outline, true, `${stop} does not show that it has the focus`);
+      stops.add(stop);
+    }
+    assert.ok(ended && stops.size > 60, String(stops.size));
+    for (const wanted of ["see", "Play, 30 s", "The captured moment"]) assert.ok(stops.has(wanted), wanted);
     quiet(page);
   });
 

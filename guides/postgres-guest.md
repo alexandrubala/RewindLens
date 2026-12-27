@@ -4,20 +4,23 @@ The incident `orders` needs PostgreSQL beside Node in its machines. This is how 
 to use it, and the order in which to show it there.
 
 <!-- evidence:guest -->
-**Version C (`b1ebe39`) ran on Virtax on 26 December 2026**, in the published image for x86-64:
+**Version D (`952b4a9`) ran on Virtax on 27 December 2026**, in the published image for x86-64:
 
 ```text
 ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5
 ```
 
-Its smoke test passed (`20261226T230353Z-11c9b581`), `reproduce` found the captured moment clean and the failure from it, each 2 times
-(`20261226T230549Z-d7f1d434`), and `orders` was diagnosed (`20261226T231155Z-2dbeb6c3`): 14 events to exactly 3, with all 70 shorter
+Its smoke test passed (`20261227T003521Z-ee412639`), `reproduce` found the captured moment clean and the failure from it, each 2 times
+(`20261227T003839Z-6b2472a0`), and `orders` was diagnosed (`20261227T004104Z-6ffee2f8`): 14 events to exactly 3, with all 70 shorter
 selections that can happen replayed. 104/104 forks had all 17 marks of the captured moment. 112 replays, 230 resources removed, 0 left.
 
 **Trivy 0.77.0 knew of nothing in that image on 2026-12-26**, in 45 packages of Alpine and 15 of npm. That is no proof that it has no holes.
 
-The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent in this repository has changed since, and
-has not run on a cluster yet. The image has not: the agent comes in with the machine's command.
+Versions C (`b1ebe39`, `20261226T231155Z-2dbeb6c3`) and A (`f8bc151`, `20261226T221213Z-dd7c11ed`) had come to the same conclusions before, each with an
+agent of its own. Nothing else in the conclusions of the three differs, and so nothing else in what their digests cover.
+
+The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent comes in with the machine's command,
+so a change to it needs no other image. What a version has not run on a cluster is not shown there by an earlier one.
 <!-- /evidence:guest -->
 
 ## What is in it

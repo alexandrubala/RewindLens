@@ -14,6 +14,10 @@
     "C": {
       "commits": "b1ebe39",
       "what": "the hardened guest"
+    },
+    "D": {
+      "commits": "952b4a9",
+      "what": "the code after its audit"
     }
   },
   "runs": [
@@ -273,6 +277,97 @@
       "runId": "20261226T231155Z-2dbeb6c3",
       "startedAt": "2026-12-26T23:11:55.300Z",
       "durationMs": 332053,
+      "incident": "orders",
+      "outcome": "diagnosed",
+      "claim": "global-minimum",
+      "events": 14,
+      "witness": 3,
+      "shorterReplayed": 70,
+      "budget": 400,
+      "parallel": 4,
+      "replays": 112,
+      "byVerdict": {
+        "clean": 93,
+        "reproduces": 13
+      },
+      "repairs": [
+        "fixes",
+        "does-not-fix",
+        "does-not-fix",
+        "regression"
+      ],
+      "marks": {
+        "forks": 104,
+        "same": 104,
+        "marks": 17
+      },
+      "cleanup": {
+        "removed": 230,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v3-audit-smoke",
+      "version": "D",
+      "commit": "952b4a9",
+      "image": "the PostgreSQL guest",
+      "kind": "smoke",
+      "runId": "20261227T003521Z-ee412639",
+      "startedAt": "2026-12-27T00:35:22.032Z",
+      "proofs": [
+        "memory",
+        "disk",
+        "isolation",
+        "egress"
+      ],
+      "checksPassed": 18,
+      "cleanup": {
+        "removed": 8,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v3-audit-reproduce",
+      "version": "D",
+      "commit": "952b4a9",
+      "image": "the PostgreSQL guest",
+      "kind": "diagnosis",
+      "runId": "20261227T003839Z-6b2472a0",
+      "startedAt": "2026-12-27T00:38:39.804Z",
+      "durationMs": 107457,
+      "incident": "orders",
+      "outcome": "inconclusive",
+      "claim": "reproduces",
+      "events": 14,
+      "witness": 14,
+      "shorterReplayed": null,
+      "budget": 4,
+      "parallel": 1,
+      "replays": 4,
+      "byVerdict": {
+        "clean": 2,
+        "reproduces": 2
+      },
+      "repairs": [],
+      "marks": {
+        "forks": 4,
+        "same": 4,
+        "marks": 17
+      },
+      "cleanup": {
+        "removed": 14,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v3-audit-orders",
+      "version": "D",
+      "commit": "952b4a9",
+      "image": "the PostgreSQL guest",
+      "kind": "diagnosis",
+      "runId": "20261227T004104Z-6ffee2f8",
+      "startedAt": "2026-12-27T00:41:04.765Z",
+      "durationMs": 353505,
       "incident": "orders",
       "outcome": "diagnosed",
       "claim": "global-minimum",

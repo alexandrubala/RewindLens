@@ -1,7 +1,8 @@
 // Puts a projection into the page, and looks at every byte once more before it may be written anywhere public.
 import { createHash } from "node:crypto";
 import { NOT_PUBLIC } from "../../src/evidence/not-public.ts";
-import { Refused, type Projection, type Sources } from "./projection.ts";
+import { Refused } from "./forms.ts";
+import type { Projection, Sources } from "./projection.ts";
 
 const POLICY = /(<meta http-equiv="Content-Security-Policy" content=")[^"]*(">)/;
 const EMPTY = '<script id="projection" type="application/json">null</script>';
@@ -56,7 +57,8 @@ export function refuseUnfit(name: string, text: string, { digests, secrets }: { 
 
 /** The same for the demo, whose projection names the digests of its sources. */
 export function assertPublic(name: string, text: string, projection: Projection, sources?: Sources): void {
-  const digests = new Set([...projection.incidents.map(({ origin }) => origin.sourceDigest), projection.smoke.sourceDigest, projection.benchmark.origin.sourceDigest]);
+  const { incidents, smoke, audited, prepared, benchmark } = projection;
+  const digests = new Set([...[...incidents, audited, prepared, benchmark].map(({ origin }) => origin.sourceDigest), smoke.sourceDigest, audited.smoke.sourceDigest]);
   refuseUnfit(name, text, { digests, secrets: sources === undefined ? new Set() : privateValues(Object.values(sources)) });
 }
 
@@ -65,11 +67,13 @@ export function privateValues(reports: readonly object[]): Set<string> {
   const found = new Set<string>();
   const PRIVATE = new Set(["apiSha256", "instance", "sourceInstance", "disk", "machine", "imageDigest", "codeSha256", "label", "build", "nonce", "fingerprint", "capturedFingerprint", "diagnosisDigest"]);
   const ID = /^(?:mch|dsk|pnt|net)_/;
+  // The marks of a captured database are private by their values: when it started, its own number, when a connection was made.
+  // Their names are not, and the conclusions list those under the same word that each fork has a digest of the values under.
   const visit = (value: unknown, key: string): void => {
     if (typeof value === "string") {
-      if (value.length >= 8 && ((PRIVATE.has(key) && value !== "Virtax cluster") || ID.test(value))) found.add(value);
+      if (value.length >= 8 && ((PRIVATE.has(key) && value !== "Virtax cluster") || (key === "continuity" && /^[0-9a-f]{64}$/.test(value)) || ID.test(value))) found.add(value);
     } else if (Array.isArray(value)) for (const each of value) visit(each, key);
-    else if (typeof value === "object" && value !== null) for (const [name, each] of Object.entries(value)) visit(each, name);
+    else if (typeof value === "object" && value !== null) for (const [name, each] of Object.entries(value)) visit(each, key === "sourceContinuity" ? "instance" : name);
   };
   for (const report of reports) visit(report, "");
   // Without the one value it is really about, a search for private values proves nothing.

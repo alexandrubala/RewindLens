@@ -6,49 +6,28 @@
 // was seen to be about the very same trace, application and repairs. What comes out is no signed proof of anything.
 import { isIntactBenchmark, followsFromSamples, type BenchmarkReport } from "../../src/benchmark/report.ts";
 import type { Counterfactual, RehearsalResult } from "../../src/causal/diagnosis.ts";
-import { isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
+import type { PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
+import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
 import type { Verdict } from "../../src/causal/search.ts";
 import { Dependencies, type Trace } from "../../src/causal/trace.ts";
 import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../../src/core/canonical.ts";
-import { isReviewed } from "../../src/evidence/known.ts";
+import { isReviewed, isReviewedGuest, wordsReadOf } from "../../src/evidence/known.ts";
+import type { Kind } from "../../src/evidence/reading.ts";
 import type { RunInfo } from "../../src/experiment/report.ts";
 import { patched, readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
 import { outcomeOf, proofsFrom, type SmokeEvidence } from "../../src/live/smoke.ts";
+import { benchmarkOf, needGuest, needRead, RUNS, scanOf, type Report, type Scan, type Version } from "../evidence/projection.ts";
+import { count, digest, instant, millis, need, raise, Refused, runId } from "./forms.ts";
 
-export const SCHEMA = "rewind.public-projection/1";
+export { Refused };
+
+export const SCHEMA = "rewind.public-projection/2";
 export const NOTICE =
   "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof";
 
-/** A report that must not be shown, or cannot be. The message never quotes the report. */
-export class Refused extends Error {}
-
-const need: (holds: boolean, otherwise: string) => asserts holds = (holds, otherwise) => {
-  if (!holds) throw new Refused(otherwise);
-};
-
-const matching = (form: RegExp, what: string) => (value: unknown): string => {
-  need(typeof value === "string" && form.test(value), `${what} does not have the expected form`);
-  return value;
-};
-const runId = matching(/^\d{8}T\d{6}Z-[0-9a-f]{8}$/, "a run id");
-const instant = matching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/, "a time");
-const digest = matching(/^[0-9a-f]{64}$/, "a digest");
-/** What the synthetic applications say about an event: words, order numbers and amounts. */
-const sentence = matching(/^[A-Za-z0-9][A-Za-z0-9 ,:#-]{0,119}$/, "a sentence of the replay");
-const count = (value: unknown, what: string): number => {
-  need(Number.isSafeInteger(value) && (value as number) >= 0, `${what} is not a whole number`);
-  return value as number;
-};
-const millis = (value: unknown, what: string): number => {
-  need(typeof value === "number" && Number.isFinite(value) && value >= 0, `${what} is not a time`);
-  return value;
-};
 const VERDICTS: readonly Verdict[] = ["reproduces", "clean", "other-failure", "invalid", "inconclusive"];
 const verdictOf = (value: unknown): Verdict => VERDICTS.find((each) => each === value) ?? raise("a verdict is not one of the known ones");
-function raise(why: string): never {
-  throw new Refused(why);
-}
 
 export interface Origin {
   readonly runId: string;
@@ -133,29 +112,122 @@ export interface PublicBenchmark {
   readonly cleanup: { readonly removed: number; readonly left: number };
 }
 
+/** What `orders` has beyond the other cases: a database whose transaction is open while the machine is captured. */
+export interface PublicPostgres {
+  /** What PostgreSQL and the application said of themselves at the captured moment. Only made-up goods and orders. */
+  readonly moment: { readonly open: string; readonly idle: string; readonly statement: string; readonly read: Readonly<Record<string, number>>; readonly written: readonly string[] };
+  /** By how many marks a fork shows that it is the captured programs going on, how many forks had all of them, and of what they are. No value of a mark. */
+  readonly continuity: { readonly marks: number; readonly forks: number; readonly same: number; readonly of: { readonly application: number; readonly postgres: number; readonly connections: readonly number[] } };
+  /** The program as it is, in the same tests as its repairs. */
+  readonly unrepaired: Readonly<Record<"witness" | "ordinary" | "cleanRoom", RehearsalOutcome>>;
+  /** Whole diagnoses by earlier versions that came to the very same conclusions. */
+  readonly before: readonly { readonly version: Version; readonly commit: string; readonly runId: string; readonly startedAt: string; readonly forks: number; readonly same: number }[];
+}
+
+/** The two ends of the recording, on a cluster, by the code after its audit: nothing, and everything. */
+export interface PublicReproduction {
+  readonly origin: Origin;
+  readonly clean: number;
+  readonly reproduces: number;
+  readonly continuity: { readonly marks: number; readonly forks: number; readonly same: number };
+  readonly smoke: PublicSmoke;
+  readonly cleanup: { readonly removed: number; readonly left: number };
+}
+
+/** The comparison in which both arms copy a disk that was prepared once. */
+export interface PublicPrepared {
+  readonly origin: Origin;
+  readonly incident: string;
+  readonly workload: number;
+  readonly unit: string;
+  readonly parallel: number;
+  readonly pairs: readonly { readonly forkMs: number; readonly restartMs: number; readonly first: "fork" | "restart" }[];
+  readonly medianMs: { readonly fork: number; readonly restart: number };
+  readonly medianOfPairRatios: number;
+  readonly ratioOfMedians: number;
+  readonly pairsWonByFork: number;
+  readonly preparing: { readonly ms: number; readonly removingMs: number; readonly eachReplayMs: { readonly fork: number; readonly restart: number }; readonly ratio: number };
+  readonly replays: { readonly total: number; readonly asInDiagnosis: number };
+  readonly cleanup: { readonly removed: number; readonly left: number };
+}
+
+/** What was shown of the code on a computer and not on a cluster. No report says it: it is written down here. */
+export interface PublicChecks {
+  readonly commit: string;
+  readonly tests: { readonly passed: number; readonly of: number };
+  readonly findingsFixed: number;
+  readonly refusedAttempts: number;
+}
+/**
+ * The tests are those of `952b4a9`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
+ * private reports at hand, in a copy of the whole archive and apart from whoever wrote them. The attempts are those of
+ * test/support/intruder, in local containers.
+ */
+export const CHECKS: PublicChecks = { commit: "952b4a9", tests: { passed: 551, of: 551 }, findingsFixed: 24, refusedAttempts: 32 };
+
 export interface Projection {
   readonly schema: typeof SCHEMA;
   readonly notice: typeof NOTICE;
   readonly incidents: readonly PublicIncident[];
+  readonly postgres: PublicPostgres;
+  readonly audited: PublicReproduction;
   readonly smoke: PublicSmoke;
+  readonly prepared: PublicPrepared;
+  /** The older comparison, in which every start made its disk from the image. */
   readonly benchmark: PublicBenchmark;
+  readonly guest: Omit<ReturnType<typeof scanOf>, "image">;
+  readonly checks: PublicChecks;
+  /** Which commit made which run. The reports do not say it. */
+  readonly commits: Readonly<Record<string, string>>;
 }
 
 export interface Sources {
   readonly checkout: DiagnosisReport;
   readonly inventory: DiagnosisReport;
+  readonly orders: DiagnosisReport;
+  /** By the two versions before the one that is shown. */
+  readonly ordersC: DiagnosisReport;
+  readonly ordersA: DiagnosisReport;
+  readonly reproduction: DiagnosisReport;
   readonly smoke: SmokeEvidence;
+  readonly ordersSmoke: SmokeEvidence;
   readonly benchmark: BenchmarkReport;
   readonly benchmarkSmoke: SmokeEvidence;
+  readonly prepared: PreparedBenchmarkReport;
+  readonly preparedSmoke: SmokeEvidence;
 }
 
-export function project({ checkout, inventory, smoke, benchmark, benchmarkSmoke }: Sources): Projection {
+/** The folder of each report under .forklab/evidence. Another file reads from it which commit made it, and what its digest is. */
+export const FOLDERS: Readonly<Record<keyof Sources, string>> = {
+  checkout: "live-checkout", inventory: "live-inventory", smoke: "live-smoke",
+  orders: "live-v3-audit-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v3-audit-reproduce", ordersSmoke: "live-v3-audit-smoke",
+  prepared: "live-v3-pristine-full", preparedSmoke: "live-v3-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
+};
+const runOf = (name: string) => RUNS.find((each) => each.name === FOLDERS[name as keyof Sources]) ?? raise("a report is not one of those that are cited");
+
+/** Holds every report to the digest of the one that was read, so that a good seal on something else is not enough. */
+export function needAllRead(sources: Sources): void {
+  for (const [name, report] of Object.entries(sources) as [keyof Sources, Report][]) {
+    needRead(FOLDERS[name], report);
+    needGuest(runOf(name).version, report);
+  }
+}
+
+export function project(sources: Sources, scan: Scan): Projection {
+  const { checkout, inventory, orders, ordersC, ordersA, reproduction, smoke, ordersSmoke, benchmark, benchmarkSmoke, prepared, preparedSmoke } = sources;
+  const { image: _public, ...guest } = scanOf(scan);
   return {
     schema: SCHEMA,
     notice: NOTICE,
-    incidents: [projectIncident("checkout", checkout, smoke), projectIncident("inventory", inventory, smoke)],
+    incidents: [projectIncident("checkout", checkout, smoke), projectIncident("inventory", inventory, smoke), projectIncident("orders", orders, ordersSmoke)],
+    postgres: projectPostgres(orders, [["ordersC", ordersC], ["ordersA", ordersA]]),
+    audited: projectReproduction(reproduction, ordersSmoke),
     smoke: projectSmoke(smoke),
+    prepared: projectPrepared(prepared, preparedSmoke),
     benchmark: projectBenchmark(benchmark, benchmarkSmoke),
+    guest,
+    checks: CHECKS,
+    commits: Object.fromEntries(Object.keys(FOLDERS).map((name) => [name, runOf(name).commit])),
   };
 }
 
@@ -183,15 +255,20 @@ function checkCode(what: string, { incident, trace }: Pick<DiagnosisReport["body
   const ours = incidentOf(incident.id);
   const recording: Trace = readTrace(tracePath(ours.id));
   need(incident.synthetic === true && ours.synthetic === true, `${what} is not synthetic`);
-  need(isReviewed(ours.id), `${what} is about a fixture that was changed since it was read for the public`);
+  need(isReviewed(ours.id) && isReviewedGuest(ours.id, incident.guestSha256), `${what} is about a fixture that was changed since it was read for the public`);
   need(canonicalJson(trace) === canonicalJson(recording) && sha256(ours.app) === incident.appSha256, `${what} was made from another trace or application than this repository has`);
-  return { ours, recording };
+  /** Only a sentence that this very application is known to say. */
+  const said = (kind: Kind) => (text: string): string => {
+    need(wordsReadOf(ours.id)?.[kind](text) === true, `${what} has a ${kind} that nobody has read`);
+    return text;
+  };
+  return { ours, recording, said };
 }
 
 const SEARCHES: readonly string[] = ["baseline", "confirm", "reduce", "recheck", "exact"];
 const PURPOSES: readonly string[] = [...SEARCHES, "reset", "control", "intervention"];
 
-export function projectIncident(id: "checkout" | "inventory", report: DiagnosisReport, smoke: SmokeEvidence): PublicIncident {
+export function projectIncident(id: "checkout" | "inventory" | "orders", report: DiagnosisReport, smoke: SmokeEvidence): PublicIncident {
   const { run, body, evidence } = report;
   const what = `the ${id} report`;
   need(body?.schema === "rewind.diagnosis/1" && body.incident?.id === id, `${what} is no diagnosis of that incident`);
@@ -201,7 +278,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
   const replays = evidence.counterfactuals;
   need(body.cleanedUp && evidence.cleanup.left.length === 0 && replays.every(({ cleanup }) => cleanup.left.length === 0), `${what} left something on the cluster`);
   need(body.isolation?.sourceUnchanged === true && body.isolation.bystanderUnchanged === true, `${what} does not show that its forks stayed apart`);
-  const { ours, recording } = checkCode(what, body);
+  const { ours, recording, said } = checkCode(what, body);
   const { search, captured, reset, timeline, claim } = body;
   need(search !== null && search.witness !== null && captured !== null && reset !== null && timeline !== null, `${what} is not complete`);
   need(claim === "global-minimum" || claim === "1-minimal", `${what} has no minimal witness`);
@@ -215,7 +292,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
     return kept;
   };
 
-  const answers = answersOf(replays.filter(({ purpose }) => SEARCHES.includes(purpose)), part, what);
+  const answers = answersOf(replays.filter(({ purpose }) => SEARCHES.includes(purpose)), part, said("reason"), what);
   const answered = new Map(answers.map((each) => [each.kept.join(" "), each]));
   const witness = part(search.witness);
   const deletions = search.oneMinimal.deletions.map(({ event, kept }) => {
@@ -234,7 +311,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
     need(shorter.replayed === shorter.possible && shorter.failed === 0 && search.exact?.globalMinimum === true && search.exact.evaluated === shorter.possible && search.exact.unresolved.length === 0, `${what} claims a smallest witness that its replays do not show`);
   }
 
-  const outcome = ({ verdict, reason }: { verdict: Verdict; reason: string | null }, skipped: readonly string[] = []) => ({ verdict: verdictOf(verdict), reason: reason === null ? null : sentence(reason), skipped: part(skipped) });
+  const outcome = ({ verdict, reason }: { verdict: Verdict; reason: string | null }, skipped: readonly string[] = []) => ({ verdict: verdictOf(verdict), reason: reason === null ? null : said("reason")(reason), skipped: part(skipped) });
   const passes = ({ pass, reproduces, error }: RehearsalResult): RehearsalOutcome => {
     need(error === null, `${what} has a repair whose test did not finish`);
     return { pass: pass === true, reproduces: reproduces === true };
@@ -246,7 +323,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
     const checks = { witness: passes(tried.witness), recorded: passes(tried.recorded), ordinary: passes(tried.ordinary), cleanRoom: passes(tried.cleanRoom) };
     const { verdict } = tried;
     need(verdict === "fixes" || verdict === "does-not-fix" || verdict === "regression", `${what} has a repair without an answer`);
-    need((verdict === "fixes") === Object.values(checks).every(({ pass }) => pass), `${what} has a repair whose verdict does not follow from its tests`);
+    need(verdict === verdictFrom(checks), `${what} has a repair whose verdict does not follow from its tests`);
     return { id: repair.id, title: repair.title, hypothesis: repair.hypothesis, verdict, checks };
   });
 
@@ -262,7 +339,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
     seed: recording.seed,
     failure: { invariant: recording.failure.invariant, subject: recording.failure.subject, found: recording.failure.found },
     events: events.map(({ id: event, action, deps, args }) => ({ id: event, action, about: Object.values(args).join(" "), needs: [...deps] })),
-    suspended: captured.suspended.map(sentence),
+    suspended: captured.suspended.map(said("task")),
     claim,
     witness,
     reductions: search.reductions.map(({ to }) => part(to)),
@@ -270,7 +347,7 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
     shorter,
     steps: timeline.map(({ id: event, applied, notes }) => {
       need(witness.includes(event) && applied, `${what} has a step that is not of its witness`);
-      return { id: event, notes: notes.map(sentence) };
+      return { id: event, notes: notes.map(said("note")) };
     }),
     answers,
     freshStart: { strict: outcome(reset.strict), lenient: outcome(reset.lenient, reset.lenient.skipped), recorded: outcome(reset.recorded, reset.recorded.skipped) },
@@ -286,8 +363,15 @@ export function projectIncident(id: "checkout" | "inventory", report: DiagnosisR
   };
 }
 
+/** As the diagnosis does it, from what its four tests showed. */
+function verdictFrom({ witness, recorded, ordinary, cleanRoom }: Readonly<Record<"witness" | "recorded" | "ordinary" | "cleanRoom", RehearsalOutcome>>) {
+  if (witness.reproduces || recorded.reproduces) return "does-not-fix";
+  if (!witness.pass || !recorded.pass || !ordinary.pass) return "regression";
+  return cleanRoom.pass ? "fixes" : "does-not-fix";
+}
+
 /** One answer for each selection. Replays that disagree give none, and a replay from another beginning is refused. */
-function answersOf(rows: readonly Counterfactual[], part: (ids: readonly string[]) => string[], what: string): Answer[] {
+function answersOf(rows: readonly Counterfactual[], part: (ids: readonly string[]) => string[], reasonOf: (text: string) => string, what: string): Answer[] {
   const found = new Map<string, Counterfactual[]>();
   for (const row of rows) {
     need(row.startedAsCaptured === true, `${what} has a search replay that did not start from the captured moment`);
@@ -298,7 +382,7 @@ function answersOf(rows: readonly Counterfactual[], part: (ids: readonly string[
     .map((same): Answer => {
       const [first] = same as [Counterfactual];
       const agreed = same.every(({ verdict, fingerprint }) => verdict === first.verdict && fingerprint === first.fingerprint);
-      return { kept: [...first.kept], verdict: agreed ? verdictOf(first.verdict) : "inconclusive", replays: same.length, reason: agreed && first.reason !== null ? sentence(first.reason) : null };
+      return { kept: [...first.kept], verdict: agreed ? verdictOf(first.verdict) : "inconclusive", replays: same.length, reason: agreed && first.reason !== null ? reasonOf(first.reason) : null };
     })
     // An order that follows from the selections alone, and not from which replay came back first.
     .sort((a, b) => a.kept.length - b.kept.length || byCodeUnit(a.kept.join(" "), b.kept.join(" ")));
@@ -319,6 +403,110 @@ function countShorter(trace: Trace, length: number, answered: ReadonlyMap<string
   };
   visit(0, []);
   return found;
+}
+
+/** What the captured moment has to be, value for value. All of it is the fixture's own, and none of it is taken from a report. */
+const MOMENT = {
+  "request-under-way": [{ key: "order:O-101:stock-read", task: "order O-101" }],
+  "stock-it-has-read": [{ gate: "order:O-101:stock-read", task: "order O-101", seen: { MUG: 12, VASE: 1 } }],
+  "transaction-is-open": { "shop-1": "idle in transaction", "shop-2": "idle" },
+  "its-last-statement": "SELECT sku, available FROM stock WHERE sku = ANY ($1) ORDER BY sku",
+  "nothing-of-it-is-written": ["O-100"],
+  stock: { BOWL: 5, MUG: 12, PLATE: 8, VASE: 1 },
+} as const;
+const MARKS = { application: /^application\./, postgres: /^postgres\./, first: /^shop-1\./, second: /^shop-2\./ };
+
+/** The part of `orders` that the other cases have not. `projectIncident` has checked the report before. */
+export function projectPostgres(report: DiagnosisReport, earlier: readonly (readonly [name: "ordersC" | "ordersA", report: DiagnosisReport])[]): PublicPostgres {
+  const what = "the orders report";
+  const { captured, unrepaired } = report.body;
+  need(isIntact(report) && report.body.incident.id === "orders" && captured !== null && unrepaired !== null, `${what} is not complete`);
+  const { said } = checkCode(what, report.body);
+  need(captured.checks.map(({ id }) => id).join() === Object.keys(MOMENT).join(), `${what} was captured at another moment`);
+  for (const { id, pass, expected, actual } of captured.checks) {
+    const due = canonicalJson(MOMENT[id as keyof typeof MOMENT]);
+    need(pass && canonicalJson(expected) === due && canonicalJson(actual) === due, `${what} was captured at another moment`);
+  }
+  const names = (captured.continuity ?? []).map(said("continuity"));
+  const of = (form: RegExp): number => names.filter((name) => form.test(name)).length;
+  const carried = carriedOn(report);
+  const [application, postgres, first, second] = [of(MARKS.application), of(MARKS.postgres), of(MARKS.first), of(MARKS.second)];
+  need(carried !== null && carried.forks > 0 && carried.same === carried.forks, `${what} has a fork that does not carry on what was captured`);
+  need(new Set(names).size === names.length && names.length === carried.marks && application + postgres + first + second === carried.marks && [application, postgres, first, second].every((each) => each > 0), `${what} has marks of something else`);
+  const passes = ({ pass, reproduces, error }: RehearsalResult): RehearsalOutcome => {
+    need(error === null, `${what} has a test that did not finish`);
+    return { pass: pass === true, reproduces: reproduces === true };
+  };
+  const shown = { witness: passes(unrepaired.witness), ordinary: passes(unrepaired.ordinary), cleanRoom: passes(unrepaired.cleanRoom) };
+  need(unrepaired.sound && !shown.witness.pass && shown.witness.reproduces && shown.ordinary.pass, `${what} does not show that its tests tell the broken program from a good one`);
+  // Each version has an agent of its own beside the application. All else that a digest of conclusions covers has to be the same.
+  const conclusions = ({ body }: DiagnosisReport): string => canonicalJson({ ...body, incident: { ...body.incident, guestSha256: "" } });
+  const before = earlier.map(([name, each]) => {
+    const { run, body } = each;
+    const theirs = carriedOn(each);
+    need(isIntact(each) && body.provider.live && body.provider.kind === "virtax" && isReviewedGuest("orders", body.incident.guestSha256), "an earlier diagnosis of orders was changed after it was written, or is not live");
+    need(conclusions(each) === conclusions(report) && theirs !== null && theirs.same === theirs.forks, "an earlier diagnosis of orders came to other conclusions");
+    return { version: runOf(name).version, commit: runOf(name).commit, runId: runId(run.id), startedAt: instant(run.startedAt), forks: theirs.forks, same: theirs.same };
+  });
+  return {
+    moment: { open: "shop-1", idle: "shop-2", statement: MOMENT["its-last-statement"], read: MOMENT["stock-it-has-read"][0].seen, written: MOMENT["nothing-of-it-is-written"] },
+    continuity: { marks: carried.marks, forks: carried.forks, same: carried.same, of: { application, postgres, connections: [first, second] } },
+    unrepaired: shown,
+    before,
+  };
+}
+
+/** A run of `reproduce`: it asks for nothing and for everything, and claims no more than what it saw. */
+export function projectReproduction(report: DiagnosisReport, smoke: SmokeEvidence): PublicReproduction {
+  const { run, body, evidence } = report;
+  const what = "the report of the reproduction";
+  need(body?.schema === "rewind.diagnosis/1" && body.incident?.id === "orders" && isIntact(report), `${what} was changed after it was written, or is none`);
+  const smokeRunId = checkLive(what, run, body.provider, body.forks, smoke);
+  const { recording } = checkCode(what, body);
+  const rows = evidence.counterfactuals;
+  const whole = recording.events.map(({ id }) => id).join(" ");
+  const [nothing, everything] = [rows.filter(({ purpose }) => purpose === "baseline"), rows.filter(({ purpose }) => purpose === "confirm")];
+  need(body.claim === "reproduces" && nothing.length >= 2 && everything.length >= 2 && nothing.length + everything.length === rows.length, `${what} has other replays than a reproduction`);
+  need(nothing.every(({ kept, verdict }) => kept.length === 0 && verdict === "clean") && everything.every(({ kept, verdict }) => kept.join(" ") === whole && verdict === "reproduces"), `${what} does not show the failure, or shows it without any event`);
+  const carried = carriedOn(report);
+  need(carried !== null && carried.forks === rows.length && carried.same === carried.forks, `${what} has a fork that does not carry on what was captured`);
+  need(body.cleanedUp && evidence.cleanup.left.length === 0 && rows.every(({ cleanup }) => cleanup.left.length === 0), `${what} left something on the cluster`);
+  return {
+    origin: originOf(run, report.digest, smokeRunId),
+    clean: nothing.length,
+    reproduces: everything.length,
+    continuity: { marks: carried.marks, forks: carried.forks, same: carried.same },
+    smoke: projectSmoke(smoke),
+    cleanup: { removed: evidence.cleanup.removed.length, left: 0 },
+  };
+}
+
+/** The figures are those of the documentation, by the same function, behind the gate for live runs that every other report here passes. */
+export function projectPrepared(report: PreparedBenchmarkReport, smoke: SmokeEvidence): PublicPrepared {
+  const what = "the report on the prepared disk";
+  need(report.body?.schema === "rewind.prepared-benchmark/1", `${what} is none`);
+  const { run, body } = report;
+  const smokeRunId = checkLive(what, run, body.provider, body.forks, smoke);
+  const { ours } = checkCode(what, body);
+  const { pairs, figures, prepared, replays, parallel, workloads, outcome, cleanup } = benchmarkOf(report);
+  need(outcome === "measured" && pairs !== null && figures !== null && prepared !== null && workloads.length === 1, `${what} gives no comparison`);
+  need(cleanup.left === 0 && replays.asTheDiagnosis === replays.made, `${what} left something behind, or has a replay with another answer`);
+  const { fork, restart } = prepared.eachReplayWithAllOfThatMs;
+  return {
+    origin: originOf(run, report.digest, smokeRunId),
+    incident: ours.id,
+    workload: workloads[0]!,
+    unit: ours.workload!.unit,
+    parallel,
+    pairs,
+    medianMs: { fork: figures.medianForkMs, restart: figures.medianRestartMs },
+    medianOfPairRatios: figures.medianOfPairRatios,
+    ratioOfMedians: figures.ratioOfMedians,
+    pairsWonByFork: figures.pairsWonByFork,
+    preparing: { ms: prepared.preparingMs, removingMs: prepared.removingMs, eachReplayMs: { fork, restart }, ratio: Math.round((restart / fork) * 100) / 100 },
+    replays: { total: replays.made, asInDiagnosis: replays.asTheDiagnosis },
+    cleanup,
+  };
 }
 
 export function projectSmoke({ body, digest: sealed }: SmokeEvidence): PublicSmoke {

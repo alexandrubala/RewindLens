@@ -4,22 +4,30 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0a1210">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f7f5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1210">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens: Don't restart. Rewind.</title>
-<meta name="description" content="A customer is charged twice for one lamp. Thirteen events came before it. Pick the ones that did it, and check yourself against recorded replays on real microVMs.">
+<meta name="description" content="One vase is left, and PostgreSQL sells it twice. See an open transaction captured, forked and replayed on real microVMs, down to the three events that did it.">
 <meta property="og:title" content="RewindLens: Don't restart. Rewind.">
-<meta property="og:description" content="Thirteen events, one double charge. Pick the ones that did it, and check yourself against recorded replays on real microVMs.">
+<meta property="og:description" content="One open transaction, captured on a real microVM and replayed from the same moment. Fourteen events, three that did it, one repair that holds.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1210'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23eaf3f0' stroke-width='4'/%3E%3Cpath d='M30 23v18L19 32zM42 23v18L31 32z' fill='%2363cbbf'/%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #0a1210; --panel: #14211e; --raised: #1b2b27; --ink: #eaf3f0; --muted: #a5b8b2; --line: #2c3e3a; --edge: #5d746d;
-  --teal: #63cbbf; --hot: #ff917a; --hot-deep: #3b1c15; --good: #74d6a0; --good-deep: #14321f; --warn: #f0c263; --warn-deep: #33290f; --lamp: #ffd27d;
+  color-scheme: dark light;
+  --bg: light-dark(#f3f7f5, #0a1210); --panel: light-dark(#ffffff, #14211e); --raised: light-dark(#e8f0ed, #1b2b27); --well: light-dark(#e4edea, #0e1916);
+  --ink: light-dark(#10231f, #eaf3f0); --muted: light-dark(#4b5f5a, #a5b8b2); --faint: light-dark(#5a6c67, #8aa199); --line: light-dark(#cfdbd7, #2c3e3a); --edge: light-dark(#6f837d, #5d746d);
+  --teal: light-dark(#0a6b63, #63cbbf); --teal-up: light-dark(#0c8177, #8ce0d6); --on-teal: light-dark(#ffffff, #06201c); --restart: light-dark(#8da39c, #6d857e);
+  --hot: light-dark(#b5301a, #ff917a); --hot-deep: light-dark(#fbe6e0, #3b1c15); --good: light-dark(#12663c, #74d6a0); --good-deep: light-dark(#dcf0e4, #14321f); --warn: light-dark(#7d5200, #f0c263); --warn-deep: light-dark(#fbefd2, #33290f);
+  --lamp: light-dark(#a06400, #ffd27d); --glow: light-dark(#f5b745, #ffd27d); --foot: light-dark(#3f5a53, #3a514b); --shade: light-dark(#b9cac4, #263a35); --clay: light-dark(#1d8379, #3f9b91); --clay-dark: light-dark(#0b5b54, #1d5f58);
+  --paper: light-dark(#fffdf6, #eaf3f0); --paper-hot: light-dark(#f6a08c, #ff917a); --paper-ink: light-dark(#10231f, #0a1210);
   --sans: "Avenir Next", Avenir, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --wide: 1140px;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; }
 html { scroll-behavior: smooth; scroll-padding-top: 84px; -webkit-text-size-adjust: 100%; }
 body { background: var(--bg); color: var(--ink); font: 500 18px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
@@ -52,6 +60,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .bar nav a:hover { color: var(--ink); }
 .bar .out { font-size: 16px; font-weight: 600; text-decoration: none; color: var(--ink); border: 1px solid var(--edge); border-radius: 99px; padding: 7px 17px; white-space: nowrap; }
 .bar .out:hover { border-color: var(--ink); }
+.bar .theme { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--edge); display: grid; place-content: center; margin-left: -12px; }
+.bar .theme:hover { border-color: var(--ink); background: var(--raised); }
+.bar .theme .icon { width: 20px; height: 20px; }
 
 main > section { max-width: calc(var(--wide) + 48px); margin: auto; padding: clamp(72px, 10vw, 128px) 24px 0; }
 main > section > h2 + p { margin-top: 22px; font-size: clamp(18px, 2vw, 21px); color: var(--muted); }
@@ -61,8 +72,8 @@ main > section > h2 + p { margin-top: 22px; font-size: clamp(18px, 2vw, 21px); c
 .push { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 21px; border-radius: 99px; font-weight: 600; font-size: 17px; line-height: 1.2; text-decoration: none; border: 1.5px solid var(--edge); color: var(--ink); transition: background .15s, border-color .15s, transform .1s; }
 .push:hover { border-color: var(--ink); color: var(--ink); background: var(--raised); }
 .push:active { transform: scale(.97); }
-.push.main { background: var(--teal); border-color: var(--teal); color: #06201c; }
-.push.main:hover { background: #8ce0d6; border-color: #8ce0d6; }
+.push.main { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
+.push.main:hover { background: var(--teal-up); border-color: var(--teal-up); }
 .push:disabled { opacity: .45; cursor: default; background: none; border-color: var(--line); transform: none; }
 .pushes { display: flex; flex-wrap: wrap; gap: 12px; }
 
@@ -73,19 +84,139 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .open .lead { margin: 30px 0 28px; font-size: clamp(19px, 2.1vw, 23px); line-height: 1.45; max-width: 31em; }
 .scene { position: relative; height: 440px; margin-top: -150px; }
 .scene .lamp { position: absolute; left: -14%; bottom: 0; width: 96%; height: 100%; overflow: visible; }
+.scene .vase { position: absolute; left: 34%; bottom: 0; width: 20%; height: 46%; }
 .scene::after { content: ""; position: absolute; left: -10%; right: -50vw; bottom: 0; height: 2px; background: var(--line); }
 .scene .slip { position: absolute; right: 0; }
 .scene .slip:nth-of-type(1) { top: 26px; rotate: -3deg; animation: drop .7s .35s cubic-bezier(.2, 1.3, .4, 1) backwards; }
 .scene .slip:nth-of-type(2) { top: 216px; right: -8px; rotate: 4deg; animation: drop .7s 1.1s cubic-bezier(.2, 1.3, .4, 1) backwards; }
 @keyframes drop { from { opacity: 0; translate: 0 -160px; } }
-.slip { width: 232px; padding: 18px 20px 24px; color: var(--bg); background: var(--ink); font: 500 16px/1.45 var(--mono); clip-path: polygon(0 0, 100% 0, 100% 94%, 95% 100%, 90% 94%, 85% 100%, 80% 94%, 75% 100%, 70% 94%, 65% 100%, 60% 94%, 55% 100%, 50% 94%, 45% 100%, 40% 94%, 35% 100%, 30% 94%, 25% 100%, 20% 94%, 15% 100%, 10% 94%, 5% 100%, 0 94%); }
-.slip.second { background: var(--hot); }
+.slip { width: 232px; padding: 18px 20px 24px; color: var(--paper-ink); background: var(--paper); font: 500 16px/1.45 var(--mono); clip-path: polygon(0 0, 100% 0, 100% 94%, 95% 100%, 90% 94%, 85% 100%, 80% 94%, 75% 100%, 70% 94%, 65% 100%, 60% 94%, 55% 100%, 50% 94%, 45% 100%, 40% 94%, 35% 100%, 30% 94%, 25% 100%, 20% 94%, 15% 100%, 10% 94%, 5% 100%, 0 94%); }
+.slip.second { background: var(--paper-hot); }
 .slip i { font-style: normal; }
 .slip span { display: flex; justify-content: space-between; gap: 10px; }
 .slip b { display: block; font-size: 42px; line-height: 1.25; letter-spacing: -.04em; }
 .glow { opacity: var(--on, 1); transition: opacity .35s; }
+.lit { stop-color: var(--glow); }
+.foot { fill: var(--foot); } .shade { fill: var(--shade); stroke: var(--shade); } .clay { fill: var(--clay); } .clay-dark { fill: var(--clay-dark); opacity: .55; } .band { fill: none; stroke: var(--paper); opacity: .8; } .rim { fill: none; stroke: var(--clay-dark); }
+.f-ink { fill: var(--ink); } .f-teal { fill: var(--teal); } .f-good { fill: var(--good); } .f-hot { fill: var(--hot); }
+.s-ink { fill: none; stroke: var(--ink); } .s-teal { fill: none; stroke: var(--teal); } .s-bg { fill: none; stroke: var(--bg); } .s-warn { fill: none; stroke: var(--warn); } .s-muted { fill: none; stroke: var(--muted); }
 .notice { grid-column: 1 / -1; display: flex; gap: 14px; align-items: baseline; max-width: none; margin-top: 30px; padding: 14px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 16px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
 .notice i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); }
+
+/* The open transaction: one captured machine, its forks, and what each of them came to. `data-step` says how far the story is. */
+.stage { margin-top: 38px; border-radius: 26px; background: var(--panel); border: 1.5px solid var(--line); }
+.flow { display: grid; grid-template-columns: 316px 72px minmax(0, 1fr); padding: 26px 30px 22px; }
+.origin { align-self: center; padding: 16px 18px; border-radius: 18px; background: var(--bg); border: 2px solid var(--teal); display: grid; gap: 9px; }
+.origin h3 { font-size: 20px; }
+.origin .box { padding: 9px 14px; border-radius: 12px; background: var(--raised); line-height: 1.35; font-size: 15.5px; }
+.origin .box b { display: block; }
+.origin .sql { font: 500 13px/1.5 var(--mono); padding: 10px 14px; border-radius: 12px; background: var(--well); border-left: 4px solid var(--teal); overflow-wrap: anywhere; }
+.origin .sql span { display: block; }
+.origin .sql .still { margin-top: 5px; color: var(--teal); font-weight: 700; }
+.origin .sql .still::before { content: ""; display: inline-block; width: 9px; height: 15px; margin-right: 8px; vertical-align: -2px; background: var(--teal); }
+.marked { display: grid; gap: 7px; font-size: 15px; line-height: 1.35; color: var(--muted); }
+.dots { display: flex; flex-wrap: wrap; gap: 4px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--teal); }
+.dots i.gap { margin-right: 6px; }
+.fan { width: 100%; height: 100%; overflow: visible; }
+.fan path { fill: none; stroke: var(--teal); stroke-width: 3.5; vector-effect: non-scaling-stroke; }
+.lanes { display: grid; grid-template-rows: auto; grid-auto-rows: 1fr; }
+.lane { position: relative; display: grid; grid-template-columns: 26px repeat(3, minmax(0, 1fr)) 186px; gap: 12px; align-items: center; min-height: 68px; }
+.lane.head { min-height: 0; padding-bottom: 10px; align-items: end; font-size: 15px; line-height: 1.3; }
+.lane.head b { display: block; }
+.lane.head code { color: var(--teal); }
+.lane:not(.head)::before { content: ""; position: absolute; left: 0; right: 198px; top: 50%; height: 3.5px; margin-top: -1.75px; background: var(--teal); transform-origin: left; }
+.lane .start { position: relative; width: 19px; height: 19px; border-radius: 50%; background: var(--panel); border: 5px solid var(--teal); }
+.bead { position: relative; justify-self: stretch; padding: 8px 10px; border-radius: 99px; text-align: center; font: 600 14.5px/1.2 var(--mono); background: var(--teal); color: var(--on-teal); }
+.bead.out { background: var(--panel); color: var(--faint); box-shadow: inset 0 0 0 1.5px var(--edge); text-decoration: line-through; }
+.came { display: grid; grid-template-columns: 26px 1fr; gap: 2px 10px; align-items: center; line-height: 1.25; }
+.came b { font-size: 17px; }
+.came small { grid-column: 2; font-size: 14.5px; color: var(--muted); }
+.fresh { margin: 0 30px; padding: 12px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 388px minmax(0, 1fr); align-items: center; }
+.fresh h3 { font-size: 20px; }
+.fresh p { font-size: 15.5px; line-height: 1.4; color: var(--muted); padding-right: 40px; }
+.fresh .lane::before { background: repeating-linear-gradient(90deg, var(--edge) 0 9px, transparent 9px 17px); height: 2.5px; }
+.fresh .lane .start { border: 2.5px dashed var(--edge); }
+.fresh .bead { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--edge); }
+.tried { margin: 0 30px; padding: 14px 0 22px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.tried > div { padding: 12px 18px; border-radius: 14px; background: var(--raised); display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; line-height: 1.35; }
+.tried b { font-size: 34px; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+.tried span { font-size: 15.5px; }
+.tried i { display: flex; gap: 5px; }
+.tried .icon { width: 22px; height: 22px; }
+.tells { position: sticky; top: 64px; z-index: 2; padding: 20px 30px 10px; border-radius: 24px 24px 0 0; background: var(--raised); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 36px; align-items: center; }
+.stage :is(.origin, .marked, .lanes, .fresh, .tried) { scroll-margin: calc(var(--told, 200px) + 4px) 0 16px; }
+.tells h3 { font-size: clamp(24px, 2.8vw, 33px); line-height: 1.12; letter-spacing: -.02em; }
+.tells p { margin-top: 6px; font-size: 18.5px; line-height: 1.42; max-width: 72ch; }
+.tells .pushes { flex-wrap: nowrap; }
+.tells .push { white-space: nowrap; }
+.tells .icon-only { width: 46px; padding: 0; font-size: 20px; }
+.ticks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.ticks button { height: 34px; display: grid; align-items: center; }
+.ticks button::before { content: ""; grid-area: 1 / 1; height: 6px; border-radius: 9px; background: var(--line); }
+.ticks button::after { content: ""; grid-area: 1 / 1; height: 6px; border-radius: 9px; background: var(--teal); transform: scaleX(0); transform-origin: left; }
+.ticks button:hover::before { background: var(--edge); }
+.ticks button.done::after { transform: scaleX(1); }
+.ticks button.runs::after { animation: fill var(--long, 5s) linear forwards; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* What the story has not come to yet stays in its place, faint, so that nothing jumps. */
+.stage :is(.marked, .fan, .lanes, .fresh, .tried, .bead, .came) { transition: opacity .45s; }
+.stage[data-step="1"] :is(.marked, .fan, .lanes, .fresh, .tried), .stage[data-step="2"] :is(.fan, .lanes, .fresh, .tried) { opacity: .1; }
+.stage[data-step="3"] :is(.lane .bead, .lane .came, .lane.head) { opacity: 0; }
+.stage[data-step="3"] :is(.fresh, .tried), .stage[data-step="4"] :is(.fresh, .tried), .stage[data-step="5"] .tried { opacity: .1; }
+.stage[data-step="2"].live .dots i { animation: lit .3s backwards; animation-delay: calc(var(--at) * 90ms); }
+.stage .fan path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.stage[data-step="3"].live .fan path { animation: draw 1.1s ease-out backwards; animation-delay: calc(var(--at) * 160ms); }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.stage[data-step="3"].live .lanes .lane::before { animation: along 1.6s 1s ease-out backwards; }
+@keyframes along { from { transform: scaleX(0); } }
+.stage[data-step="4"].live .lanes .bead, .stage[data-step="5"].live .fresh .bead { animation: arrive .45s backwards; animation-delay: calc(var(--row, 0) * 180ms + var(--at) * 620ms + 250ms); }
+.stage[data-step="4"].live .lanes .came, .stage[data-step="5"].live .fresh .came { animation: arrive .45s backwards; animation-delay: calc(var(--row, 0) * 180ms + 2300ms); }
+@keyframes arrive { from { opacity: 0; transform: translateX(-26px); } }
+
+/* What a fork has in common with the captured machine. */
+.carry { display: grid; grid-template-columns: 300px repeat(4, minmax(0, 1fr)); gap: 14px; }
+.carry li { padding: 20px; border-radius: 16px; background: var(--panel); display: grid; gap: 6px; align-content: start; font-size: 15.5px; line-height: 1.42; color: var(--muted); }
+.carry b { color: var(--ink); font-size: 18px; line-height: 1.25; }
+.carry .big { font-size: 56px; font-weight: 700; line-height: .95; letter-spacing: -.045em; color: var(--teal); white-space: nowrap; }
+.carry li:first-child { box-shadow: inset 0 0 0 1.5px var(--teal); }
+
+.tag { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 9px; padding: 3px 12px 3px 9px; border-radius: 99px; border: 1.5px solid var(--edge); font-size: 14.5px; font-weight: 600; line-height: 1.5; color: var(--muted); }
+.tag::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--teal); }
+.tag.impossible::before { background: var(--warn); border-radius: 1px; rotate: 45deg; }
+.tag.unknown::before { background: none; border: 2px solid var(--edge); }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 28px; margin-top: 26px; max-width: 900px; }
+.three li { display: grid; gap: 7px; justify-items: start; align-content: start; font-size: 16px; line-height: 1.4; color: var(--muted); }
+.three .tag { margin: 0; }
+
+/* The same four repairs, before and after the captured order has its say. */
+.board { margin-top: 24px; display: grid; gap: 12px; }
+.board li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 208px; gap: 10px 30px; align-items: center; padding: 20px 24px; border-radius: 18px; background: var(--panel); border-left: 6px solid var(--good); transition: border-color .3s; }
+.board li.no { border-color: var(--hot); }
+.board b { font-size: 18.5px; line-height: 1.3; }
+.board small { display: block; margin-top: 5px; font-size: 15.5px; line-height: 1.42; color: var(--muted); }
+.board .seen { display: grid; gap: 7px; font-size: 15.5px; line-height: 1.3; }
+.board .seen > span { display: grid; grid-template-columns: 22px 1fr; gap: 9px; align-items: center; }
+.board .seen .icon { width: 20px; height: 20px; }
+.board .says { font-weight: 700; font-size: 19px; line-height: 1.2; color: var(--good); }
+.board .no .says { color: var(--hot); }
+.sum { margin-top: 22px; font-size: clamp(24px, 2.9vw, 34px); font-weight: 700; line-height: 1.15; letter-spacing: -.02em; max-width: none; }
+.switch.part + .sum { min-height: 1.2em; }
+
+/* Short statements with a number or a word at the front. */
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.facts li { padding: 24px; border-radius: 18px; background: var(--panel); display: grid; gap: 9px; align-content: start; font-size: 16.5px; line-height: 1.48; color: var(--muted); }
+.facts b { color: var(--ink); font-size: 23px; line-height: 1.18; letter-spacing: -.015em; }
+.facts .big { font-size: 48px; font-weight: 700; color: var(--ink); line-height: 1; letter-spacing: -.04em; }
+.facts .warned { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.eyebrow { font-size: 17px; font-weight: 600; color: var(--teal); margin-bottom: 14px; }
+.older { margin-top: 34px; padding: 26px 28px; border-radius: 20px; border: 1.5px dashed var(--edge); display: grid; grid-template-columns: 210px 1fr; gap: 10px 34px; align-items: center; }
+.older .big { font-size: 66px; font-weight: 700; line-height: .95; letter-spacing: -.05em; color: var(--muted); }
+.older p + p { margin-top: 10px; }
+.older details { grid-column: 1 / -1; margin-top: 8px; }
+.ratios { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
+.ratios li { padding: 18px 20px; border-radius: 16px; background: var(--panel); font-size: 16px; line-height: 1.42; color: var(--muted); }
+.ratios b { display: block; font-size: 34px; line-height: 1.15; letter-spacing: -.03em; color: var(--ink); }
 
 /* The suspects. */
 .log { columns: 2; column-gap: 44px; margin-top: 34px; border-top: 1px solid var(--line); }
@@ -108,7 +239,7 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .event:hover { background: var(--panel); }
 .event input { appearance: none; width: 24px; height: 24px; border: 2px solid var(--edge); border-radius: 7px; display: grid; place-content: center; cursor: pointer; margin: 0; }
 .event input:checked { background: var(--teal); border-color: var(--teal); }
-.event input:checked::after { content: ""; width: 7px; height: 12px; margin-top: -3px; border: solid #06201c; border-width: 0 3px 3px 0; rotate: 42deg; }
+.event input:checked::after { content: ""; width: 7px; height: 12px; margin-top: -3px; border: solid var(--on-teal); border-width: 0 3px 3px 0; rotate: 42deg; }
 .event code { color: var(--muted); }
 .event small { display: block; color: var(--muted); font: 500 13.5px/1.4 var(--mono); }
 .event.off .what { color: var(--muted); }
@@ -116,7 +247,7 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .event b { font-weight: 600; }
 .aside { position: sticky; top: 88px; }
 .result { border-radius: 22px; background: var(--panel); border: 1.5px solid var(--line); overflow: hidden; }
-.result .shows { position: relative; height: 218px; display: flex; justify-content: center; align-items: flex-start; gap: 14px; padding-top: 34px; background: #0e1916; overflow: hidden; }
+.result .shows { position: relative; height: 218px; display: flex; justify-content: center; align-items: flex-start; gap: 14px; padding-top: 34px; background: var(--well); overflow: hidden; }
 .result .shows .slip { width: 164px; padding: 13px 15px 18px; font-size: 13px; }
 .result .shows .slip b { font-size: 30px; }
 .result .shows .slip:nth-child(1) { rotate: -2deg; }
@@ -139,6 +270,7 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .steps li { padding: 22px; border-radius: 16px; background: var(--panel); display: grid; gap: 8px; align-content: start; }
 .steps b { font-size: 19px; line-height: 1.28; }
 .steps code { color: var(--teal); }
+.steps li { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .steps p { font-size: 16.5px; line-height: 1.45; color: var(--muted); }
 .tiles { margin-top: 24px; display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; }
 .tiles li { height: 62px; border-radius: 10px; background: var(--good-deep); color: var(--good); font: 600 14px/1.25 var(--mono); display: grid; place-content: center; text-align: center; }
@@ -155,12 +287,12 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .narrow li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: center; }
 .narrow b { text-align: right; font-size: 20px; font-variant-numeric: tabular-nums; }
 .narrow span { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
-.narrow i { height: 28px; border-radius: 6px; background: var(--teal); font: 600 12.5px/28px var(--mono); color: #06201c; text-align: center; overflow: hidden; }
-.narrow i.gone { background: none; box-shadow: inset 0 0 0 1px var(--line); color: #8aa199; }
+.narrow i { height: 28px; border-radius: 6px; background: var(--teal); font: 600 12.5px/28px var(--mono); color: var(--on-teal); text-align: center; overflow: hidden; }
+.narrow i.gone { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); }
 
 /* Restart or rewind. */
 .moment { display: grid; grid-template-columns: 380px 1fr; margin-top: 36px; border-radius: 24px; background: var(--panel); border: 1.5px solid var(--line); overflow: hidden; }
-.moment .lamp { width: 100%; background: #0c1613; }
+.moment .lamp { width: 100%; background: var(--well); }
 .moment > div { padding: 34px 36px 36px; min-height: 480px; }
 .moment .lamp { height: 100%; }
 .switch { display: inline-flex; padding: 5px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
@@ -213,7 +345,7 @@ td .icon { width: 19px; height: 19px; }
 .meter i { display: block; height: 100%; background: var(--teal); min-width: 5px; border-radius: 99px; }
 
 /* The measurement. */
-.timing { display: grid; grid-template-columns: 360px 1fr; gap: 48px; margin-top: 40px; align-items: center; }
+.timing { display: grid; grid-template-columns: 390px 1fr; gap: 48px; margin-top: 40px; align-items: center; }
 .figure { font-size: clamp(96px, 12vw, 148px); font-weight: 700; line-height: .85; letter-spacing: -.06em; }
 .figure + p { margin-top: 20px; }
 .races { display: grid; gap: 15px; }
@@ -222,7 +354,7 @@ td .icon { width: 19px; height: 19px; }
 .race { display: grid; gap: 3px; }
 .race div { display: flex; align-items: center; gap: 10px; font-size: 15.5px; line-height: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .race i { height: 19px; width: calc((100% - 126px) * var(--part)); border-radius: 0 4px 4px 0; background: var(--teal); flex: none; }
-.race div + div i { background: #6d857e; }
+.race div + div i { background: var(--restart); }
 .limits { margin-top: 34px; padding: 24px 28px; border-radius: 18px; border: 1px solid var(--line); font-size: 17px; }
 .limits li { padding: 5px 0 5px 22px; position: relative; line-height: 1.48; max-width: 82ch; }
 .limits li::before { content: ""; position: absolute; left: 2px; top: 16px; width: 8px; height: 2px; background: var(--warn); }
@@ -243,6 +375,7 @@ footer { max-width: calc(var(--wide) + 48px); margin: clamp(80px, 10vw, 128px) a
 footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
 @media (max-width: 1000px) {
+  .tells { top: 102px; }
   html { scroll-padding-top: 124px; }
   .bar > div { height: auto; flex-wrap: wrap; gap: 0 20px; padding-block: 10px 4px; }
   .bar nav { order: 1; flex-basis: 100%; justify-content: space-between; gap: 0 12px; }
@@ -274,6 +407,26 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .claims, .repairs { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: repeat(5, 1fr); }
   .narrow span { gap: 3px; }
+  .flow { grid-template-columns: 1fr; padding: 18px; gap: 0; }
+  .fan { display: none; }
+  .lanes { position: relative; margin-top: 18px; padding-left: 14px; border-left: 3.5px solid var(--teal); }
+  .lane { grid-template-columns: 20px repeat(3, minmax(0, 1fr)); padding: 14px 0; gap: 8px; }
+  .lane:not(.head)::before { left: -14px; right: 0; top: 32px; }
+  .lane.head { padding: 4px 0 6px; grid-template-columns: 1fr; gap: 6px; }
+  .lane.head > :empty { display: none; }
+  .lane.head > * { display: flex; gap: 10px; } .lane.head b { font-weight: 600; }
+  .lane .came { grid-column: 1 / -1; }
+  .fresh { grid-template-columns: 1fr; margin: 0 18px; }
+  .fresh p { padding: 4px 0 6px; }
+  .fresh .lane::before { left: 0; }
+  .tried { grid-template-columns: 1fr; margin: 0 18px; }
+  .tells { grid-template-columns: 1fr; padding: 16px 18px 6px; gap: 12px; }
+  .tells p { min-height: 4.3em; font-size: 17px; }
+  .carry { grid-template-columns: 1fr 1fr; }
+  .carry li:first-child { grid-column: 1 / -1; }
+  .board li { grid-template-columns: 1fr; padding: 18px 20px; }
+  .facts, .three { grid-template-columns: 1fr; }
+  .older { grid-template-columns: 1fr; padding: 22px 20px; }
   .narrow i { font-size: 0; height: 24px; }
 }
 @media (max-width: 560px) {
@@ -293,63 +446,117 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .commands .push { grid-column: 1; grid-row: auto; justify-self: start; }
   .limits { padding: 18px 18px; }
   .races li { grid-template-columns: 1fr; gap: 3px; }
+  .carry { grid-template-columns: 1fr; }
+  .ratios { grid-template-columns: 1fr; }
+  .tried > div { grid-template-columns: auto 1fr; } .tried i { grid-column: 1 / -1; }
+  .tells { top: 0; }
+  .bead { padding: 8px 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .tiles.wait li { opacity: 1; }
+  .stage .fan path { stroke-dashoffset: 0; }
 }
 @media (forced-colors: active) {
   .event input:checked { background: Highlight; }
-  .narrow i:not(.gone), .meter i, .race i { background: Highlight; forced-color-adjust: none; }
+  .narrow i:not(.gone), .meter i, .race i, .dots i { background: Highlight; forced-color-adjust: none; }
 }
 </style>
 </head>
 <body>
-<a class="skip" href="#suspects">Skip to the case</a>
+<a class="skip" href="#postgres">Skip to the case</a>
 <svg width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
-    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd27d" stop-opacity=".4"/><stop offset="1" stop-color="#ffd27d" stop-opacity=".03"/></linearGradient>
-    <linearGradient id="spill" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd27d" stop-opacity=".26"/><stop offset="1" stop-color="#ffd27d" stop-opacity="0"/></linearGradient>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1"><stop class="lit" offset="0" stop-opacity=".42"/><stop class="lit" offset="1" stop-opacity=".04"/></linearGradient>
+    <linearGradient id="spill" x1="0" y1="1" x2="0" y2="0"><stop class="lit" offset="0" stop-opacity=".26"/><stop class="lit" offset="1" stop-opacity="0"/></linearGradient>
     <linearGradient id="shade" gradientUnits="userSpaceOnUse" x1="0" y1="-370" x2="0" y2="-214"><stop offset="0" stop-color="#e9a94b"/><stop offset="1" stop-color="#ffe3a8"/></linearGradient>
     <symbol id="lamp" viewBox="-340 -620 680 620" overflow="visible">
       <path class="glow" d="M-70-372 70-372 190-620-190-620Z" fill="url(#spill)"/>
       <path class="glow" d="M-122-214 122-214 330 0-330 0Z" fill="url(#cone)"/>
-      <path d="M-7-216h14v206h-14zM-71-14h142a7 7 0 0 1 7 7v7h-156v-7a7 7 0 0 1 7-7z" fill="#3a514b"/>
-      <path d="M-66-362 66-362 116-224-116-224Z" fill="#263a35" stroke="#263a35" stroke-width="18" stroke-linejoin="round"/>
+      <path d="M-7-216h14v206h-14zM-71-14h142a7 7 0 0 1 7 7v7h-156v-7a7 7 0 0 1 7-7z" class="foot"/>
+      <path d="M-66-362 66-362 116-224-116-224Z" class="shade" stroke-width="18" stroke-linejoin="round"/>
       <path class="glow" d="M-66-362 66-362 116-224-116-224Z" fill="url(#shade)" stroke="url(#shade)" stroke-width="18" stroke-linejoin="round"/>
     </symbol>
-    <symbol id="mark" viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="#eaf3f0" stroke-width="4"/><path d="M30 21v22L17 32zM44 21v22L31 32z" fill="#63cbbf"/></symbol>
-    <symbol id="arrow" viewBox="0 0 84 60"><path d="M4 30h72M52 6l26 24-26 24" fill="none" stroke="#63cbbf" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="yes" viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#74d6a0"/><path d="M7.5 13.5l4 4 7-8.5" fill="none" stroke="#0a1210" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="no" viewBox="0 0 26 26"><path d="M8 1h10l7 7v10l-7 7H8l-7-7V8z" fill="#ff917a"/><path d="M9 9l8 8M17 9l-8 8" stroke="#0a1210" stroke-width="2.8" stroke-linecap="round"/></symbol>
-    <symbol id="never" viewBox="0 0 26 26"><path d="M13 2l12 21H1z" fill="none" stroke="#f0c263" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 10v6M13 19.4v.2" stroke="#f0c263" stroke-width="2.8" stroke-linecap="round"/></symbol>
-    <symbol id="unknown" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11.4" fill="none" stroke="#a5b8b2" stroke-width="2.2" stroke-dasharray="4.6 3.4"/><path d="M9.6 10a3.5 3.5 0 1 1 5 3.2c-1.1.6-1.6 1.2-1.6 2.3M13 19.2v.2" fill="none" stroke="#a5b8b2" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="vase" viewBox="0 0 200 300">
+      <path d="M72 12c-4 34 10 52-14 84C30 132 18 168 30 214c10 38 34 66 44 74h52c10-8 34-36 44-74 12-46 0-82-28-118-24-32-10-50-14-84z" class="clay"/>
+      <path d="M128 12c4 34-10 52 14 84 28 36 40 72 28 118-10 38-34 66-44 74h-24c30-30 48-60 50-100 2-44-22-70-34-100-8-22-4-48-8-76z" class="clay-dark"/>
+      <path d="M31 168c42 16 96 16 138 0M28 194c44 18 100 18 144 0" class="band" stroke-width="7"/>
+      <path d="M66 10h68" class="rim" stroke-width="11" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="sun" viewBox="0 0 26 26"><circle cx="13" cy="13" r="5.4" class="f-ink"/><path d="M13 1.6v3.6M13 20.8v3.6M1.6 13h3.6M20.8 13h3.6M4.9 4.9l2.6 2.6M18.5 18.5l2.6 2.6M4.9 21.1l2.6-2.6M18.5 7.5l2.6-2.6" class="s-ink" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="moon" viewBox="0 0 26 26"><path d="M21.6 16.4A9.6 9.6 0 0 1 9.6 4.4a9.6 9.6 0 1 0 12 12z" class="f-ink"/></symbol>
+    <symbol id="mark" viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" class="s-ink" stroke-width="4"/><path d="M30 21v22L17 32zM44 21v22L31 32z" class="f-teal"/></symbol>
+    <symbol id="arrow" viewBox="0 0 84 60"><path d="M4 30h72M52 6l26 24-26 24" class="s-teal" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="yes" viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" class="f-good"/><path d="M7.5 13.5l4 4 7-8.5" class="s-bg" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="no" viewBox="0 0 26 26"><path d="M8 1h10l7 7v10l-7 7H8l-7-7V8z" class="f-hot"/><path d="M9 9l8 8M17 9l-8 8" class="s-bg" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="never" viewBox="0 0 26 26"><path d="M13 2l12 21H1z" class="s-warn" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 10v6M13 19.4v.2" class="s-warn" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="unknown" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11.4" class="s-muted" stroke-width="2.2" stroke-dasharray="4.6 3.4"/><path d="M9.6 10a3.5 3.5 0 1 1 5 3.2c-1.1.6-1.6 1.2-1.6 2.3M13 19.2v.2" class="s-muted" stroke-width="2.4" stroke-linecap="round"/></symbol>
   </defs>
 </svg>
 
 <header class="bar"><div>
   <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>RewindLens</a>
-  <nav aria-label="Parts of this page"><a href="#lab">Experiment</a><a href="#proof">Proof</a><a href="#restart">Restart</a><a href="#repair">Repairs</a><a href="#speed">Speed</a><a href="#evidence">Evidence</a></nav>
+  <nav aria-label="Parts of this page"><a href="#postgres">PostgreSQL</a><a href="#try">Experiment</a><a href="#fixes">Repairs</a><a href="#suspects">More cases</a><a href="#speed">Speed</a><a href="#safety">Safety</a><a href="#evidence">Evidence</a></nav>
   <a class="out" href="https://github.com/alexandrubala/RewindLens"><span>Code on </span>GitHub</a>
+  <button type="button" class="theme" id="theme"></button>
 </div></header>
 
 <main id="top">
   <section class="open">
     <h1><span class="soft">Don’t restart.</span> <span class="teal">Rewind.</span></h1>
     <div>
-      <p class="lead">A shop charges a customer twice for one lamp. RewindLens caught the running program just before it happened, memory included, and used 99 replays to find the events that did it and a repair that holds. Can you pick them first?</p>
-      <div class="pushes"><a class="push main" href="#suspects">Take the case</a><a class="push" href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">Watch the film on GitHub, 2:36</a></div>
+      <p class="lead">A shop has one vase left and sells it twice. RewindLens captured the running machine while the first order’s PostgreSQL transaction was still open. From that one moment it found the three events that did it, and the one repair that holds.</p>
+      <div class="pushes"><a class="push main" id="see" href="#stage">See it in 30 seconds</a><a class="push" href="#try">Try it yourself</a></div>
     </div>
-    <div class="scene" role="img" aria-label="A lit lamp, and two receipts for it: 42.00 for O-1001#1, and 42.00 again for O-1001#2">
+    <div class="scene" role="img" aria-label="One vase in the light, and two receipts for it: sold to order O-103, and sold again to order O-101">
       <svg class="lamp" viewBox="-340 -620 680 620" preserveAspectRatio="xMidYMax meet"><use href="#lamp" x="-340" y="-620" width="680" height="620"/></svg>
-      <div class="slip"><span><i>LAMP</i><i>O-1001#1</i></span><b>42.00</b><span><i>customer-a</i><i>paid</i></span></div>
-      <div class="slip second"><span><i>LAMP</i><i>O-1001#2</i></span><b>42.00</b><span><i>customer-a</i><i>paid</i></span></div>
+      <svg class="vase" viewBox="0 0 200 300" preserveAspectRatio="xMidYMax meet"><use href="#vase" width="200" height="300"/></svg>
+      <div class="slip"><span><i>VASE</i><i>1 of 1</i></span><b>SOLD</b><span><i>O-103</i><i>confirmed</i></span></div>
+      <div class="slip second"><span><i>VASE</i><i>1 of 1</i></span><b>SOLD</b><span><i>O-101</i><i>confirmed</i></span></div>
     </div>
     <p class="notice"><i></i><span id="notice"></span></p>
   </section>
 
+  <section id="postgres">
+    <p class="eyebrow">Real PostgreSQL, in real microVMs. A made-up shop.</p>
+    <h2>The transaction was still open.</h2>
+    <p>Two vases were delivered, and one is sold. Order O-101 has read that one is left, and has written nothing yet. That is the moment that was captured: the application, PostgreSQL and both of its connections, in one piece. Then 14 events followed, and three vases of two were sold.</p>
+    <div class="stage" id="stage" role="group" aria-label="One captured moment, and what came of it"></div>
+    <div class="part"><h3>How do we know that it is the same transaction?</h3><p class="soft" id="carry-says"></p><ul class="carry part" id="carry"></ul></div>
+  </section>
+
+  <section id="try">
+    <h2>Now change what happens next.</h2>
+    <p>Tick what should happen after the captured moment. Every answer was recorded on a fork of that open transaction. Your goal is the smallest set that still sells the last vase twice.</p>
+    <ul class="three" id="three" aria-label="Three kinds of answers"></ul>
+    <div id="lab-orders"></div>
+  </section>
+
+  <section id="exact">
+    <h2>Three events. Nothing shorter does it.</h2>
+    <div class="leap" role="img" aria-label="From 14 events to 3"><span id="orders-from"></span><svg aria-hidden="true"><use href="#arrow"/></svg><span id="orders-to"></span></div>
+    <div class="part"><h3>What the program did with them</h3><ol class="steps" id="orders-steps"></ol></div>
+    <div class="part">
+      <h3 id="orders-tiles-title"></h3>
+      <p class="soft" id="orders-tiles-says"></p>
+      <ul class="tiles" id="orders-tiles" aria-labelledby="orders-tiles-title"></ul>
+      <ul class="key"><li><i></i>Replayed, not sold twice</li><li><i class="not"></i>Replayed, and something else broke</li></ul>
+    </div>
+    <div class="part"><h3>How the search got there</h3><ol class="narrow" id="orders-narrow"></ol><p class="soft part" id="orders-spent"></p></div>
+  </section>
+
+  <section id="fixes">
+    <h2>Green tests. Still sold twice.</h2>
+    <p>Four repairs, written by hand for this demo, each put into the same program. The usual tests are a race of two new orders on a fresh start, and ordinary business. Then the captured order has its say. It had read already, before any repair came.</p>
+    <div class="switch part" id="board-switch" role="group" aria-label="Which tests to look at"></div>
+    <p class="sum" id="sum" role="status"></p>
+    <ul class="board" id="board" aria-label="The four repairs"></ul>
+    <details><summary>All four repairs and all four tests</summary><div class="scroll" id="orders-compare" tabindex="0" role="region" aria-label="All repairs of the PostgreSQL case and their tests"></div></details>
+  </section>
+
   <section id="suspects">
+    <p class="eyebrow">The same method, on another program</p>
     <h2>One lamp. Two charges.</h2>
     <p>The gateway has taken 42.00 for customer A’s order, and its answer is late. A’s checkout sits in memory, waiting for it. That is the moment RewindLens captured. Then these 13 things happened, and A paid twice.</p>
     <ol class="log" id="log"></ol>
@@ -367,7 +574,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   </section>
 
   <section id="proof">
-    <h2>Only three had to happen.</h2>
+    <h2>Only three of 13 had to happen.</h2>
     <div class="leap" role="img" aria-label="From 13 events to 3"><span id="leap-from"></span><svg aria-hidden="true"><use href="#arrow"/></svg><span id="leap-to"></span></div>
     <div class="part"><h3>What the program did with them</h3><ol class="steps" id="steps"></ol></div>
     <div class="part">
@@ -393,19 +600,29 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   </section>
 
   <section id="second">
-    <h2>The second case gets a smaller claim.</h2>
-    <p>A warehouse has one console left and sells it twice. The search took 12 events down to 4, then stopped at what it could show.</p>
+    <h2>The console gets a smaller claim.</h2>
+    <p>A warehouse has one console left, and sells it twice. The search took 12 events down to 4, then stopped at what it could show.</p>
     <ul class="claims" id="claims"></ul>
     <div class="part"><h3>What the four events do</h3><ol class="steps" id="second-steps"></ol></div>
-    <details id="second-lab"><summary>Experiment with the second case</summary><div id="lab-inventory"></div></details>
-    <details><summary>Its three repairs</summary><div class="scroll" id="second-repairs" tabindex="0" role="region" aria-label="Repairs of the second case and their tests"></div></details>
+    <details id="second-lab"><summary>Experiment with the console</summary><div id="lab-inventory"></div></details>
+    <details><summary>Its three repairs</summary><div class="scroll" id="second-repairs" tabindex="0" role="region" aria-label="Repairs of the console case and their tests"></div></details>
   </section>
 
   <section id="speed">
     <h2>Warm up once, fork many times.</h2>
     <p id="speed-says"></p>
     <div class="timing"><div><div class="figure" id="ratio"></div><p id="ratio-says"></p></div><ol class="races" id="races"></ol></div>
+    <ul class="ratios" id="ratios" aria-label="Three figures that are not the same thing"></ul>
     <ul class="limits" id="speed-limits" aria-label="What this measurement does not say"></ul>
+    <div class="older" id="older"><div class="big" id="older-ratio"></div><div id="older-says"></div>
+      <details><summary>The pairs of the older comparison, and its limits</summary><ol class="races" id="older-races"></ol><ul class="limits" id="older-limits" aria-label="What the older measurement does not say"></ul></details>
+    </div>
+  </section>
+
+  <section id="safety">
+    <h2>Kept apart, and tested for it.</h2>
+    <p>The program under test is broken on purpose. It must not reach its judge, change the evidence or call anybody.</p>
+    <ul class="facts part" id="facts"></ul>
   </section>
 
   <section id="evidence">
@@ -419,7 +636,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
   <section id="run">
     <h2>Run it yourself</h2>
-    <p>Needs Node 22.24.0 or later in the 22 line, and no <code>npm install</code>. On your computer it runs in MOCK mode: the same search on the same incidents, with state rebuilt instead of forked. It says MOCK on every report, because only a live run shows captured memory.</p>
+    <p>Needs Node 22.24.0 or later in the 22 line, and no <code>npm install</code>. On your computer it runs in MOCK mode: the same search on the same incidents, with state rebuilt instead of forked. It says MOCK on every report, because only a live run shows captured memory. The PostgreSQL case needs Docker and starts real databases in containers, also without captured memory.</p>
     <ol class="commands part" id="commands"></ol>
     <p class="unseen" id="copied" role="status"></p>
   </section>
@@ -427,7 +644,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
 <footer>
   <p id="foot"></p>
-  <div class="links"><a href="https://github.com/alexandrubala/RewindLens">Code, tests and README</a><a href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">The film, 2:36</a><a href="projection.json">Data of this page</a><a href="#top">Back to the top</a></div>
+  <div class="links"><a href="https://github.com/alexandrubala/RewindLens">Code, tests and README</a><a href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">Film of the earlier version, 2:36</a><a href="projection.json">Data of this page</a><a href="#top">Back to the top</a></div>
 </footer>
 <noscript><p class="notice">This page needs its own scripts to look up the recorded replays. They are inside this file, and load nothing. The same results are in the README on GitHub.</p></noscript>
 
@@ -541,9 +758,43 @@ const DemoModel = (() => {
   const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
   const seconds = (ms, digits = 1) => (ms / 1000).toFixed(digits);
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const svgOf = (tag, props) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
+    return node;
+  };
+
+  // Light or dark, as the system has it until somebody says otherwise. It is not kept, since this page stores nothing.
+  (() => {
+    const root = document.documentElement, button = $("theme"), system = matchMedia("(prefers-color-scheme: dark)");
+    const dark = () => (root.dataset.theme ?? (system.matches ? "dark" : "light")) === "dark";
+    const draw = () => {
+      button.replaceChildren(icon(dark() ? "sun" : "moon"));
+      button.setAttribute("aria-label", dark() ? "Use light colours" : "Use dark colours");
+    };
+    button.addEventListener("click", () => { root.dataset.theme = dark() ? "light" : "dark"; draw(); });
+    system.addEventListener("change", draw);
+    draw();
+  })();
 
   // Words for people. Every fact beside them comes from the data.
   const WORDS = {
+    orders: {
+      events: {
+        p01: "A health check passes", p02: "Somebody looks around the shop", p03: "Order O-102 asks for two plates and a bowl", p04: "O-102 goes on", p05: "Six mugs are delivered", p06: "Order O-103 asks for a vase, and reads the stock",
+        p07: "A health check passes", p08: "O-103 goes on", p09: "O-103 is sent a second time", p10: "The vase gets a new price", p11: "O-101 goes on, the order in the open transaction", p12: "Order O-104 asks for a vase", p13: "Order O-105 asks for a plate", p14: "O-105 goes on",
+      },
+      short: { p06: "O-103 reads", p08: "O-103 buys", p11: "O-101 goes on" },
+      bad: "Sold twice", good: "Not sold twice", still: "still sells the last vase twice", failure: "the double sale",
+      slips: { reproduces: [["VASE", "O-103", "SOLD"], ["VASE", "O-101", "SOLD"]], clean: [] },
+      steps: { p06: "A second order reads the same number: one vase is left.", p08: "It writes, commits and is confirmed. Now the last vase is gone.", p11: "The captured transaction goes on with the number it had read before. It writes that back, commits, and is confirmed too." },
+      repairs: {
+        "guarded-update": "The write itself asks whether there is one left. The captured order is told that there is none.",
+        "lock-on-read": "The captured order had read before the lock was there. A lock on the next read comes too late.",
+        "repeatable-read": "The captured transaction was already open, at the old isolation level. The new one starts with the next BEGIN.",
+        "send-what-is-left": "No vase is sold twice. But an order is confirmed without all that was ordered.",
+      },
+    },
     checkout: {
       events: {
         e01: "Customer C looks around the shop", e02: "Customer B presses Pay for a mug", e03: "The wait for A’s payment answer times out", e04: "The risk check approves B",
@@ -572,7 +823,7 @@ const DemoModel = (() => {
     },
   };
   const incidents = new Map(data.incidents.map((incident) => [incident.id, M.open(incident)]));
-  const first = incidents.get("checkout"), second = incidents.get("inventory");
+  const first = incidents.get("checkout"), second = incidents.get("inventory"), central = incidents.get("orders");
   const slip = ([what, reference, amount], again) => h("div", { class: again ? "slip second" : "slip" }, h("span", {}, h("i", {}, what), h("i", {}, reference)), h("b", {}, amount));
 
   /** How a recorded answer is told. The words and the sign say it as well as the colour does. */
@@ -585,7 +836,7 @@ const DemoModel = (() => {
       if (answer.verdict === "reproduces") return { tone: "hot", sign: "no", title: words.bad, text: seen };
       if (answer.verdict === "clean") return { tone: "good", sign: "yes", title: words.good, text: seen };
       if (answer.verdict === "invalid") return { tone: "warn", sign: "never", title: "This cannot happen", text: `${seen} The replay stopped: “${answer.reason}”.` };
-      if (answer.verdict === "other-failure") return { tone: "warn", sign: "never", title: "Something else broke", text: `${seen} It was another failure than ${words.failure}.` };
+      if (answer.verdict === "other-failure") return { tone: "warn", sign: "never", title: "Something else broke", text: `${seen} It was another failure than ${words.failure}${answer.reason === null ? "" : `: “${answer.reason}”`}.` };
       return { tone: "none", sign: "unknown", title: "No clear answer", text: `${seen} The replays did not settle it.` };
     }
     if (status === "impossible") return { tone: "warn", sign: "never", title: "Not a possible story", text: `${listed(missing.map(({ id, needs }) => `${id} needs ${needs}`))}. By the recording’s own rules this was never tried.` };
@@ -626,6 +877,136 @@ const DemoModel = (() => {
   });
   $("choices").append(...choices);
 
+  /** What a selection can be here. */
+  const KINDS = {
+    recorded: ["Recorded", "It was replayed, and this is what was seen."],
+    impossible: ["Cannot happen", "An event in it needs another one that is missing."],
+    unknown: ["Not tried", "Nobody replayed it. The page does not guess."],
+  };
+
+  // The open transaction. The drawing is there as a whole from the start. The story only shows its parts one after another.
+  (() => {
+    const { incident } = central, { postgres } = data;
+    const { moment, continuity: { marks, forks, same, of } } = postgres;
+    const words = WORDS.orders, { witness } = incident;
+    const it = (kept) => M.look(central, kept).answer;
+    const dots = [of.application, of.postgres, ...of.connections].flatMap((count) => Array.from({ length: count }, (_, at) => at === count - 1));
+    const lane = (kept, row, came, fresh = false) => h(fresh ? "div" : "li", { class: "lane", css: { "--row": String(row) } },
+      h("span", { class: "unseen" }, `${fresh ? "On a fresh start" : "On forks"}, with ${listed(kept)}: `),
+      h("span", { class: "start", "aria-hidden": "true" }),
+      ...witness.map((id, at) => h("span", { class: kept.includes(id) ? "bead" : "bead out", css: { "--at": String(at) }, "aria-hidden": "true" }, id)), came);
+    const came = (sign, title, text) => h("div", { class: "came" }, icon(sign), h("b", {}, title), h("small", {}, text));
+    const forked = (kept, row) => {
+      const answer = it(kept);
+      return lane(kept, row, came(answer.verdict === "reproduces" ? "no" : "yes", tell(central, { status: "recorded", answer, kept, missing: [] }).title, `replayed ${times(answer.replays)}`));
+    };
+    const { strict, lenient } = incident.freshStart;
+    const fan = svgOf("svg", { class: "fan", "aria-hidden": "true" });
+    const lanes = h("ol", { class: "lanes", "aria-label": "Forks of the captured moment, with other events in each" },
+      h("li", { class: "lane head", "aria-hidden": "true" }, h("span"), ...witness.map((id) => h("span", {}, h("b", {}, words.short[id]), h("code", {}, id))), h("span")),
+      ...[witness, ...incident.deletions.map(({ kept }) => kept)].map(forked));
+    const holds = incident.repairs.filter(({ verdict }) => verdict === "fixes").length;
+    const fooled = incident.repairs.filter(({ verdict, checks }) => verdict !== "fixes" && checks.cleanRoom.pass && checks.ordinary.pass).length;
+    const NUMBERS = ["No", "One", "Two", "Three", "Four"];
+
+    const STORY = [
+      ["One captured moment, and all that came of it.", "Play it in 30 seconds, or go step by step. All of it was recorded. Nothing runs in your browser."],
+      ["An order is caught in the middle.", "O-101 has read that one vase is left. Its PostgreSQL transaction is still open."],
+      ["The whole machine is captured.", `Memory, disk, application and PostgreSQL. ${marks} marks tell exactly which transaction this is.`],
+      ["Every fork goes on with that transaction.", `${same} of ${forks} forks had all ${marks} marks. Nothing connected again, and nothing began again.`],
+      ["Same moment, different events.", "With all three, the last vase is sold twice. Leave any one out, and it is not."],
+      ["A restart loses the bug.", `On a fresh start no order is waiting, so ${lenient.skipped.join(" and ")} cannot happen. Without it, all looks well.`],
+      ["Exact, with a repair that holds.", `All ${incident.shorter.replayed} shorter selections were replayed. ${NUMBERS[holds]} of ${NUMBERS[incident.repairs.length].toLowerCase()} repairs holds. ${NUMBERS[fooled]} others pass only the usual tests.`],
+    ];
+    const last = STORY.length - 1, LONG = 5000;
+    const title = h("h3"), text = h("p"), live = h("div", { "aria-live": "off" }, title, text);
+    const ticks = STORY.slice(1).map(([name], at) => h("button", { type: "button", "aria-label": `Step ${at + 1} of ${last}: ${name}`, on: { click: () => { stop(); go(at + 1); } } }));
+    const back = h("button", { type: "button", class: "push icon-only", "aria-label": "Step back", on: { click: () => { stop(); go(Math.max(1, step - 1)); } } }, "‹");
+    const on = h("button", { type: "button", class: "push icon-only", "aria-label": "Step on", on: { click: () => { stop(); go(Math.min(last, step + 1)); } } }, "›");
+    const play = h("button", { type: "button", class: "push main", on: { click: () => (timer === null ? start() : (stop(), draw())) } });
+    let step = 0, timer = null;
+
+    const stage = $("stage");
+    stage.style.setProperty("--long", `${LONG}ms`);
+    const tells = h("div", { class: "tells" }, live, h("div", { class: "pushes" }, back, play, on), h("div", { class: "ticks", role: "group", "aria-label": "Steps" }, ...ticks));
+    stage.append(tells,
+      h("div", { class: "flow" },
+        h("div", { class: "origin" },
+          h("h3", {}, "The captured machine"),
+          h("div", { class: "box" }, h("b", {}, "Application"), `${incident.suspended.join(", ").replace(/^./, (letter) => letter.toUpperCase())}, half done`),
+          h("div", { class: "sql" }, h("span", {}, "BEGIN"), h("span", {}, moment.statement), h("span", {}, `→ VASE ${moment.read.VASE} left`), h("span", { class: "still" }, "idle in transaction")),
+          h("div", { class: "box" }, h("b", {}, "PostgreSQL"), "One transaction open, nothing of it written"),
+          h("div", { class: "marked" }, h("div", { class: "dots", "aria-hidden": "true" }, ...dots.map((ends, at) => h("i", { class: ends ? "gap" : null, css: { "--at": String(at) } }))), h("span", {}, `${marks} marks say which transaction this is`))),
+        fan, lanes),
+      h("div", { class: "fresh" }, h("div", {}, h("h3", {}, "A fresh start"), h("p", {}, "The same code and the same events, and no open transaction.")),
+        lane(witness.filter((id) => !lenient.skipped.includes(id)), 0, came("never", `${lenient.skipped.join(" ")} cannot happen`, `without it: ${lenient.verdict === "clean" ? "not sold twice" : lenient.verdict}`), true)),
+      h("div", { class: "tried" },
+        h("div", {}, h("b", {}, `${incident.shorter.replayed} / ${incident.shorter.possible}`), h("span", {}, "shorter selections replayed, and none sells the vase twice")),
+        h("div", {}, h("b", {}, `${holds} / ${incident.repairs.length}`), h("span", {}, "repairs that hold on the captured moment"), h("i", { "aria-hidden": "true" }, ...incident.repairs.map(({ verdict }) => icon(verdict === "fixes" ? "yes" : "no"))))));
+
+    /** The lines from the captured machine to each fork, wherever the layout has put them. */
+    const join = () => {
+      const { left, top, width, height } = fan.getBoundingClientRect();
+      if (width === 0) return;
+      fan.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      fan.replaceChildren(...[...lanes.querySelectorAll(".start")].map((each, at) => {
+        const box = each.getBoundingClientRect();
+        const [x, y] = [box.left - left + 3, box.top - top + box.height / 2];
+        const path = svgOf("path", { d: `M0 ${height / 2}C${width * 0.6} ${height / 2} ${width * 0.4} ${y} ${x} ${y}`, pathLength: "1" });
+        path.style.setProperty("--at", String(at));
+        return path;
+      }));
+    };
+    function draw() {
+      const runs = timer !== null;
+      if (step === 0) delete stage.dataset.step; else stage.dataset.step = String(step);
+      [title.textContent, text.textContent] = STORY[step];
+      ticks.forEach((tick, at) => {
+        tick.classList.toggle("done", at + 1 < step || (at + 1 === step && !runs));
+        tick.classList.toggle("runs", at + 1 === step && runs);
+        if (at + 1 === step) tick.setAttribute("aria-current", "step"); else tick.removeAttribute("aria-current");
+      });
+      play.textContent = runs ? "Pause" : step === 0 ? "Play, 30 s" : step === last ? "Play again" : "Go on";
+      back.disabled = step <= 1;
+      on.disabled = step === last;
+    }
+    // What a step is about comes into view, below the words. Whoever has gone on to another part of the page is left alone.
+    const parts = [".origin", ".origin", ".marked", ".lanes", ".lanes", ".fresh", ".tried"];
+    const seen = () => { const { top, bottom } = stage.getBoundingClientRect(); return top < innerHeight - 80 && bottom > 160; };
+    const show = () => { stage.style.setProperty("--told", `${tells.offsetHeight}px`); stage.querySelector(parts[step]).scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); };
+    // What plays by itself is not read out. What somebody asks for is.
+    const go = (to) => { step = to; stage.classList.toggle("live", !calm.matches); draw(); show(); };
+    const stop = () => { clearTimeout(timer); timer = null; live.setAttribute("aria-live", "polite"); };
+    const next = () => { timer = setTimeout(() => { if (step < last && seen()) { next(); go(step + 1); } else { stop(); draw(); } }, LONG); };
+    const start = () => { live.setAttribute("aria-live", "off"); next(); go(step === last || step === 0 ? 1 : step); };
+    draw();
+    join();
+    if ("ResizeObserver" in window) new ResizeObserver(join).observe(lanes);
+    document.addEventListener("visibilitychange", () => { if (document.hidden && timer !== null) { stop(); draw(); } });
+    $("see").addEventListener("click", (event) => {
+      event.preventDefault();
+      stage.scrollIntoView({ block: "start", behavior: calm.matches ? "auto" : "smooth" });
+      play.focus({ preventScroll: true });
+      stop();
+      live.setAttribute("aria-live", "off");
+      step = 1;
+      next();
+      stage.classList.toggle("live", !calm.matches);
+      draw();
+    });
+
+    // The marks.
+    $("carry-says").textContent = `The source was asked for ${marks} marks before the capture, and every fork again when it began. One mark that is not the same makes a diagnosis inconclusive.`;
+    const each = [
+      [`${same} / ${forks}`, "forks went on with all of it", `Every one of them had all ${marks} marks of the captured machine.`],
+      [String(of.application), "of the application", "Which process it is, and when it started."],
+      [String(of.postgres), "of PostgreSQL", "Which process it is, when it started, and the id of its database."],
+      [String(of.connections[0]), "of the open transaction", "Its connection, when that was made, when the transaction began, its ids and its last statement."],
+      [String(of.connections[1]), "of the other connection", "The same for the one that was idle."],
+    ];
+    $("carry").append(...each.map(([number, name, what]) => h("li", {}, h("span", { class: "big" }, number), h("b", {}, name), h("span", {}, what))));
+  })();
+
   /** Events to tick, and what their replays showed. Every change is drawn from `chosen` alone. */
   function lab(index, place) {
     const { incident } = index;
@@ -646,8 +1027,8 @@ const DemoModel = (() => {
       choose(smaller ?? incident.witness);
     } } }, "Show me the search’s next cut");
     const shows = h("div", { class: "shows", "aria-hidden": "true" });
-    const title = h("h3"), text = h("p"), help = h("div", { class: "pushes" });
-    const says = h("div", { class: "says" }, h("div", { role: "status" }, title, text), help);
+    const kind = h("span"), title = h("h3"), text = h("p"), help = h("div", { class: "pushes" });
+    const says = h("div", { class: "says" }, h("div", { role: "status" }, kind, title, text), help);
     const result = h("div", { class: "result" }, shows, says);
     const goal = h("p", { class: "best", role: "status" });
 
@@ -656,6 +1037,8 @@ const DemoModel = (() => {
       const { tone, sign, title: headline, text: line } = tell(index, found);
       for (const [id, { box, row }] of boxes) { box.checked = chosen.has(id); row.classList.toggle("off", !chosen.has(id)); }
       result.dataset.tone = tone;
+      kind.className = `tag ${found.status}`;
+      kind.textContent = KINDS[found.status][0];
       title.textContent = headline;
       text.textContent = line;
       const slips = words.slips[found.answer?.verdict] ?? [];
@@ -688,46 +1071,51 @@ const DemoModel = (() => {
       h("div", { class: "aside" }, result, goal)));
     place.append(h("p", { class: "soft part" }, `Of ${M.possible(index).toLocaleString("en-US")} selections that can happen, ${index.answers.size} were replayed. The search picks the ones that settle the question.`));
   }
+  $("three").append(...Object.entries(KINDS).map(([status, [name, what]]) => h("li", {}, h("span", { class: `tag ${status}` }, name), h("span", {}, what))));
+  lab(central, $("lab-orders"));
   lab(first, $("lab-checkout"));
   lab(second, $("lab-inventory"));
 
   // The proof.
   const { incident: checkout } = first, { incident: inventory } = second;
-  $("leap-from").textContent = checkout.events.length;
-  $("leap-to").textContent = checkout.witness.length;
-  const steps = (incident) => incident.steps.map(({ id, notes }) => h("li", {}, h("code", {}, id), h("b", {}, WORDS[incident.id].events[id]), h("p", {}, WORDS[incident.id].steps[id]), h("p", { class: "mono" }, "“", ...notes.at(-1).split(" ").flatMap((word, at) => [at > 0 ? " " : "", word.includes("-") ? h("span", { class: "whole" }, word) : word]), "”")));
-  $("steps").append(...steps(checkout));
+  const steps = (incident) => incident.steps.map(({ id, notes }) => h("li", {}, h("code", {}, id), h("b", {}, WORDS[incident.id].events[id]), h("p", {}, WORDS[incident.id].steps[id]), h("p", { class: "mono" }, "“", ...notes.at(-1).split(" ").flatMap((word, at) => [at > 0 ? " " : "", /^[\w-]+-[\w-]+$/.test(word) ? h("span", { class: "whole" }, word) : word]), "”")));
   $("second-steps").append(...steps(inventory));
 
-  const shorter = M.shorter(first, checkout.witness.length);
-  const answered = shorter.filter(({ answer }) => answer !== null);
-  const never = answered.filter(({ answer }) => answer.verdict === "invalid").length;
-  const failed = answered.filter(({ answer }) => answer.verdict === "reproduces").length;
-  $("tiles-title").textContent = `Could two be enough? All ${shorter.length} shorter selections, tried.`;
-  $("tiles-says").textContent = `Your browser just counted them again: ${answered.length} of ${shorter.length} have a recorded replay, and ${failed === 0 ? "none" : failed} charges A twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all." : `${never} could not happen at all.`}`;
-  const tiles = $("tiles");
-  tiles.append(...shorter.map(({ kept, answer }, place) => h("li", { class: answer?.verdict === "clean" ? null : answer?.verdict === "reproduces" ? "hot" : "not", css: { "animation-delay": `${place * 45}ms` } },
-    ...(kept.length === 0 ? ["none"] : kept.flatMap((id, at) => (at === 0 ? [id] : [h("br"), id]))), h("span", { class: "unseen" }, `: ${tell(first, { status: answer ? "recorded" : "unknown", answer, kept, missing: [] }).title}`))));
-  if (!calm.matches && "IntersectionObserver" in window) {
-    tiles.classList.add("wait");
-    const watch = new IntersectionObserver((seen) => { if (seen.some(({ isIntersecting }) => isIntersecting)) { tiles.classList.replace("wait", "go"); watch.disconnect(); } }, { threshold: 0.15 });
-    watch.observe(tiles);
+  /** From all events to the fewest, what these do, and everything shorter. `at` says where each part goes. */
+  function proof(index, at, says) {
+    const { incident } = index;
+    at.from.textContent = incident.events.length;
+    at.to.textContent = incident.witness.length;
+    at.steps.append(...steps(incident));
+    const shorter = M.shorter(index, incident.witness.length);
+    const answered = shorter.filter(({ answer }) => answer !== null);
+    const having = (verdict) => answered.filter(({ answer }) => answer.verdict === verdict).length;
+    at.title.textContent = `Could ${incident.witness.length === 3 ? "two" : "fewer"} be enough? All ${shorter.length} shorter selections, tried.`;
+    at.says.textContent = says({ possible: shorter.length, replayed: answered.length, failed: having("reproduces"), never: having("invalid"), other: having("other-failure") });
+    at.tiles.append(...shorter.map(({ kept, answer }, place) => h("li", { class: answer?.verdict === "clean" ? null : answer?.verdict === "reproduces" ? "hot" : "not", css: { "animation-delay": `${place * (shorter.length > 50 ? 22 : 45)}ms` } },
+      ...(kept.length === 0 ? ["none"] : kept.flatMap((id, at) => (at === 0 ? [id] : [h("br"), id]))), h("span", { class: "unseen" }, `: ${tell(index, { status: answer ? "recorded" : "unknown", answer, kept, missing: [] }).title}`))));
+    if (!calm.matches && "IntersectionObserver" in window) {
+      at.tiles.classList.add("wait");
+      const watch = new IntersectionObserver((seen) => { if (seen.some(({ isIntersecting }) => isIntersecting)) { at.tiles.classList.replace("wait", "go"); watch.disconnect(); } }, { threshold: 0.15 });
+      watch.observe(at.tiles);
+    }
+    const all = incident.events.map(({ id }) => id);
+    at.narrow.append(...[all, ...incident.reductions].map((ids) => h("li", {}, h("b", {}, String(ids.length)), h("span", { role: "img", "aria-label": `Kept ${ids.join(" ")}` }, ...all.map((id) => h("i", { class: ids.includes(id) ? null : "gone" }, id))))));
+    const { byPurpose: spent } = incident.replays;
+    at.spent.textContent = `${incident.replays.total} replays in ${seconds(incident.origin.durationMs, 0)} seconds, up to ${incident.replays.mostAtOnce} at once: ${spent.confirm} to see the failure again, ${spent.baseline} to see that it does not come by itself, ${spent.reduce} to cut the recording down, ${spent.recheck} to check the result again, ${spent.exact} more to try everything shorter, ${spent.reset} on a fresh start, ${spent.control} as controls and ${spent.intervention} for the repairs.`;
   }
-  const all = checkout.events.map(({ id }) => id);
-  $("narrow").append(...[all, ...checkout.reductions].map((ids) => h("li", {}, h("b", {}, String(ids.length)), h("span", { role: "img", "aria-label": `Kept ${ids.join(" ")}` }, ...all.map((id) => h("i", { class: ids.includes(id) ? null : "gone" }, id))))));
-  const { byPurpose: spent } = checkout.replays;
-  $("spent").textContent = `${checkout.replays.total} replays in ${seconds(checkout.origin.durationMs, 0)} seconds, up to ${checkout.replays.mostAtOnce} at once: ${spent.confirm} to see the failure again, ${spent.baseline} to see that it does not come by itself, ${spent.reduce} to cut the recording down, ${spent.recheck} to check the result again, ${spent.exact} more to try everything shorter, ${spent.reset} on a fresh start, ${spent.control} as controls and ${spent.intervention} for the repairs.`;
+  proof(first, { from: $("leap-from"), to: $("leap-to"), steps: $("steps"), title: $("tiles-title"), says: $("tiles-says"), tiles: $("tiles"), narrow: $("narrow"), spent: $("spent") },
+    ({ possible, replayed, failed, never }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} charges A twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all." : `${never} could not happen at all.`}`);
+  proof(central, { from: $("orders-from"), to: $("orders-to"), steps: $("orders-steps"), title: $("orders-tiles-title"), says: $("orders-tiles-says"), tiles: $("orders-tiles"), narrow: $("orders-narrow"), spent: $("orders-spent") },
+    ({ possible, replayed, failed, other }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} sells the vase twice. So three is exact, for this recording, in this order, with this seed. ${other === 1 ? "One broke something else: with p05 and p11, the mugs that were just delivered are gone from the count." : `${other} broke something else.`}`);
 
   // Restart or rewind.
   (() => {
     const { freshStart, witness, suspended } = checkout;
     const fork = M.look(first, witness).answer;
     const outcome = (sign, headline, line) => h("li", {}, icon(sign), h("div", {}, h("b", {}, headline), h("small", {}, line)));
-    const lamp = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    for (const [name, value] of Object.entries({ class: "lamp", viewBox: "-340 -640 680 680", preserveAspectRatio: "xMidYMax meet", "aria-hidden": "true" })) lamp.setAttribute(name, value);
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    for (const [name, value] of Object.entries({ href: "#lamp", x: -340, y: -620, width: 680, height: 620 })) use.setAttribute(name, value);
-    lamp.append(use);
+    const lamp = svgOf("svg", { class: "lamp", viewBox: "-340 -640 680 680", preserveAspectRatio: "xMidYMax meet", "aria-hidden": "true" });
+    lamp.append(svgOf("use", { href: "#lamp", x: -340, y: -620, width: 680, height: 620 }));
     const live = h("div", { role: "status" });
     const views = {
       rewind: () => [
@@ -760,6 +1148,7 @@ const DemoModel = (() => {
     h("thead", {}, h("tr", {}, ...["Repair", "Fresh start", `The ${incident.witness.length === 3 ? "three" : "four"} events`, "Whole recording", "Ordinary business", "Verdict"].map((name) => h("th", { scope: "col" }, name)))),
     h("tbody", {}, ...incident.repairs.map((repair) => h("tr", {}, h("th", { scope: "row" }, repair.title), ...TESTS.map(([id]) => h("td", {}, h("span", { class: "mark" }, icon(repair.checks[id].pass ? "yes" : "no"), result(repair.checks[id], WORDS[incident.id])))), h("td", {}, VERDICTS[repair.verdict])))));
   $("compare").append(table(checkout));
+  $("orders-compare").append(table(central.incident));
   $("second-repairs").append(table(inventory));
   const usual = checkout.repairs.filter(({ checks }) => checks.cleanRoom.pass).length;
   const sheet = $("sheet");
@@ -775,6 +1164,29 @@ const DemoModel = (() => {
   });
   $("repairs").append(...cards);
 
+  // The same for PostgreSQL, but asked twice: what the usual tests say, and what the captured order says.
+  (() => {
+    const { repairs } = central.incident, words = WORDS.orders;
+    const VIEWS = {
+      usual: { name: "The usual tests", tests: [["cleanRoom", "A race on a fresh start"], ["ordinary", "Ordinary business"]], says: () => "Looks fixed", sum: (good) => `${good} of ${repairs.length} look fixed.`, why: ({ hypothesis }) => hypothesis },
+      captured: { name: "The captured moment", tests: [["witness", "The three events"], ["recorded", "The whole recording"]], says: () => "Holds", sum: (good) => `${good} of ${repairs.length} holds.`, why: ({ id }) => words.repairs[id] },
+    };
+    const passes = (repair, view) => VIEWS[view].tests.every(([test]) => repair.checks[test].pass);
+    const fails = (repair, view) => (view === "usual" ? "Fails already here" : repair.verdict === "regression" ? "Breaks something else" : "Still sold twice");
+    const buttons = Object.entries(VIEWS).map(([view, { name }]) => h("button", { type: "button", "data-view": view, on: { click: () => show(view) } }, name));
+    const show = (view) => {
+      const { tests, says, sum, why } = VIEWS[view];
+      for (const each of buttons) each.setAttribute("aria-pressed", String(each.dataset.view === view));
+      $("board").replaceChildren(...repairs.map((repair) => h("li", { class: passes(repair, view) ? null : "no" },
+        h("div", {}, h("b", {}, repair.title), h("small", {}, why(repair))),
+        h("div", { class: "seen" }, ...tests.map(([test, name]) => h("span", {}, icon(repair.checks[test].pass ? "yes" : "no"), h("span", {}, `${name}: ${result(repair.checks[test], words)}`)))),
+        h("div", { class: "says" }, passes(repair, view) ? says() : fails(repair, view)))));
+      $("sum").textContent = sum(repairs.filter((repair) => passes(repair, view)).length);
+    };
+    show("usual");
+    $("board-switch").append(...buttons);
+  })();
+
   // Two claims.
   const claim = ({ events, witness, shorter: { possible, replayed }, claim: kind, replays, deletions }, name) => h("li", {},
     h("h3", {}, name),
@@ -786,43 +1198,81 @@ const DemoModel = (() => {
     h("p", {}, `${replayed} of ${possible} shorter selections replayed. ${replays.total} replays in all.`));
   $("claims").append(claim(checkout, "The lamp"), claim(inventory, "The console"));
 
-  // The measurement.
-  const speed = data.benchmark;
+  // The measurement, and the older one that asked something else.
+  const pairsOf = (pairs) => {
+    const longest = Math.max(...pairs.flatMap(({ forkMs, restartMs }) => [forkMs, restartMs]));
+    const bar = (name, ms) => h("div", {}, h("i", { css: { "--part": String(ms / longest) } }), `${name} ${seconds(ms)} s`);
+    return pairs.map(({ forkMs, restartMs }, place) => h("li", {}, h("span", {}, `Pair ${place + 1}`), h("div", { class: "race" }, bar("Fork", forkMs), bar("Restart", restartMs))));
+  };
+  const items = (texts) => texts.map((text) => h("li", {}, text));
+  const { prepared: speed, benchmark: older, commits } = data;
   const units = speed.workload.toLocaleString("en-US");
-  $("speed-says").textContent = `A third synthetic case, a payout service, warms up by reading ${units} ${speed.unit}. The same ${speed.selections} replays were done both ways on the live cluster: on forks of one warm machine, and with a machine started and warmed up for every replay.`;
-  $("ratio").textContent = `${speed.restartOverFork.toFixed(2)}×`;
-  $("ratio-says").textContent = `as long with restarts, for the same work. The medians of ${speed.pairs.length} pairs are ${seconds(speed.medianMs.fork)} seconds with forks and ${seconds(speed.medianMs.restart)} with restarts. Forks were faster in ${speed.pairsWonByFork} of ${speed.pairs.length} pairs.`;
-  const longest = Math.max(...speed.pairs.flatMap(({ forkMs, restartMs }) => [forkMs, restartMs]));
-  const bar = (name, ms) => h("div", {}, h("i", { css: { "--part": String(ms / longest) } }), `${name} ${seconds(ms)} s`);
-  $("races").append(...speed.pairs.map(({ forkMs, restartMs }, place) => h("li", {}, h("span", {}, `Pair ${place + 1}`), h("div", { class: "race" }, bar("Fork", forkMs), bar("Restart", restartMs)))));
-  const each = speed.eachReplayMs;
-  $("speed-limits").append(...[
-    `This is one trace, one host with hard disks, one image, ${units} ${speed.unit}, ${speed.parallel} replays at once and ${speed.pairs.length} pairs. It says nothing about other programs or clusters.`,
-    `Most of a restart here is not the warm-up, which takes ${seconds(each.restartWarmUp)} seconds. Starting the machine takes ${seconds(each.restartStart)}, mostly to make its disk from the image: ${seconds(each.restartImageDisk)}. A fork takes ${seconds(each.fork)}. All are medians. Where that disk is made faster, the gap should be smaller.`,
-    `The fork side had up to ${speed.mostMachinesAtOnce.fork} machines at once, since the warm one stays, and the restart side ${speed.mostMachinesAtOnce.restart}.`,
-    `All ${speed.replays.asInDiagnosis} of ${speed.replays.total} measured replays gave the answer they had given before. If one had not, there would be no comparison. Two earlier full attempts failed on timeouts and on an image download limit. The README lists them.`,
-  ].map((text) => h("li", {}, text)));
+  $("speed-says").textContent = `Another synthetic case, a payout service, warms up by reading ${units} ${speed.unit}. The same ${speed.replays.total / speed.pairs.length / 2} replays were done both ways on the live cluster: on forks of one warm machine, and with a machine started and warmed up for every replay. Both ways copy a disk that was prepared once, so nobody waits for an image.`;
+  $("ratio").textContent = `${speed.medianOfPairRatios.toFixed(2)}×`;
+  $("ratio-says").textContent = `as long with restarts, for the same work. Forks were faster in ${speed.pairsWonByFork} of ${speed.pairs.length} pairs.`;
+  $("races").append(...pairsOf(speed.pairs));
+  $("ratios").append(...[
+    [speed.medianOfPairRatios, "Median of the ratios of the pairs. This is the one to cite, since both halves of a pair ran next to each other."],
+    [speed.ratioOfMedians, `Ratio of the two medians, ${seconds(speed.medianMs.restart)} s with restarts and ${seconds(speed.medianMs.fork)} s with forks.`],
+    [speed.preparing.ratio, `For one replay, when each way also pays for preparing the disk, ${seconds(speed.preparing.ms)} s, and for removing it, ${seconds(speed.preparing.removingMs)} s.`],
+  ].map(([ratio, text]) => h("li", {}, h("b", {}, `${ratio.toFixed(2)}×`), text)));
+  $("speed-limits").append(...items([
+    `This is one trace on one host, with ${units} ${speed.unit}, ${speed.parallel} replays at once and ${speed.pairs.length} pairs. It says nothing about other programs or clusters.`,
+    "The fork way keeps its warm machine while the others replay, so it holds one machine more.",
+    `All ${speed.replays.asInDiagnosis} of ${speed.replays.total} measured replays gave the answer they had given before. If one had not, there would be no comparison.`,
+    `Version ${commits.prepared} of the code was measured. It has changed since, and this was not run again.`,
+  ]));
+  $("older-ratio").textContent = `${older.restartOverFork.toFixed(2)}×`;
+  $("older-says").append(h("p", {}, h("strong", {}, "An older figure, and another question. "), "There, every restart also made its disk from the image. That is most of the difference, so do not read this one as the other."),
+    h("p", { class: "soft" }, `${older.pairs.length} pairs, ${older.replays.asInDiagnosis} of ${older.replays.total} replays as before, version ${commits.benchmark}. The medians are ${seconds(older.medianMs.fork)} s with forks and ${seconds(older.medianMs.restart)} s with restarts.`));
+  $("older-races").append(...pairsOf(older.pairs));
+  const took = older.eachReplayMs;
+  $("older-limits").append(...items([
+    `This too is one trace and one host, with hard disks, one image, ${older.workload.toLocaleString("en-US")} ${older.unit} and ${older.parallel} replays at once.`,
+    `Most of a restart here is not the warm-up, which takes ${seconds(took.restartWarmUp)} seconds. Starting the machine takes ${seconds(took.restartStart)}, mostly to make its disk from the image: ${seconds(took.restartImageDisk)}. A fork takes ${seconds(took.fork)}. All are medians.`,
+    `The fork way had up to ${older.mostMachinesAtOnce.fork} machines at once, since the warm one stays, and the restart way ${older.mostMachinesAtOnce.restart}.`,
+    "Two earlier full attempts failed on timeouts and on an image download limit. The README lists them.",
+  ]));
+
+  // Safety.
+  const { checks, guest } = data;
+  const packages = Object.values(guest.packages).reduce((sum, count) => sum + count, 0);
+  const day = (at) => `${Number(at.slice(8, 10))} December 2026`;
+  $("facts").append(...[
+    [null, "Three users, no way out", "PostgreSQL, the agent and the application run as three different users, and none of them is root. On the cluster they sit in a virtual machine that cannot call out."],
+    [String(checks.refusedAttempts), "break-ins refused", "One application tries to log in as others, read the agent’s memory, change its own code and call out. This was tested in local containers, and not on the cluster."],
+    [`${checks.tests.passed} / ${checks.tests.of}`, "tests passed", `Counted on version ${checks.commit}, apart from whoever wrote them, after all ${checks.findingsFixed} findings of an audit were fixed. That is no certificate.`],
+    [String(guest.knownFindings), "known findings in the image", `${guest.scanner} looked at ${packages} packages of the public x86-64 image on ${day(guest.scannedAt)}. It cannot judge Node and PostgreSQL, which are compiled in. So this is not “no holes”.`],
+    [null, "Only named fields get out", "This page was built from private reports, field by field. A changed report, an unknown word or another digest stops the build. No address, host or machine id is in here."],
+    [null, "Not a sandbox", "This keeps apart a program that is broken or careless. It is no defence against code made to attack the kernel, PostgreSQL or Node.", "warned"],
+  ].map(([number, name, text, className = null]) => h("li", { class: className }, number === null ? null : h("span", { class: "big" }, number), h("b", {}, name), h("span", {}, text))));
 
   // The evidence.
-  const { smoke } = data;
-  $("counters").append(...["Captured program", "First fork", "Second fork"].map((name, at) => h("li", { class: smoke.counters.before[at] === smoke.counters.after[at] ? null : "moved" }, h("span", { class: "soft" }, name), h("b", {}, String(smoke.counters.before[at]), h("em", {}, "→"), String(smoke.counters.after[at])))));
-  $("smoke-says").textContent = `That smoke test passed all ${smoke.checksPassed} checks of memory, disk, isolation and outgoing network. No run may claim forked memory without one.`;
-  const row = (name, { runId, startedAt, sourceDigest }, took, replays, { removed, left }) => h("tr", {}, h("th", { scope: "row" }, name), h("td", { class: "id" }, runId), h("td", {}, `${startedAt.slice(0, 10)} ${startedAt.slice(11, 16)} UTC`), h("td", {}, took), h("td", {}, replays), h("td", {}, `${removed} removed, ${left} left`), h("td", { class: "id" }, h("span", { title: sourceDigest }, `${sourceDigest.slice(0, 16)}…`)));
-  $("runs").append(h("table", {}, h("thead", {}, h("tr", {}, ...["Run", "Id", "Started", "Took", "Replays", "Resources", "Digest of the private report"].map((name) => h("th", { scope: "col" }, name)))),
+  const { smoke, audited, postgres } = data;
+  const { incident: orders } = central;
+  $("counters").append(...["Captured program", "First fork", "Second fork"].map((name, at) => h("li", { class: audited.smoke.counters.before[at] === audited.smoke.counters.after[at] ? null : "moved" }, h("span", { class: "soft" }, name), h("b", {}, String(audited.smoke.counters.before[at]), h("em", {}, "→"), String(audited.smoke.counters.after[at])))));
+  $("smoke-says").textContent = `That smoke test passed all ${audited.smoke.checksPassed} checks of memory, disk, isolation and outgoing network. No run may claim forked memory without one.`;
+  const row = (name, commit, { runId, startedAt, sourceDigest }, took, replays, { removed, left }) => h("tr", {}, h("th", { scope: "row" }, name), h("td", { class: "id" }, commit), h("td", { class: "id" }, runId), h("td", {}, `${startedAt.slice(0, 10)} ${startedAt.slice(11, 16)} UTC`), h("td", {}, took), h("td", {}, replays), h("td", {}, `${removed} removed, ${left} left`), h("td", { class: "id" }, h("span", { title: sourceDigest }, `${sourceDigest.slice(0, 16)}…`)));
+  const ran = (name, commit, { origin, cleanup }, replays) => row(name, commit, origin, `${seconds(origin.durationMs, 0)} s`, String(replays), cleanup);
+  $("runs").append(h("table", {}, h("thead", {}, h("tr", {}, ...["Run", "Code", "Id", "Started", "Took", "Replays", "Resources", "Digest of the private report"].map((name) => h("th", { scope: "col" }, name)))),
     h("tbody", {},
-      row("Smoke test", smoke, "–", "–", smoke.cleanup),
-      row("The lamp", checkout.origin, `${seconds(checkout.origin.durationMs, 0)} s`, String(checkout.replays.total), checkout.cleanup),
-      row("The console", inventory.origin, `${seconds(inventory.origin.durationMs, 0)} s`, String(inventory.replays.total), inventory.cleanup),
-      row("Benchmark", speed.origin, `${seconds(speed.origin.durationMs, 0)} s`, String(speed.replays.total), speed.cleanup))));
-  const made = [smoke, checkout, inventory, speed].reduce((sum, { cleanup }) => sum + cleanup.removed, 0);
-  $("cleanup-says").textContent = `Together these runs made ${made} machines, disks, capture points and networks, and removed all of them. In both cases the captured program and a fork left alone stayed as they were while others were replayed. The benchmark used another copy of the image, and rests on a smoke test of its own, ${speed.origin.smokeRunId}.`;
-  $("page-limits").append(...[
-    "Both cases are synthetic, with a bug put there on purpose. The programs, machines and memory captures are real. The shop, its customers and its money are not.",
+      ran("The vase, on PostgreSQL", commits.orders, orders, orders.replays.total),
+      ran("The vase, only seen again", commits.reproduction, audited, audited.clean + audited.reproduces),
+      row("Smoke test, vase", commits.ordersSmoke, audited.smoke, "–", "–", audited.smoke.cleanup),
+      ran("The lamp", commits.checkout, checkout, checkout.replays.total),
+      ran("The console", commits.inventory, inventory, inventory.replays.total),
+      row("Smoke test, lamp and console", commits.smoke, smoke, "–", "–", smoke.cleanup),
+      ran("Speed, prepared disk", commits.prepared, speed, speed.replays.total),
+      ran("Speed, the older one", commits.benchmark, older, older.replays.total))));
+  const made = [orders, audited, audited.smoke, checkout, inventory, smoke, speed, older].reduce((sum, { cleanup }) => sum + cleanup.removed, 0);
+  $("cleanup-says").textContent = `Together these runs made ${made.toLocaleString("en-US")} machines, disks, capture points and networks, and removed all of them. A run speaks for the version of the code that made it, and for no later one. Two earlier versions, ${listed(postgres.before.map(({ commit }) => commit))}, had come to the same conclusions about the vase. There too every fork went on with the open transaction, ${listed(postgres.before.map(({ same, forks }) => `${same} of ${forks}`))}.`;
+  $("page-limits").append(...items([
+    "All of these cases are synthetic, with a bug put there on purpose. The programs, PostgreSQL, the machines and the memory captures are real. The shops, their customers and their money are not. No incident in production was diagnosed.",
     "Nothing runs on this page. It looks up what was recorded, and says so when nothing was.",
     "Your browser cannot check the original reports, since it does not have them. The digests only name them, and are no signature. The project’s own checks ran on the reports when this page was built.",
-    "Left out on purpose: the cluster’s address and its hash, the ids of machines, disks and networks, the logs, and the reports themselves.",
-    "“Smallest” holds for this recording, in its order, with its seed and its declared dependencies. It is no claim about every way a shop can charge twice.",
-  ].map((text) => h("li", {}, text)));
+    "Left out on purpose: the cluster’s address and its hash, the ids of machines, disks and networks, the values of the marks, the logs, and the reports themselves.",
+    "“Smallest” holds for this recording, in its order, with its seed and its declared dependencies. It is no claim about every way a shop can sell or charge twice.",
+  ]));
   $("raw").textContent = JSON.stringify(data, null, 2);
   $("foot").textContent = `${data.notice}.`;
 
@@ -832,7 +1282,8 @@ const DemoModel = (() => {
     ["Find the three events, and try everything shorter", "node src/cli.ts diagnose --exact --parallel 4"],
     ["Open the report it wrote. Put the folder it printed in place of <run>", "node src/cli.ts view .forklab/diagnoses/<run>"],
     ["Check the report: its digests, and the whole diagnosis again", "node src/cli.ts verify .forklab/diagnoses/<run>"],
-    ["Try the second case", "node src/cli.ts diagnose --incident inventory --parallel 4"],
+    ["Try the console", "node src/cli.ts diagnose --incident inventory --parallel 4"],
+    ["Try the PostgreSQL case in local containers. This one needs Docker", "npm run demo:postgres"],
   ];
   $("commands").append(...COMMANDS.map(([what, command]) => {
     const code = h("code", {}, command);

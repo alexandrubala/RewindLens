@@ -36,6 +36,24 @@ export const AUDIT = `(() => {
   }
   if (document.scrollingElement.scrollWidth > innerWidth) wrong.push("the page is wider than the window: " + document.scrollingElement.scrollWidth + " in " + innerWidth);
 
+  // Text that reaches out of the card it is on. The page cuts it off at its own edge, so the width above does not tell.
+  const lines = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (lines.nextNode()) {
+    const element = lines.currentNode.parentElement;
+    if (lines.currentNode.data.trim() === "" || !shown(element) || element.closest("svg,script,style,noscript,.sr,.unseen")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(lines.currentNode);
+    const { left, right } = range.getBoundingClientRect();
+    for (let card = element; card !== document.body; card = card.parentElement) {
+      const { overflowX, backgroundColor, borderLeftWidth, borderRightWidth } = getComputedStyle(card);
+      if (/auto|scroll/.test(overflowX)) break;
+      if (backgroundColor === "rgba(0, 0, 0, 0)" && (borderLeftWidth === "0px" || borderRightWidth === "0px")) continue;
+      const box = card.getBoundingClientRect();
+      if (left < box.left - 1 || right > box.right + 1) say("reaches out of its card", element);
+      break;
+    }
+  }
+
   // Contrast of every text against what is painted behind it. Of a pattern, against each of its colours.
   const probe = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
   const rgba = (color) => { probe.clearRect(0, 0, 1, 1); probe.fillStyle = color; probe.fillRect(0, 0, 1, 1); const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };

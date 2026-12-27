@@ -14,7 +14,9 @@ const row = (...cells: readonly (string | number)[]): string => `| ${cells.join(
 
 /** The names of the passages, and what is in each. A passage stands between `<!-- evidence:name -->` and `<!-- /evidence:name -->`. */
 export function passages(evidence: PublicEvidence): Readonly<Record<string, string>> {
-  const [checkout, inventory, orders] = (["live-checkout", "live-inventory", "live-v3-hardening-orders"] as const).map((name) => run(evidence, "diagnosis", name)) as [Of<"diagnosis">, Of<"diagnosis">, Of<"diagnosis">];
+  const [checkout, inventory, orders] = (["live-checkout", "live-inventory", "live-v3-audit-orders"] as const).map((name) => run(evidence, "diagnosis", name)) as [Of<"diagnosis">, Of<"diagnosis">, Of<"diagnosis">];
+  const reproduced = run(evidence, "diagnosis", "live-v3-audit-reproduce");
+  const earlier = (["live-v3-hardening-orders", "live-v3-orders"] as const).map((name) => run(evidence, "diagnosis", name));
   const [cold, prepared] = (["live-benchmark", "live-v3-pristine-full"] as const).map((name) => run(evidence, "benchmark", name)) as [Of<"benchmark">, Of<"benchmark">];
   const [fromImage, fromCopy, spread] = [cold.figures!, prepared.figures!, prepared.prepared!];
   const each = spread.eachReplayWithAllOfThatMs;
@@ -36,19 +38,20 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
 
   return {
     summary: [
-      "> **Recorded on real Virtax on 26 December 2026, by earlier versions of this code.** The checks of memory, disk, isolation and",
+      "> **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** The checks of memory, disk, isolation and",
       `> egress passed. \`checkout\` went from ${checkout.events} events to exactly ${checkout.witness}, \`inventory\` from ${inventory.events} to ${inventory.witness} (1-minimal), and \`orders\`, on a real`,
       `> PostgreSQL, from ${orders.events} to exactly ${orders.witness}, where ${orders.marks!.same}/${orders.marks!.forks} forks had all ${orders.marks!.marks} marks of the captured moment.`,
       `> Starting again took ${times(fromImage.ratioOfMedians)} as long as forking when every start made its disk from the image, and ${times(fromCopy.medianOfPairRatios)} as long`,
       `> when both arms copied a disk that was prepared once. These are two comparisons with different opponents, each of one trace on`,
-      "> one host. They are no promise for other work. All incidents are synthetic. What has changed in the code since has not run on a",
-      "> cluster yet. The local **MOCK** provider builds state anew, and is no evidence of captured memory or of speed.",
+      `> one host. They are no promise for other work. All incidents are synthetic. The code after its audit, \`${orders.commit}\`, ran the smoke test`,
+      "> and `orders` there, and no benchmark: both comparisons are by earlier versions. The local **MOCK** provider builds state anew, and is",
+      "> no evidence of captured memory or of speed.",
     ].join("\n"),
 
     runs: [
       "Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in",
-      "[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Three versions made them,",
-      "**and none of them is the code beside this file**, which has not run on a cluster yet:",
+      "[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Four versions made them,",
+      "and **a run says nothing about a later version**, the code beside this file included:",
       "",
       ...Object.entries(versions).map(([name, { commits, what }]) => `- **${name}**, ${what}: \`${commits.replace(" to ", "` to `")}\``),
       "",
@@ -101,20 +104,23 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
     ].join("\n"),
 
     guest: [
-      `**Version C (\`${orders.commit}\`) ran on Virtax on 26 December 2026**, in the published image for x86-64:`,
+      `**Version ${orders.version} (\`${orders.commit}\`) ran on Virtax on ${Number(orders.startedAt.slice(8, 10))} December 2026**, in the published image for x86-64:`,
       "",
       "```text",
       guest.image,
       "```",
       "",
-      `Its smoke test passed (\`${run(evidence, "smoke", "live-v3-hardening-smoke").runId}\`), \`reproduce\` found the captured moment clean and the failure from it, each ${run(evidence, "diagnosis", "live-v3-hardening-reproduce").byVerdict.reproduces} times`,
-      `(\`${run(evidence, "diagnosis", "live-v3-hardening-reproduce").runId}\`), and \`orders\` was diagnosed (\`${orders.runId}\`): ${orders.events} events to exactly ${orders.witness}, with all ${orders.shorterReplayed} shorter`,
+      `Its smoke test passed (\`${run(evidence, "smoke", "live-v3-audit-smoke").runId}\`), \`reproduce\` found the captured moment clean and the failure from it, each ${reproduced.byVerdict.reproduces} times`,
+      `(\`${reproduced.runId}\`), and \`orders\` was diagnosed (\`${orders.runId}\`): ${orders.events} events to exactly ${orders.witness}, with all ${orders.shorterReplayed} shorter`,
       `selections that can happen replayed. ${orders.marks!.same}/${orders.marks!.forks} forks had all ${orders.marks!.marks} marks of the captured moment. ${orders.replays} replays, ${orders.cleanup.removed} resources removed, ${orders.cleanup.left} left.`,
       "",
       `**${guest.scanner} knew of ${guest.knownFindings === 0 ? "nothing" : guest.knownFindings} in that image on ${guest.scannedAt.slice(0, 10)}**, in ${guest.packages.alpine} packages of Alpine and ${guest.packages.npm} of npm. That is no proof that it has no holes.`,
       "",
-      "The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent in this repository has changed since, and",
-      "has not run on a cluster yet. The image has not: the agent comes in with the machine's command.",
+      `Versions ${earlier.map((it) => `${it.version} (\`${it.commit}\`, \`${it.runId}\`)`).join(" and ")} had come to the same conclusions before, each with an`,
+      "agent of its own. Nothing else in the conclusions of the three differs, and so nothing else in what their digests cover.",
+      "",
+      "The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent comes in with the machine's command,",
+      "so a change to it needs no other image. What a version has not run on a cluster is not shown there by an earlier one.",
     ].join("\n"),
   };
 }
