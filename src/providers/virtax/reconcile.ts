@@ -3,7 +3,8 @@ import { Database, LEASES, Leases, type Lease } from "../../core/database.ts";
 import { asLines } from "../../core/visible.ts";
 import { labelledOn, type Labelled } from "../leftovers.ts";
 import type { Calls } from "./calls.ts";
-import { goingOn, journalsIn, type JournalFile } from "./recovery.ts";
+import { goingOn, isOpen, journalsIn, matchIn, type JournalFile } from "./recovery.ts";
+import type { Kind } from "./sweep.ts";
 import { RUN_LABEL } from "./virtax-run.ts";
 
 /** What is known of a thing on the cluster that carries the label of a run. */
@@ -16,6 +17,8 @@ export type Standing =
   | "late"
   /** It has the mark of a journal here, and that journal does not know it. So a line of it was lost, or somebody copied the mark. */
   | "not-in-journal"
+  /** It has the name and the mark of one intent, and so has another thing. Which of them that intent made, nobody here can tell. */
+  | "disputed"
   /** The label of a run of this computer, without the mark of its journal. */
   | "without-mark"
   /** No journal here that can be read is about it. It may be somebody else's. */
@@ -106,7 +109,7 @@ export async function reconcile({ client, calls, journals, apiSha256, sightings,
     const at = now().toISOString();
     const first = sightings.note(lease, apiSha256, things.map(({ id }) => id), at);
     const found = things.map((thing): Finding => ({
-      ...thing, standing: standingOf(thing, here), firstSeen: first.get(thing.id)!,
+      ...thing, standing: standingOf(thing, here, things), firstSeen: first.get(thing.id)!,
       overdue: typeof thing.expires === "string" && !(Date.parse(thing.expires) >= now().getTime()),
     }));
     const listed = new Set(things.map(({ id }) => id));
@@ -124,20 +127,24 @@ export async function reconcile({ client, calls, journals, apiSha256, sightings,
 /** Handed over is as good as going on: somebody else sees to it. */
 const isGoing = ({ header, entries }: JournalFile): boolean => entries.handed !== null || (!entries.ended && goingOn(header.process, entries) !== null);
 
-function standingOf(thing: Labelled, journals: readonly JournalFile[]): Standing {
+const thingOf = ({ type, id, name, run }: Labelled) => ({ kind: type as Kind, id, name, run });
+
+function standingOf(thing: Labelled, journals: readonly JournalFile[], things: readonly Labelled[]): Standing {
   const marked = journals.find(({ header }) => thing.owner === header.owner);
   if (marked === undefined) return journals.some(({ header, entries }) => header.run === thing.run || entries.all().some(({ run }) => run === thing.run)) ? "without-mark" : "unknown-run";
   const { entries } = marked;
-  const is = entries.all().find(({ id, run, kind, name }) => id === thing.id || (id === null && run === thing.run && kind === thing.type && name === thing.name));
-  if (is === undefined) return "not-in-journal";
-  if (!entries.open().includes(is)) return "late";
+  const is = matchIn(entries, thingOf(thing), things.filter(({ owner }) => owner === marked.header.owner).map(thingOf));
+  if (is === "unknown") return "not-in-journal";
+  if (is === "disputed") return isGoing(marked) ? "in-use" : "disputed";
+  if (!isOpen(is)) return "late";
   return isGoing(marked) ? "in-use" : "left";
 }
 
 const SAYS: Readonly<Record<Standing, string>> = {
   "in-use": "In use, by a run that is going on or may be",
   left: "Left by a run that is over. To see a plan: node src/cli.ts recover <run>",
-  late: "There, though its journal says that it is gone or was never made. It came late, or somebody made it again",
+  late: "There, though its journal says that it is gone or was never made. It came late, or somebody made it again. To see a plan: node src/cli.ts recover <run>",
+  disputed: "Of two or more with one name and mark, of which a run asked for one. None is taken for it until somebody names it by its id: node src/cli.ts recover <run> --adopt <id>",
   "not-in-journal": "With the mark of a journal that does not know it, so that journal has lost a line, or the mark was copied",
   "without-mark": "With the label of a run of this computer, and without the mark of its journal",
   "unknown-run": "Of a run that this computer has no journal of. It may be somebody else's",

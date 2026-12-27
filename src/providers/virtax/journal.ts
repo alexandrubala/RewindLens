@@ -16,6 +16,8 @@ export interface ProcessId {
   readonly host: string;
   /** In which space its number counts, on a system where containers have such spaces of their own, and null elsewhere. */
   readonly space: string | null;
+  /** Of the computer, by a digest of the number that its system has for it. Two can have one name. Left out by earlier versions, and null where it has none. */
+  readonly machine?: string | null;
 }
 
 export interface JournalHeader {
@@ -46,6 +48,10 @@ export type JournalLine = { readonly at: string } & (
   | { readonly n: number; readonly gone: true }
   /** Never seen, and never made by somebody's word, which stands here with what they gave as evidence. It is not the same as `gone`. */
   | { readonly n: number; readonly vouched: string }
+  /** It is on the cluster, though this journal had called it gone, refused or never made. So it is open again, whatever was closed. */
+  | { readonly n: number; readonly back: string }
+  /** Never asked for here as far as the journal knows. It has the journal's mark, and somebody has named it by its id. */
+  | { readonly n: number; readonly adopted: Asked; readonly id: string }
   /** The run's own word that it asks for nothing more, while something is still open. */
   | { readonly ended: true }
   | { readonly closed: true }
@@ -55,7 +61,7 @@ export type JournalLine = { readonly at: string } & (
   /** From here on only the computer of this name may recover the run. */
   | { readonly handed: string }
   /** The one that it was handed to has it now, after it has looked at who signed that. */
-  | { readonly taken: string; readonly keyId: string }
+  | { readonly taken: string; readonly keyId: string; readonly machine?: string | null }
 );
 
 /** `asked` is the state in which a process that is killed leaves its last calls, and says no more than `unanswered` does. */
@@ -74,6 +80,7 @@ export class Entries {
   #holder: { readonly token: string; readonly by: ProcessId } | null = null;
   #handed: string | null = null;
   #taken: string | null = null;
+  #takenOn: string | null = null;
 
   /** Whether nothing is open. A journal that calls itself closed over something open is not. */
   get closed(): boolean {
@@ -100,6 +107,11 @@ export class Entries {
     return this.#taken;
   }
 
+  /** Which computer that was, beyond its name, or null where it did not say. */
+  get takenOn(): string | null {
+    return this.#takenOn;
+  }
+
   apply(line: JournalLine): void {
     if ("handed" in line) {
       this.#handed = line.handed;
@@ -108,6 +120,7 @@ export class Entries {
     if ("taken" in line) {
       if (line.taken !== this.#handed) throw new Error("it was taken over by a computer that it was not handed to");
       this.#taken = line.taken;
+      this.#takenOn = line.machine ?? null;
       this.#handed = null;
       return;
     }
@@ -133,10 +146,21 @@ export class Entries {
       this.#entries.set(line.n, { n: line.n, run, kind, name, askedAt: line.at, state: "asked", id: null });
       return;
     }
+    if ("adopted" in line) {
+      if (this.#entries.has(line.n)) throw new Error(`entry ${line.n} is there twice`);
+      const { run, kind, name } = line.adopted;
+      this.#entries.set(line.n, { n: line.n, run, kind, name, askedAt: line.at, state: "made", id: line.id });
+      return;
+    }
     const entry = this.#entries.get(line.n);
     if (entry === undefined) throw new Error(`entry ${line.n} was never begun`);
     // An answer that comes after the thing was found and removed makes nothing of it again.
     if ("made" in line && entry.state === "gone" && entry.id === line.made) return;
+    if ("back" in line) {
+      if (entry.id !== null && entry.id !== line.back) throw new Error(`entry ${line.n} is about another thing`);
+      this.#entries.set(line.n, { ...entry, state: "made", id: line.back });
+      return;
+    }
     // What nobody ever saw cannot be seen to be gone, however long ago it was asked for.
     if ("gone" in line && entry.id === null) return;
     this.#entries.set(line.n, "made" in line ? { ...entry, state: "made", id: line.made } : { ...entry, state: "refused" in line ? "refused" : "unanswered" in line ? "unanswered" : "vouched" in line ? "vouched" : "gone" });

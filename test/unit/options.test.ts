@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { ALL_OPTIONS, onlyThese, parseOptions, type Command, type Option } from "../../src/core/options.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 
-const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made hand-over take-over key trust every times token out credits once own-data own-image cpus memory pin compare-disk live raw-log json".split(" ") as Option[];
+const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made adopt hand-over take-over key trust every times token out credits once own-data own-image cpus memory pin compare-disk live raw-log json".split(" ") as Option[];
 const TAKEN: Record<Command, string> = {
   diagnose: "incident trace seed time exact budget provider proof trust image own-image wait own-data cpus memory parallel timeout raw-log json",
   reproduce: "incident trace seed time provider proof trust image own-image wait own-data cpus memory timeout raw-log json",
@@ -15,7 +15,7 @@ const TAKEN: Record<Command, string> = {
   publish: "reviewed",
   smoke: "live image own-image wait cpus memory timeout raw-log json",
   leftovers: "provider",
-  recover: "confirm not-made hand-over take-over key trust",
+  recover: "confirm not-made adopt hand-over take-over key trust",
   reconcile: "every times",
   keygen: "",
   attest: "key out once",
@@ -38,7 +38,7 @@ test("a command takes its own options, and refuses every other with the name of 
   }
   // Every option there is stands in the list above, or one could be added that nobody tries here.
   assert.deepEqual([...ALL_OPTIONS].sort(), [...OPTIONS].sort());
-  assert.equal(refused, 15 * 38 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
+  assert.equal(refused, 15 * 39 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
 });
 
 test("what is not given has its usual value, and is not taken for given", () => {

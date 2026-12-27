@@ -86,6 +86,8 @@ and finds out which events the failure needs.
                                            cluster, or show what is still there of one. It removes only what its plan names, and
                                            only for: --confirm <digest of that plan>. What had no answer stays open, unless you
                                            can show that it was never made: --not-made "<how you know>" beside it
+                                           A run that was finished can be named too, since something of it can come late. What has its
+                                           mark and is not in its journal stays, unless you say that it is of it: --adopt <id>,<id>
                                            For another computer to do so when this one goes away: --hand-over <its name> --key <file>
                                            here, and there --take-over <file> --trust <public key>
   node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
@@ -799,23 +801,27 @@ async function recover(args: string[]): Promise<number> {
   const live = await loadLive();
   const found = live.unfinishedIn(JOURNALS);
   if (run === undefined) {
-    if (values.confirm !== undefined || values["not-made"] !== undefined) throw new UsageError("--confirm goes with the run that the plan is of, and --not-made goes with both");
+    if (values.confirm !== undefined || values["not-made"] !== undefined || values.adopt !== undefined) throw new UsageError("--confirm goes with the run that the plan is of, and --not-made goes with both. --adopt goes with a run too");
     say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? apiSha256Of(process.env["VIRTAX_API"]) : null));
     return found.unfinished.length + found.unreadable.length === 0 ? EXIT.ok : EXIT.leftovers;
   }
   if (values["not-made"] !== undefined && values.confirm === undefined) throw new UsageError("--not-made goes with --confirm and the digest of the plan that it is about");
-  const journal = found.unfinished.find(({ header }) => header.run === run);
+  const adopt = values.adopt?.split(",").map((id) => id.trim());
+  if (adopt?.some((id) => !/^\w{1,64}$/.test(id))) throw new UsageError("--adopt takes the ids of things as a plan names them, with commas between them");
+  // One that is closed as well: something of it can have come since.
+  const journal = live.journalsIn(JOURNALS).all.find(({ header }) => header.run === run);
   if (journal === undefined) throw new UsageError(`there is no unfinished run ${run} here. The list of them: node src/cli.ts recover`);
   const settings = clusterSettings();
   live.assertRecoverable(journal, settings.apiSha256);
   const { client } = await live.openCluster(settings);
   try {
     if (values.confirm === undefined) {
-      const plan = await live.planFor(journal, client);
+      const plan = await live.planFor(journal, client, { adopt });
+      if (journal.entries.closed && plan.remove.length + plan.stays.length === 0) throw new UsageError(`there is no unfinished run ${run} here. Its journal is closed, and nothing with the label of it is on the cluster`);
       say(live.formatPlan(plan));
       return plan.remove.length + plan.unseen.length + plan.stays.length === 0 ? EXIT.ok : EXIT.leftovers;
     }
-    const { removed, left, wanted, vouched, stays, closed } = await live.carryOut({ path: journal.path, digest: values.confirm, apiSha256: settings.apiSha256, client, notMade: values["not-made"] });
+    const { removed, left, wanted, vouched, stays, closed } = await live.carryOut({ path: journal.path, digest: values.confirm, apiSha256: settings.apiSha256, client, notMade: values["not-made"], adopt });
     say([
       `Removed    ${removed.length} of ${wanted}. A thing counts as removed when the cluster, asked for it by its id, has none such`,
       ...(vouched === 0 ? [] : [`On your word  ${vouched} asked for without an answer. Nothing here has seen that it was never made. The journal has what you gave for it`]),
@@ -831,7 +837,7 @@ async function recover(args: string[]): Promise<number> {
 /** One computer gives up a run and another takes it, by a file that whoever runs both carries over. No cluster is asked for anything. */
 async function handover(run: string | undefined, values: Values): Promise<number> {
   const { "hand-over": to, "take-over": from, key, trust } = values;
-  if (values.confirm !== undefined || values["not-made"] !== undefined) throw new UsageError("--confirm and --not-made go with a plan, and not with a run that changes computers");
+  if (values.confirm !== undefined || values["not-made"] !== undefined || values.adopt !== undefined) throw new UsageError("--confirm, --adopt and --not-made go with a plan, and not with a run that changes computers");
   const { handOver, handoverOf, takeOver } = await import("./providers/virtax/handover.ts");
   const { readJournal } = await loadLive();
   const { apiSha256 } = clusterSettings();

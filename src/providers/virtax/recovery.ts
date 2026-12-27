@@ -44,15 +44,34 @@ function spaceOfNumbers(): string | null {
   }
 }
 
-export const thisProcess = (): ProcessId => ({ pid: process.pid, startedAt: startOf(process.pid), host: hostname(), space: spaceOfNumbers() });
+let machine: string | null | undefined;
+/**
+ * Which computer this is, whatever it calls itself, or null where the system does not say, as in most containers. It is a digest, so
+ * that a journal does not give the number itself away. Two computers that were made from one image can have the same number.
+ */
+export function thisMachine(): string | null {
+  if (machine === undefined) {
+    let number: string | undefined;
+    try {
+      number = process.platform === "linux" ? readFileSync("/etc/machine-id", "utf8").trim()
+        : process.platform === "darwin" ? /"IOPlatformUUID" = "([0-9A-F-]{36})"/.exec(execFileSync("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], { env: {}, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }))?.[1]
+        : undefined;
+    } catch {}
+    machine = number !== undefined && number.length >= 32 ? sha256(`rewindlens machine ${number}`) : null;
+  }
+  return machine;
+}
+
+export const thisProcess = (): ProcessId => ({ pid: process.pid, startedAt: startOf(process.pid), host: hostname(), space: spaceOfNumbers(), machine: thisMachine() });
 
 /**
  * Why a process may still be going, or null when it surely is not. Only this computer, asked for that very process, can say that
  * it is not. Whatever cannot be asked or told counts as going, for however long nothing was heard of it: a computer that was
  * asleep or cut off goes on where it was.
  */
-export function stillGoing({ pid, startedAt, host, space }: ProcessId): string | null {
+export function stillGoing({ pid, startedAt, host, space, machine: on }: ProcessId): string | null {
   if (host !== hostname()) return `it was begun on another computer, ${host}, and nothing here can show that its process has ended`;
+  if (typeof on === "string" && on !== thisMachine()) return `it was begun on another computer that is called ${host} as well, or on this one before its system was made anew, and nothing here can show that its process has ended`;
   if ((space ?? null) !== spaceOfNumbers()) return "it was begun in another container, and nothing here can show that its process has ended";
   try {
     process.kill(pid, 0);
@@ -65,7 +84,14 @@ export function stillGoing({ pid, startedAt, host, space }: ProcessId): string |
 }
 
 /** The same for a run that may have been taken over. Whoever handed it over has shown there that its process is gone, and signed that. */
-export const goingOn = (process: ProcessId, { taken }: Pick<Entries, "taken">): string | null => (taken === null ? stillGoing(process) : taken === hostname() ? null : `it was taken over by another computer, ${taken}`);
+export const goingOn = (process: ProcessId, { taken, takenOn }: Pick<Entries, "taken" | "takenOn">): string | null =>
+  taken === null ? stillGoing(process) : taken === hostname() && (takenOn === null || takenOn === thisMachine()) ? null : `it was taken over by another computer, ${taken}`;
+
+/** Whether this very computer, and not only one of its name, has the run. Null where that is shown, or why it is not. */
+export function notOfHere({ header, entries }: JournalFile): string | null {
+  const on = entries.taken === null ? header.process.machine : entries.takenOn;
+  return typeof on !== "string" ? "its journal does not say on which computer it was begun, beyond a name" : on !== thisMachine() ? "it was begun on another computer" : null;
+}
 
 export interface JournalFile {
   readonly path: string;
@@ -164,11 +190,34 @@ interface Thing {
   readonly run: string;
 }
 
+/**
+ * Which entry of a journal a thing is, of those that have its mark. By its id, where the journal has that. Else by its name, where
+ * an intent of that name has no id: one that is open comes first. That is no guess for as long as it is the only thing there with
+ * that name and mark, since a run never has two open intents of one name. With two of them it would be one: whoever copies a
+ * disk may well have copied its name and its labels. So it is `disputed` then, and somebody has to say which.
+ */
+export function matchIn(entries: Entries, thing: Thing, marked: readonly Thing[]): Entry | "unknown" | "disputed" {
+  const all = entries.all().filter(({ run, kind }) => run === thing.run && kind === thing.kind);
+  const known = all.find(({ id }) => id === thing.id);
+  if (known !== undefined) return known;
+  const intents = all.filter(({ id, name }) => id === null && name === thing.name);
+  const open = intents.filter(isOpen);
+  const is = (open.length > 0 ? open : intents).at(-1);
+  if (is === undefined) return "unknown";
+  return rivalsOf(all, thing, marked) > 1 ? "disputed" : is;
+}
+const rivalsOf = (all: readonly Entry[], thing: Thing, marked: readonly Thing[]): number =>
+  new Set(marked.filter(({ id, run, kind, name }) => run === thing.run && kind === thing.kind && name === thing.name && !all.some((entry) => entry.id === id)).map(({ id }) => id)).size;
+export const isOpen = ({ state }: Entry): boolean => state === "asked" || state === "made" || state === "unanswered";
+
 export interface Plan {
   readonly run: string;
   readonly apiSha256: string;
-  /** In the journal, on the cluster, and with both labels. Nothing else is ever removed. */
-  readonly remove: readonly Thing[];
+  /**
+   * In the journal, on the cluster, and with both labels. Nothing else is ever removed. `late` ones came after the journal had
+   * called them gone, refused or never made. `adopted` ones are there because somebody has named them, and for no other reason.
+   */
+  readonly remove: readonly (Thing & { readonly late?: true; readonly adopted?: true })[];
   /** In the journal as made, and not on the cluster any more, which was asked for each by its id. */
   readonly gone: readonly Thing[];
   /**
@@ -194,15 +243,25 @@ export function assertRecoverable({ header, entries }: JournalFile, apiSha256: s
   if (header.apiSha256 !== apiSha256) throw new UsageError(`run ${header.run} was on another cluster than the one at VIRTAX_API. Nothing was looked at or removed`);
 }
 
-/** Compares the journal with what the cluster says, by its lists and thing by thing. It only asks. */
-export async function planFor({ header, entries }: JournalFile, client: Client): Promise<Plan> {
-  const calls = callsFor(TEARDOWN_MS);
+export interface PlanOptions {
+  /** Ids of things that would stay, though they have the mark of the journal. Whoever names them says that they are of this run. */
+  readonly adopt?: readonly string[] | undefined;
+  readonly budgetMs?: number | undefined;
+}
+
+/**
+ * Compares the journal with what the cluster says, by its lists and thing by thing. It only asks. A journal that is closed is
+ * compared as well: a call that nobody waits for any more can still be done, and then there is something that it calls gone.
+ */
+export async function planFor({ header, entries }: JournalFile, client: Client, { adopt = [], budgetMs = TEARDOWN_MS }: PlanOptions = {}): Promise<Plan> {
+  const calls = callsFor(budgetMs);
   const open = entries.open();
-  const remove: Thing[] = [];
+  const remove: Plan["remove"][number][] = [];
+  const named = new Set(adopt);
   const gone: Thing[] = [];
   const stays: (Thing & { why: string })[] = [];
   const found = new Set<Entry>();
-  for (const run of [...new Set([header.run, ...open.map((entry) => entry.run)])].sort()) {
+  for (const run of [...new Set([header.run, ...entries.all().map((entry) => entry.run)])].sort()) {
     const labels = { [RUN_LABEL]: run };
     const lists: Readonly<Record<Kind, () => Promise<Labelled[]>>> = {
       machine: () => client.machine.list({ labels }),
@@ -211,19 +270,20 @@ export async function planFor({ header, entries }: JournalFile, client: Client):
       network: () => client.network.list({ labels }),
     };
     for (const kind of KINDS) {
-      for (const { id, name = "", labels: on, frozen } of await calls.ask(`${kind}.list`, lists[kind])) {
-        if (on?.[RUN_LABEL] !== run) continue;
-        const thing: Thing = { kind, id, name, run };
-        // By its id where there is one, and by its name where the answer was lost.
-        const entry = open.find((each) => each.run === run && each.kind === kind && (each.id === null ? each.name === name : each.id === id));
-        if (entry?.id === id) found.add(entry);
-        if (on[OWNER_LABEL] !== header.owner) stays.push({ ...thing, why: "it does not carry the mark of this run's journal" });
-        else if (frozen === true) stays.push({ ...thing, why: FROZEN });
-        else if (entry === undefined) stays.push({ ...thing, why: "the journal does not know it" });
-        else {
+      const listed = (await calls.ask(`${kind}.list`, lists[kind])).filter(({ labels: on }) => on?.[RUN_LABEL] === run);
+      const thingOf = ({ id, name = "" }: Labelled): Thing => ({ kind, id, name, run });
+      const marked = listed.filter(({ labels: on, frozen }) => on?.[OWNER_LABEL] === header.owner && frozen !== true).map(thingOf);
+      for (const each of listed) {
+        const thing = thingOf(each);
+        const entry = matchIn(entries, thing, marked);
+        if (typeof entry === "object" && entry.id === thing.id) found.add(entry);
+        if (each.labels?.[OWNER_LABEL] !== header.owner) stays.push({ ...thing, why: UNMARKED });
+        else if (each.frozen === true) stays.push({ ...thing, why: FROZEN });
+        else if (typeof entry === "object") {
           found.add(entry);
-          remove.push(thing);
-        }
+          remove.push({ ...thing, ...(isOpen(entry) ? {} : { late: true }) });
+        } else if (named.has(thing.id)) remove.push({ ...thing, adopted: true });
+        else stays.push({ ...thing, why: entry === "unknown" ? "the journal does not know it" : `${rivalsOf(entries.all(), thing, marked)} things have this name and mark, and one of them was asked for. Which one, nobody here can tell` });
       }
     }
   }
@@ -237,6 +297,11 @@ export async function planFor({ header, entries }: JournalFile, client: Client):
     else if (there.frozen === true) stays.push({ ...thing, why: FROZEN });
     else remove.push(thing);
   }
+  for (const id of named) {
+    const stay = stays.find((thing) => thing.id === id);
+    if (stay !== undefined) throw new UsageError(`${id} is not adopted: ${stay.why}. Nothing was removed`);
+    if (!remove.some((thing) => thing.id === id && thing.adopted === true)) throw new UsageError(`there is no ${id} among what stays of run ${header.run}, so there is nothing to adopt. Nothing was removed`);
+  }
   const byId = (one: { id: string }, other: { id: string }) => (one.id < other.id ? -1 : 1);
   return {
     run: header.run,
@@ -248,6 +313,7 @@ export async function planFor({ header, entries }: JournalFile, client: Client):
   };
 }
 
+const UNMARKED = "it does not carry the mark of this run's journal";
 const FROZEN = "it is frozen, and goes with the point that holds it";
 
 /** What was confirmed is not what there is now. */
@@ -265,6 +331,12 @@ export interface Confirmed {
   readonly client: Client;
   /** How somebody knows that what the plan calls unseen was never made and never will be. */
   readonly notMade?: string | undefined;
+  /** As in the plan that was read. */
+  readonly adopt?: readonly string[] | undefined;
+  /** Asked once more when the journal is claimed and the plan is still the same, before the first thing is removed. It throws to stop it. */
+  readonly stillMine?: (() => void) | undefined;
+  /** For the plan, and again for the removal. */
+  readonly budgetMs?: number | undefined;
   readonly waitMs?: number;
   readonly settleMs?: number;
 }
@@ -280,22 +352,38 @@ export interface Recovered extends CleanupReceipt {
 /**
  * Removes what the plan names and nothing else, and writes into the journal what is gone. One at a time may do so: the journal is
  * claimed first, and then read and compared with the cluster once more, since somebody else may have been at it meanwhile. It is
- * closed only when the cluster has said of each thing that it is gone, and nothing may still come.
+ * closed only when the cluster has said of each thing that it is gone, and nothing may still come. What came late is written down as
+ * being there before it is removed, so that whoever is killed in between leaves a journal that is open.
  */
-export async function carryOut({ path, digest, apiSha256, client, notMade, waitMs = 120_000, settleMs = SETTLE_MS }: Confirmed): Promise<Recovered> {
+export async function carryOut({ path, digest, apiSha256, client, notMade, adopt, stillMine, budgetMs = TEARDOWN_MS, waitMs = 120_000, settleMs = SETTLE_MS }: Confirmed): Promise<Recovered> {
   if (notMade !== undefined) assertEvidence(notMade);
   assertRecoverable(readJournal(path), apiSha256);
   const token = claim(path);
   try {
     const journal = readJournal(path);
     const { header, entries } = journal;
-    if (entries.closed) throw new UsageError(`run ${header.run} was finished meanwhile. Nothing was removed`);
     assertRecoverable(journal, apiSha256);
-    const plan = await planFor(journal, client);
+    const plan = await planFor(journal, client, { adopt, budgetMs });
+    if (entries.closed && plan.remove.length === 0) throw new UsageError(`run ${header.run} was finished, and nothing that came since can be told to be of it. Nothing was removed`);
     if (digestOfPlan(plan) !== digest) throw new PlanChanged(plan);
     if (notMade !== undefined && plan.unseen.length === 0) throw new UsageError("--not-made is for what was asked for without an answer, and this plan has none of that. Nothing was removed");
 
-    const calls = callsFor(TEARDOWN_MS);
+    stillMine?.();
+
+    const written = new Date().toISOString();
+    let next = Math.max(0, ...entries.all().map(({ n }) => n));
+    const there = plan.remove.flatMap(({ kind, id, name, run, late, adopted }): JournalLine[] => {
+      if (late !== true && adopted !== true) return [];
+      const intents = entries.all().filter((each) => each.run === run && each.kind === kind && (each.id === id || (each.id === null && each.name === name)));
+      const is = intents.find((each) => each.id === id) ?? intents.filter(isOpen).at(-1) ?? intents.at(-1);
+      const line: JournalLine = is === undefined ? { at: written, n: ++next, adopted: { run, kind, name }, id } : { at: written, n: is.n, back: id };
+      // At once, so that the next one of the same name is not taken for the same intent.
+      entries.apply(line);
+      return [line];
+    });
+    if (there.length > 0) append(path, there);
+
+    const calls = callsFor(budgetMs);
     const ids = new Set(plan.remove.map(({ id }) => id));
     const held = plan.stays.filter(({ why }) => why === FROZEN);
     const over = new Set(plan.gone.map(({ id }) => id));
@@ -398,10 +486,13 @@ export function formatUnfinished({ unfinished, unreadable, vouched }: Unfinished
 export function formatPlan(plan: Plan): string {
   const row = ({ kind, name }: { kind: Kind; name: string }, id = "") => `  ${kind.padEnd(7)}  ${id === "" ? "" : `${id}  `}${name}`;
   const part = (title: string, rows: readonly string[]) => (rows.length === 0 ? [] : [title, ...rows]);
-  const command = `  node src/cli.ts recover ${plan.run} --confirm ${digestOfPlan(plan)}`;
+  const adopted = plan.remove.filter((thing) => thing.adopted).map(({ id }) => id).join(",");
+  const command = `  node src/cli.ts recover ${plan.run}${adopted === "" ? "" : ` --adopt ${adopted}`} --confirm ${digestOfPlan(plan)}`;
   return asLines([
     `Run        ${plan.run}`,
     ...part("Would be removed. Its journal knows each of these, and each has the mark of that journal", plan.remove.map((thing) => row(thing, thing.id))),
+    ...part("Among these, there now though the run is over. It came after its journal had called it gone, refused or never made", plan.remove.filter(({ late }) => late).map((thing) => row(thing, thing.id))),
+    ...part("Among these, only because you have named it. The journal does not say that it is of this run", plan.remove.filter(({ adopted }) => adopted).map((thing) => row(thing, thing.id))),
     ...part("Gone already: the cluster was asked for each by its id, and has none such", plan.gone.map((thing) => row(thing, thing.id))),
     ...part("Asked for without an answer, and not there. It may never have been made, and it may still come. This stays open, however long ago it was", plan.unseen.map((thing) => `${row(thing)}  asked for at ${thing.askedAt}`)),
     ...part("Stays, whatever is confirmed", plan.stays.map((thing) => `${row(thing, thing.id)}: ${thing.why}`)),

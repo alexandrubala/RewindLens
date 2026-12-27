@@ -6,7 +6,7 @@ import { sha256 } from "../../core/canonical.ts";
 import { assertSigned, signed, type Signed } from "../../core/signing.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { writeAll } from "../../core/write-all.ts";
-import { append, assertRecoverable, claim, readJournal, release } from "./recovery.ts";
+import { append, assertRecoverable, claim, readJournal, release, thisMachine } from "./recovery.ts";
 
 /** What the computer that began a run says when it gives it up. */
 export interface HandoverStatement {
@@ -105,7 +105,7 @@ export function takeOver(given: unknown, directory: string, { trusted, apiSha256
   try {
     const { header, entries } = readJournal(path);
     if (header.run !== statement.run || header.apiSha256 !== statement.apiSha256 || entries.handed !== statement.to) refuse("the journal in it says something else than what was signed");
-    append(path, [{ at: now.toISOString(), taken: statement.to, keyId: (given as Handover).keyId }]);
+    append(path, [{ at: now.toISOString(), taken: statement.to, keyId: (given as Handover).keyId, machine: thisMachine() }]);
   } catch (error) {
     // It was made a moment ago, by this very call, and says nothing that the file it came from does not say.
     unlinkSync(path);
