@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { BlockState, NetState, OciMachine } from "virtax";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
+import { asLines } from "../core/visible.ts";
 import type { Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
@@ -309,5 +310,5 @@ export function formatSmoke({ body, digest }: SmokeEvidence): string {
   out.push("", `Cleanup    ${body.cleanup.removed.length} removed, ${body.cleanup.left.length} left`);
   if (body.error !== null) out.push(`Error      ${body.error}`);
   out.push(`Outcome    ${body.outcome.toUpperCase()}`, `Digest     ${digest}`);
-  return out.join("\n");
+  return asLines(out);
 }

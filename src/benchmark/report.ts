@@ -1,4 +1,5 @@
 import { canonicalJson, digestOf } from "../core/canonical.ts";
+import { asLines } from "../core/visible.ts";
 import type { RunInfo } from "../experiment/report.ts";
 import { describeFailure } from "../causal/diagnosis.ts";
 import type { BenchmarkBody, BenchmarkEvidence } from "./benchmark.ts";
@@ -60,7 +61,7 @@ export function formatBenchmark({ run, body, digest, evidence }: BenchmarkReport
     ...body.problems.map((problem) => `  - ${problem}`),
     `Digest       ${digest}`,
   );
-  return out.join("\n");
+  return asLines(out);
 }
 
 /** `inside` names an operation that is shown under the stage it is a part of. */

@@ -23,6 +23,7 @@ import { redact } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
 import { runtimeProblem } from "./core/runtime.ts";
 import { UsageError } from "./core/usage-error.ts";
+import { oneLine, visible } from "./core/visible.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
 import { eventStream, jsonlFile, type Emit, type EventSink } from "./experiment/events.ts";
@@ -135,14 +136,18 @@ interface Opening {
 type Open<Made> = (opening: Opening) => Promise<Opened<Made>>;
 
 /** Said before anything is made, so that a run that is killed can still be cleaned up by hand. */
-const announce = (build: string, runId: string) => console.error(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}`);
+const announce = (build: string, runId: string) => warn(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}`);
 
 const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")}-${randomUUID().slice(0, 8)}`;
 
 /** Nothing leaves this process with the key in it, whatever an error message or a cluster may repeat. */
 const clean = <Value>(value: Value): Value => redact(value, process.env["VIRTAX_API_KEY"]);
 
-const toStdout: EventSink = (event) => void process.stdout.write(`${JSON.stringify(clean(event))}\n`);
+/** All that is printed goes through these two. What comes from a report, a cluster or a file cannot steer the terminal. */
+const say = (text: string): void => console.log(visible(clean(text)));
+const warn = (text: string): void => console.error(visible(clean(text)));
+
+const toStdout: EventSink = (event) => void process.stdout.write(`${visible(JSON.stringify(clean(event)))}\n`);
 
 /** Opens a provider, and keeps a directory with every event of the run until `work` is done with it. */
 async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
@@ -310,7 +315,7 @@ function openMockLab(incident: Incident): Open<Lab> {
 async function openContainerLab(incident: Incident, image = LOCAL_GUEST_IMAGE): Promise<Open<Lab>> {
   const digest = await localImage(image);
   return async ({ runId }) => {
-    console.error(`Everything this run makes is a container labelled rewindlens-run=${runId}`);
+    warn(`Everything this run makes is a container labelled rewindlens-run=${runId}`);
     // By its digest, so that what runs is what was looked up, also when the tag is moved meanwhile.
     return { provider: new ContainerLab({ image: digest, runId, adapter: adapterOf(incident) }), image: () => ({ reference: image, digest }) };
   };
@@ -407,7 +412,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
 async function preparedCommand(values: Values, incident: Incident, trace: Trace, limits: Pick<BenchmarkOptions, "pairs" | "parallel" | "maxMs" | "execTimeoutMs" | "workloads">): Promise<number> {
   const open = await opener<PreparedSource>(values, incident, async () => ({ provider: mockPrepared }), (live, made, { emit, provenDigest }) => {
     const label = `forklab-run=${live.pristineRunId(made.runId)}`;
-    console.error(`The prepared disk has a label of its own: ${label}`);
+    warn(`The prepared disk has a label of its own: ${label}`);
     return new live.PristineDisk({ lab: made, provenDigest, created: (resource) => emit("resource.created", { ...resource, label }) });
   });
   const started = new Date();
@@ -516,7 +521,7 @@ async function leftovers(args: string[]): Promise<number> {
     }
   };
   const [found, where, label] = await list();
-  console.log(clean(formatLabelled(found, where, label)));
+  say(formatLabelled(found, where, label));
   return found.length === 0 ? EXIT.ok : EXIT.leftovers;
 }
 
@@ -533,16 +538,16 @@ async function verify(args: string[]): Promise<number> {
   if (old.body?.schema !== "forklab.report/1") throw new UsageError(`${path} is not a RewindLens report`);
 
   if (digestOfBody(old.body) !== old.digest) {
-    console.error("CHANGED    the report's body no longer matches its digest");
+    warn("CHANGED    the report's body no longer matches its digest");
     return EXIT.mismatch;
   }
-  console.log("Intact     the body matches its digest");
+  say("Intact     the body matches its digest");
   if (old.body.provider.kind !== "mock") {
-    console.error(`NOT RERUN  only mock runs can be run again here, and this one is ${old.body.provider.label}`);
+    warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);
     return EXIT.inconclusive;
   }
   const { report, directory } = await execute({ ...runOptions(values), json: false }, openMock);
-  console.log(`Report     ${fromHere(directory, "report.json")}`);
+  say(`Report     ${fromHere(directory, "report.json")}`);
   return compare(old, report);
 }
 
@@ -559,7 +564,7 @@ async function view(args: string[]): Promise<number> {
     if (report !== null && isPrepared(report)) throw new UsageError(`${path} is a benchmark on a prepared disk, and the page does not show those yet. Its figures are printed when it is made, and verify checks them`);
     if (schema !== "rewind.diagnosis/1" && schema !== "rewind.benchmark/1") throw new UsageError(`${path} is neither a diagnosis nor a benchmark`);
     // The page says so too. It shows the file as it is.
-    if (!(schema === "rewind.benchmark/1" ? isIntactBenchmark(report as BenchmarkReport) : isIntact(report as DiagnosisReport))) console.error(`CHANGED    ${path} does not match its digests`);
+    if (!(schema === "rewind.benchmark/1" ? isIntactBenchmark(report as BenchmarkReport) : isIntact(report as DiagnosisReport))) warn(`CHANGED    ${path} does not match its digests`);
     return { schema, name: basename(path), source };
   }));
   if (reports.length === 2 && reports[0]!.schema === reports[1]!.schema) throw new UsageError("view takes one diagnosis and one benchmark, not two of a kind");
@@ -567,7 +572,7 @@ async function view(args: string[]): Promise<number> {
   await mkdir(directory, { recursive: true });
   const name = `${newRunId()}.html`;
   await writeFile(join(directory, name), withReports(readViewer(), reports.map(({ name, source }) => ({ name, source }))));
-  console.log(`Page         ${fromHere(directory, name)}\nOpen it in a browser. It holds the reports and loads nothing.`);
+  say(`Page         ${fromHere(directory, name)}\nOpen it in a browser. It holds the reports and loads nothing.`);
   return EXIT.ok;
 }
 
@@ -590,7 +595,7 @@ async function publish(args: string[]): Promise<number> {
         `  node src/cli.ts publish ${given} --reviewed ${digest}`,
     );
   }
-  console.log(`Public copy  ${fromHere(directory, `${report.run.id}.json`)}\nIt has no digest of its own to check it by. Whoever has the report can compare the digest it names.`);
+  say(`Public copy  ${fromHere(directory, `${report.run.id}.json`)}\nIt has no digest of its own to check it by. Whoever has the report can compare the digest it names.`);
   return EXIT.ok;
 }
 
@@ -610,23 +615,23 @@ const isPrepared = (report: object): report is PreparedBenchmarkReport => (repor
 /** Measured times never come out the same twice, so there is nothing to run again. The figures can be worked out again. */
 function verifyBenchmark(old: BenchmarkReport | PreparedBenchmarkReport, follows: () => boolean): number {
   if (!isIntactBenchmark(old)) {
-    console.error("CHANGED    the benchmark no longer matches its digests");
+    warn("CHANGED    the benchmark no longer matches its digests");
     return EXIT.mismatch;
   }
-  console.log("Intact     conclusions and measurements match their digests");
+  say("Intact     conclusions and measurements match their digests");
   const { body, evidence } = old;
   const { odd, lacking } = brokenPairs(evidence.samples, body);
   // An early end leaves pairs out, and says so. A benchmark that says it measured all of them has to have them.
   const broken = odd ?? (body.outcome === "measured" ? lacking : null);
   if (broken !== null) {
-    console.error(`INCOMPLETE its samples are not the ${body.settings.pairs * body.plans.length} pairs it was asked for: ${broken}`);
+    warn(`INCOMPLETE its samples are not the ${body.settings.pairs * body.plans.length} pairs it was asked for: ${broken}`);
     return EXIT.mismatch;
   }
   if (!follows()) {
-    console.error("DIFFERENT  its figures do not follow from the samples in it");
+    warn("DIFFERENT  its figures do not follow from the samples in it");
     return EXIT.mismatch;
   }
-  console.log(`Recomputed its figures follow from the ${old.evidence.samples.length} samples in it. Times are not measured again`);
+  say(`Recomputed its figures follow from the ${old.evidence.samples.length} samples in it. Times are not measured again`);
   return EXIT.ok;
 }
 
@@ -634,12 +639,12 @@ const isDiagnosis = (report: Report | DiagnosisReport): report is DiagnosisRepor
 
 async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<number> {
   if (!isIntact(old)) {
-    console.error("CHANGED    the diagnosis no longer matches its digests");
+    warn("CHANGED    the diagnosis no longer matches its digests");
     return EXIT.mismatch;
   }
-  console.log("Intact     conclusions and evidence match their digests");
+  say("Intact     conclusions and evidence match their digests");
   if (old.body.provider.kind !== "mock") {
-    console.error(`NOT RERUN  only mock runs can be run again here, and this one is ${old.body.provider.label}`);
+    warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);
     return EXIT.inconclusive;
   }
   const { maxRuns, maxMs, exact } = old.body.settings;
@@ -651,23 +656,23 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   const incident = incidentOf(trace.incident);
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
   const { report, directory } = await executeDiagnosis(trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
-  console.log(`Report     ${fromHere(directory, "diagnosis.json")}`);
+  say(`Report     ${fromHere(directory, "diagnosis.json")}`);
   const compared = compareDiagnoses(old, report);
   if (compared.result !== "not-comparable") return compare(old, report);
-  console.error(`NOT COMPARABLE  the report has ${old.digest}\n                a new run has ${report.digest}\n                They do not contradict each other, and they do not confirm each other either:`);
-  for (const why of compared.why) console.error(`                - ${why}`);
+  warn(`NOT COMPARABLE  the report has ${old.digest}\n                a new run has ${report.digest}\n                They do not contradict each other, and they do not confirm each other either:`);
+  for (const why of compared.why) warn(`                - ${why}`);
   return EXIT.inconclusive;
 }
 
 /** Compares conclusions only. Times, ids and processes differ each time. */
 function compare<Body extends object>(old: { digest: string; body: Body }, now: { digest: string; body: Body }): number {
   if (now.digest === old.digest) {
-    console.log(`Reproduced a new run gives the same digest, ${now.digest}`);
+    say(`Reproduced a new run gives the same digest, ${now.digest}`);
     return EXIT.ok;
   }
-  console.error(`DIFFERENT  the report has ${old.digest}\n           a new run has ${now.digest}`);
+  warn(`DIFFERENT  the report has ${oneLine(old.digest)}\n           a new run has ${now.digest}`);
   for (const key of Object.keys(now.body) as (keyof Body)[]) {
-    if (JSON.stringify(now.body[key]) !== JSON.stringify(old.body[key])) console.error(`           they differ in ${String(key)}`);
+    if (JSON.stringify(now.body[key]) !== JSON.stringify(old.body[key])) warn(`           they differ in ${oneLine(String(key))}`);
   }
   return EXIT.mismatch;
 }
@@ -726,13 +731,12 @@ const readReport = (path: string): unknown => readJsonFile(path, MOST_BYTES.repo
 const fromHere = (directory: string, file: string) => join(relative(process.cwd(), directory) || ".", file);
 
 function print(json: boolean, lines: string[]): void {
-  const text = clean(lines.join("\n"));
-  if (json) console.error(text);
-  else console.log(text);
+  if (json) warn(lines.join("\n"));
+  else say(lines.join("\n"));
 }
 
 function reportLeftovers({ left }: CleanupReceipt): boolean {
-  for (const { id, why } of left) console.error(clean(`NOT REMOVED  ${id}: ${why}`));
+  for (const { id, why } of left) warn(oneLine(`NOT REMOVED  ${id}: ${why}`));
   return left.length > 0;
 }
 
@@ -751,7 +755,7 @@ async function main([command, ...args]: string[]): Promise<number> {
   if (command === "smoke") return await smoke(args);
   if (command === "leftovers") return await leftovers(args);
   if (command === undefined || command === "help" || command === "--help" || command === "-h") {
-    console.log(HELP);
+    say(HELP);
     return EXIT.ok;
   }
   throw new UsageError(`no such command: ${command}`);
@@ -761,7 +765,7 @@ outliveReaders();
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  console.error(clean(`rewindlens: ${error instanceof Error ? error.message : String(error)}`));
+  warn(`rewindlens: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = error instanceof UsageError ? EXIT.usage : EXIT.inconclusive;
 }
 // All is cleaned up and closed by now. A connection the SDK is still trying to open, as to an address behind a firewall,

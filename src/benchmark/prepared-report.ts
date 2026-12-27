@@ -1,4 +1,5 @@
 import { canonicalJson } from "../core/canonical.ts";
+import { asLines } from "../core/visible.ts";
 import { describeFailure } from "../causal/diagnosis.ts";
 import { figuresOf, type HOLDS, type PreparedBenchmarkBody, type PreparedBenchmarkEvidence } from "./prepared.ts";
 import { equivalence, measurements, type Sealed } from "./report.ts";
@@ -66,5 +67,5 @@ export function formatPrepared({ run, body, digest, evidence }: PreparedBenchmar
     ...body.problems.map((problem) => `  - ${problem}`),
     `Digest       ${digest}`,
   );
-  return out.join("\n");
+  return asLines(out);
 }

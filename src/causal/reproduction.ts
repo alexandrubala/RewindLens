@@ -1,5 +1,6 @@
 import { describeFailure } from "./diagnosis.ts";
 import { continuityLine, type DiagnosisReport } from "./report.ts";
+import { asLines } from "../core/visible.ts";
 
 /** Agreeing replays behind each of the two answers a reproduction gives. */
 const TIMES = 2;
@@ -21,7 +22,7 @@ export function formatReproduction(report: DiagnosisReport): string {
   const { search, captured, isolation, trace } = body;
   const said = (purpose: string) => evidence.counterfactuals.filter((each) => each.purpose === purpose).map(({ verdict, reason }) => (reason === null ? verdict : `${verdict} (${reason})`)).join(", ") || "not reached";
   const state = (unchanged: boolean | undefined) => (unchanged === undefined ? "not looked at" : unchanged ? "unchanged" : "CHANGED");
-  return [
+  return asLines([
     "RewindLens reproduction",
     `Provider     ${body.provider.label}`,
     `Incident     ${trace.title} (synthetic)`,
@@ -35,5 +36,5 @@ export function formatReproduction(report: DiagnosisReport): string {
     `Outcome      ${isReproduced(report) ? "REPRODUCED" : "NOT REPRODUCED"}${body.provider.live ? "" : ", not live"}. Which events it takes was not asked`,
     ...body.problems.filter((problem) => search?.stopped?.by !== "budget" || !problem.includes(search.stopped.why)).map((problem) => `  - ${problem}`),
     `Digest       ${digest}`,
-  ].join("\n");
+  ]);
 }

@@ -1,4 +1,5 @@
 import { digestOf } from "../core/canonical.ts";
+import { asLines } from "../core/visible.ts";
 import type { ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
@@ -102,5 +103,5 @@ export function formatReport({ run, body, digest }: Report): string {
   out.push("", `Outcome    ${body.outcome}; accepted: ${body.accepted.join(", ") || "none"}`);
   for (const problem of body.problems) out.push(`Problem    ${problem}`);
   out.push(`Digest     ${digest}`);
-  return out.join("\n");
+  return asLines(out);
 }

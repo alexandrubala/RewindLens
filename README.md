@@ -269,8 +269,9 @@ And what no claim covers:
 `diagnosis.json` has two parts. `body` holds the conclusions, and its `digest` is the same for the same code, trace and
 settings on the same provider, at any `--parallel`. That includes a search that its `--budget` ended: replays are paid for
 in the order of the trace, for four questions at a time, however many run at once. So a search with less at once may leave
-some of its budget unused, and none ever makes more replays than it was given. It does not include a search that `--time`
-ended, since how far that gets depends on the computer. `evidence` holds what differs each time. For every replay: the events
+some of its budget unused, and none ever makes more replays than it was given. It does not include a diagnosis that `--time`
+ended, since how far that gets depends on the computer. `--time` is one limit for all of it, the search, the fresh starts and
+the repairs. `evidence` holds what differs each time. For every replay: the events
 left out, the result, the invariants broken, the seed, the branch's machine and disk, the instance id of the process, a
 digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
 

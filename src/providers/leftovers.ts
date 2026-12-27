@@ -1,4 +1,5 @@
 import type { Client } from "virtax";
+import { asLines } from "../core/visible.ts";
 
 /** Something that carries the label of a run. Whether that run is over, nothing here can tell. */
 export interface Labelled {
@@ -23,8 +24,8 @@ export async function labelledOn(client: Client, label: string): Promise<Labelle
 export function formatLabelled(found: readonly Labelled[], where: string, label: string): string {
   if (found.length === 0) return `Nothing on ${where} carries the label ${label}`;
   const runs = [...new Set(found.map(({ run }) => run))].sort();
-  return [
+  return asLines([
     `${found.length} on ${where} ${found.length === 1 ? "carries" : "carry"} the label ${label}, of ${runs.length} ${runs.length === 1 ? "run" : "runs"}. Nothing was removed, and a run that is still going has some too`,
     ...runs.flatMap((run) => [`${label}=${run}`, ...found.filter((each) => each.run === run).map(({ type, id, name, state }) => `  ${type.padEnd(9)}  ${id}${name === "" ? "" : `  ${name}`}${state === null ? "" : `  ${state}`}`)]),
-  ].join("\n");
+  ]);
 }

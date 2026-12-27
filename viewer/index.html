@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DkVEZf+U4wGT4uxgadsXiYuLQaJcO2TkwwU9hj+a6KM=' 'sha256-Zpj5xFOJqNbbSPL2JaCy05y8SALKO0eEf1uevKk0wDU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-W02RhGUbV7QkBbKH7wakAZfQjix22gIlHPVlnze7T0g=' 'sha256-Zpj5xFOJqNbbSPL2JaCy05y8SALKO0eEf1uevKk0wDU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -606,7 +606,7 @@ const RewindModel = (() => {
   }
 
   /** Makes characters visible that could turn text around or hide in it, so that a report reads as it is. */
-  const visible = (value) => String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const visible = (value) => String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40(?=[\udc00-\udc7f])|(?<=\udb40)[\udc00-\udc7f]/g, (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
   return Object.freeze({ MOST_BYTES, ReportError, sha256, canonicalJson, digestOf, read, origin, ask, stepsOf, recount, letThrough, distribution, timesOf, armsOf, comparisonOf, ticksTo, visible });
 })();

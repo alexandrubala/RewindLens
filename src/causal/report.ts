@@ -1,4 +1,5 @@
 import { digestOf } from "../core/canonical.ts";
+import { asLines } from "../core/visible.ts";
 import type { RunInfo } from "../experiment/report.ts";
 import { describeFailure, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
 
@@ -59,7 +60,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
       const event = trace.events.find((each) => each.id === id)!;
       const args = Object.values(event.args).join(" ");
       const notes = body.timeline?.find((step) => step.id === id)?.notes.join("; ") ?? "";
-      out.push(`  ${id}  ${`${event.action} ${args}`.trimEnd()}${notes === "" ? "" : `\n       ${notes}`}`);
+      out.push(`  ${id}  ${`${event.action} ${args}`.trimEnd()}`, ...(notes === "" ? [] : [`       ${notes}`]));
     }
     out.push(`Not needed   ${trace.events.filter(({ id }) => !witness.includes(id)).map(({ id }) => id).join(" ") || "nothing"}`);
     if (search.oneMinimal.deletions.length > 0) out.push("", "Leaving out one, and what depends on it");
@@ -94,7 +95,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
     ...body.problems.map((problem) => `  - ${problem}`),
     `Digest       ${digest}`,
   );
-  return out.join("\n");
+  return asLines(out);
 }
 
 export function continuityLine(report: DiagnosisReport): string[] {
@@ -137,7 +138,7 @@ export function counterfactualTable({ run, body, evidence }: DiagnosisReport): s
     ].map(cell);
   const head = ["Run", "Purpose", "Events left out", "Result", "Invariants broken", "Seed", "Branch", "Process instance", "Observation", "ms: fork + replay + removal", "Cleanup"];
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
-  return [
+  return asLines([
     `# Counterfactuals of ${run.id}`,
     "",
     `Provider: ${body.provider.label}. Source process: ${evidence.sourceInstance ?? "none"}. Forks: ${FORKS[body.forks]}.`,
@@ -146,7 +147,7 @@ export function counterfactualTable({ run, body, evidence }: DiagnosisReport): s
     line(head.map(() => "-")),
     ...evidence.counterfactuals.map((each) => line(row(each))),
     "",
-  ].join("\n");
+  ]);
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
