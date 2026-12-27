@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { VirtaxError } from "virtax";
 import { withoutSecrets } from "../../core/secrets.ts";
-import { answeredBy, NEVER_SENT } from "./transport.ts";
+import { answeredBy, endedBy, NEVER_SENT } from "./transport.ts";
 
 /** Longest wait for the answer to one call that does not itself wait for a machine, disk or point. */
 export const CALL_MS = 30_000;
@@ -144,7 +144,21 @@ export class Calls {
     return new Calls({ ...rest, budgetMs });
   }
 
-  /** For what changes nothing, and for removing something by its id: once more is as good as once. */
+  /**
+   * For what only looks. It is asked again like `ask`. When the run is told to stop, the call is ended at once, here and at the
+   * cluster, since nothing can come of it: whoever cleans up does not wait for an answer that nobody wants.
+   */
+  async read<Result>(stage: string, work: () => Promise<Result>, ms = this.#options.callMs): Promise<Result> {
+    const { signal } = this.#options;
+    try {
+      return await this.ask(stage, () => endedBy(signal, work), ms);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
+    }
+  }
+
+  /** For what may be repeated, such as removing something by its id: once more is as good as once. */
   async ask<Result>(stage: string, work: () => Promise<Result>, ms = this.#options.callMs): Promise<Result> {
     return await this.#tried(stage, work, ms, (error) => error instanceof GaveUp || failureOf(error)?.class === "unavailable" || isMomentary(error));
   }

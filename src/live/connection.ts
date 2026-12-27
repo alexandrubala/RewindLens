@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { connect, sdkVersion, type Client } from "virtax";
 import { Calls } from "../providers/virtax/calls.ts";
-import { DEADLINES, dialOnly } from "../providers/virtax/transport.ts";
+import { DEADLINES, dialOnly, refuseUnbounded } from "../providers/virtax/transport.ts";
 import { messageOf } from "../providers/virtax/virtax-run.ts";
 import { mayBePlain, refusalOf, type Settings } from "./settings.ts";
 
@@ -24,13 +24,14 @@ const opening = (callMs: number) => new Calls({ callMs, retryMs: 0 });
 
 /** Asks the cluster for its build, so that whether this is live rests on an answer and not on a setting. */
 export async function identify(client: Client, apiSha256: string, openMs = OPEN_MS): Promise<Connection> {
-  const { build } = await opening(openMs).ask("cluster.version", () => client.cluster.version());
+  const { build } = await opening(openMs).read("cluster.version", () => client.cluster.version());
   return { client, apiSha256, build, live: build !== "" && build !== VENDOR_FAKE_BUILD };
 }
 
 /** Connects to a real cluster, or fails. Without deadlines that hold, a call that is never answered would hold on to machines. */
 export async function openCluster({ api, apiKey, apiSha256, transport }: Settings): Promise<Connection> {
   if (!DEADLINES.enforced) throw new Error(`no live run: ${DEADLINES.why}`);
+  refuseUnbounded();
   if (transport !== "tls") {
     dialOnly((address) => mayBePlain(transport, address));
     // The SDK would only say that the name has no address.

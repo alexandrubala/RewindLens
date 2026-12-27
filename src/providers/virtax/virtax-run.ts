@@ -173,6 +173,11 @@ export class VirtaxRun {
     return { disk, from: await this.#imageOn(disk, image) };
   }
 
+  /** For what only looks, and is given up as soon as the run is. */
+  async read<Result>(stage: string, look: () => Promise<Result>): Promise<Result> {
+    return await this.#calls.read(stage, look);
+  }
+
   /** For what else is asked of the cluster and changes nothing when it is asked twice. */
   async ask<Result>(stage: string, ask: () => Promise<Result>): Promise<Result> {
     return await this.#calls.ask(stage, ask);
@@ -316,7 +321,7 @@ export class VirtaxRun {
         ready = await this.#calls.wait(`${name}.disk.ready`, this.#waitMs, (signal) => this.#client.waitForReady(disk, { signal }));
       } catch (error) {
         if (!(error instanceof TookTooLong)) throw error;
-        const last = await this.#calls.ask(`${name}.disk.get`, () => this.#client.disk.get(disk)).catch(() => undefined);
+        const last = await this.#calls.read(`${name}.disk.get`, () => this.#client.disk.get(disk)).catch(() => undefined);
         throw new Error(`disk ${named(name)} (${disk.id}): it was not ready within ${this.#waitMs} ms; ${reasonOf(last?.waiting)}`);
       }
       this.#tell(({ storage }) => storage?.(diskSeen(ready, "ready")));
@@ -377,7 +382,7 @@ export class VirtaxRun {
     }
     this.#signal?.throwIfAborted();
     // Its reason can change without an event, so it is read once more.
-    const last = await this.#calls.ask(`${name}.machine.get`, () => this.#client.machine.get(machine)).catch(() => undefined);
+    const last = await this.#calls.read(`${name}.machine.get`, () => this.#client.machine.get(machine)).catch(() => undefined);
     throw new Error(`machine ${name} (${machine.id}) did not run within ${this.#waitMs} ms; ${reasonOf(last?.waiting ?? why)}`);
   }
 

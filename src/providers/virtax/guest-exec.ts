@@ -1,10 +1,13 @@
 import type { Client, OciMachine } from "virtax";
 import type { ExecResult } from "../provider.ts";
+import { answeredBy } from "./transport.ts";
 
 /** Of both outputs together. Everything that is asked of a machine here answers in a few KiB. */
 export const MOST_OUTPUT_BYTES = 4 * 1024 * 1024;
 /** From when the machine was to end the command by itself, until this side goes away without knowing whether it did. */
 const WORD_MS = 5000;
+/** This much after this side should have gone away, gRPC ends the call by itself. */
+const GRACE_MS = 1000;
 
 export interface GuestCommand {
   readonly user: string;
@@ -60,12 +63,12 @@ export async function execInGuest(client: Client, machine: OciMachine, command: 
   };
 
   try {
-    const process = await client.machine.spawn(machine, command, {
+    const process = await answeredBy(Date.now() + seconds * 1000 + wordMs + GRACE_MS, () => client.machine.spawn(machine, command, {
       user: options.user,
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       timeout: seconds,
       signal: call.signal,
-    });
+    }));
     // Not waited for. A command that never reads its input would keep it from ever ending.
     void process.write(options.input ?? "").then(() => process.end()).catch(() => {});
     const [stdout, stderr, how] = await Promise.all([collect(process.output), collect(process.errors), process.exit]);

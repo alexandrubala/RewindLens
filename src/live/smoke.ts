@@ -9,6 +9,7 @@ import { USUAL_SIZE, type Size } from "../providers/virtax/capacity.ts";
 import { problemOf, type CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
+import { atMost } from "../providers/virtax/transport.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
 import type { Contents } from "./capture-policy.ts";
 import { sdkVersion, type Connection } from "./connection.ts";
@@ -27,6 +28,8 @@ export const SMOKE_CONTENTS: Contents = {
   parts: ([["the counter service", SERVE], ["the probe", PROBE_COMMAND]] as const).map(([what, words]) => ({ what, words, text: words.join("\n") })),
 };
 const WORKSPACE = "/forklab";
+/** Far more than the one file that belongs there. */
+const MOST_STORED = 100;
 const MARKER = posix.join(WORKSPACE, "marker.txt");
 /** Addresses that answer from the open internet, and a name that is reserved for examples. A fork that gets to one of them has a way out. */
 const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700:4700::1111", port: 443 }, name: "example.com" };
@@ -155,6 +158,8 @@ export interface SmokeOptions {
   readonly emit: Emit;
   readonly waitMs?: number;
   readonly retryMs?: number;
+  /** Longest wait for the answer to one call that does not itself wait for a machine, disk or point. */
+  readonly callMs?: number;
   readonly execTimeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly journal?: Journal;
@@ -215,6 +220,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     runId: id,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
+    ...(options.callMs === undefined ? {} : { callMs: options.callMs }),
     signal,
     ...(options.journal === undefined ? {} : { journal: options.journal }),
     size,
@@ -291,8 +297,9 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     const held: Service = { ...fresh.service, counter: 7 };
     check("source-counter-reaches-7", { increments: [1, 2, 3, 4, 5, 6, 7], service: held }, { increments: counted.increments, service: counted.service });
     check("source-writes-marker", marker, counted.marker);
-    const stored = await client.machine.fs.list(source, WORKSPACE, AS_ROOT);
-    check("source-stores-only-the-marker", ["marker.txt"], stored.map((entry) => entry.name));
+    // The SDK keeps a whole list in memory before it gives it out. What runs in the machine could make it as long as it likes.
+    const stored = await run.read("source.fs.list", () => atMost(MOST_STORED, () => client.machine.fs.list(source, WORKSPACE, AS_ROOT)));
+    check("source-stores-only-the-marker", ["marker.txt"], stored === null ? `more than ${MOST_STORED} entries` : stored.map((entry) => entry.name));
 
     const point = await run.capture(source, "incident");
     const a = await forkTimed(point, "fork-a");
@@ -307,7 +314,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       check(`${name}-cannot-ask-for-names`, false, outside?.name.answered ?? null);
     }
 
-    const machines = await Promise.all([source, a.machine, b.machine].map((machine) => client.machine.get(machine)));
+    const machines = await Promise.all([source, a.machine, b.machine].map((machine) => run.read("machine.get", () => client.machine.get(machine))));
     const bootDisks = machines.map(({ devices }) => devices.find((device): device is BlockState => device.kind === "block" && device.boot)?.disk);
     const distinct = (ids: readonly unknown[]) => new Set(ids.filter((id) => id !== undefined)).size;
     check("machines-and-boot-disks-differ", { machines: 3, bootDisks: 3 }, { machines: distinct(machines.map(({ id }) => id)), bootDisks: distinct(bootDisks) });
@@ -361,12 +368,15 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   async function reachability(all: Readonly<Record<string, OciMachine>>): Promise<void> {
     const names = Object.keys(all);
     const seen = await Promise.all(names.map(async (name) => {
-      const { id, devices } = await client.machine.get(all[name]!);
+      const { id, devices } = await run.read(`${name}.machine.get`, () => client.machine.get(all[name]!));
       const nets = devices.filter((device): device is NetState => device.kind === "net");
       check(`${name}-egress-off`, [{ name: NET, egress: false }], nets.map(({ name: net, egress }) => ({ name: net, egress })));
       return { name, id: id as string, net: nets[0]! };
     }));
-    const networks = await Promise.all([...new Set(seen.map(({ net }) => net.network))].map(async (id) => ({ id, extern: (await client.network.get(id)).extern !== undefined, members: await client.network.members(id) })));
+    const networks = await Promise.all([...new Set(seen.map(({ net }) => net.network))].map(async (id) => {
+      const { extern } = await run.read("network.get", () => client.network.get(id));
+      return { id, extern: extern !== undefined, members: await run.read("network.members", () => client.network.members(id)) };
+    }));
     const nameOf = (id: string) => seen.find((each) => each.id === id)?.name ?? id;
     check(
       "networks-are-their-own",

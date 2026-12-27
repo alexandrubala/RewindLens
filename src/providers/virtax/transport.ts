@@ -20,6 +20,8 @@ const READ_IN = "0.1.21";
 
 /** What the failure of a call says that was held back, since its time was up before it could be sent. So nothing was asked for. */
 export const NEVER_SENT = "the time for this call was up before it was sent";
+/** What the failure of a call says that this side ended itself, because nobody wants the answer any more. */
+export const CALLED_OFF = "nobody waits for this answer any more";
 
 interface CallOptions {
   deadline?: Date;
@@ -43,6 +45,10 @@ interface Grpc {
 }
 
 const until = new AsyncLocalStorage<number>();
+/** Ends the calls that begin here when it is aborted, at the server too. */
+const calledOff = new AsyncLocalStorage<AbortSignal>();
+/** Whether a call that nobody gave a deadline is refused. */
+let boundedOnly = false;
 /** How many more messages the calls that begin here may be sent, and whether there was one too many. */
 const room = new AsyncLocalStorage<{ left: number; exceeded: boolean }>();
 
@@ -57,6 +63,15 @@ export function dialOnly(allowed: (address: string) => boolean): void {
   wire.dialWith({ resolve: async (name) => (await lookup(name, { all: true })).map(({ address }) => address).filter(allowed), port: wire.apiPort });
 }
 
+/**
+ * From now on, no call without a deadline leaves this process. The SDK asks for the options of every call that it begins and
+ * lets that question refuse it, so this also holds for one that somebody writes later and forgets to put through `Calls`.
+ */
+export function refuseUnbounded(): void {
+  if (!DEADLINES.enforced) throw new Error(`calls without a deadline cannot be refused: ${DEADLINES.why}`);
+  boundedOnly = true;
+}
+
 export const DEADLINES: { readonly enforced: boolean; readonly why: string | null } = await install();
 
 async function install(): Promise<typeof DEADLINES> {
@@ -67,11 +82,15 @@ async function install(): Promise<typeof DEADLINES> {
     if (typeof watchWith !== "function" || typeof dialWith !== "function" || typeof apiPort !== "number") throw new Error("it has no watchWith or no dialWith");
     wire = { dialWith, apiPort };
     const grpc = createRequire(sdk)("@grpc/grpc-js") as Grpc;
-    const [heldBack, counted] = [holdingBack(grpc), counting(grpc)];
+    const [heldBack, counted, ended] = [holdingBack(grpc), counting(grpc), ending(grpc)];
     watchWith({
       opening() {
-        const [at, limit] = [until.getStore(), room.getStore()];
-        return { ...(at === undefined ? {} : { deadline: new Date(at) }), interceptors: [...(at === undefined ? [] : [heldBack(at)]), ...(limit === undefined ? [] : [counted(limit)])] };
+        const [at, limit, off] = [until.getStore(), room.getStore(), calledOff.getStore()];
+        if (at === undefined && boundedOnly) throw new Error("a call to the cluster was begun without a time limit, so it was not sent");
+        return {
+          ...(at === undefined ? {} : { deadline: new Date(at) }),
+          interceptors: [...(at === undefined ? [] : [heldBack(at)]), ...(limit === undefined ? [] : [counted(limit)]), ...(off === undefined ? [] : [ended(off)])],
+        };
       },
       started() {},
       answered() {},
@@ -125,6 +144,31 @@ function counting({ InterceptingCall, status }: Grpc) {
   };
 }
 
+/** Ends a call from this side when the signal says so. The server is told, and what it still sends is not read. */
+function ending({ InterceptingCall, Metadata, status }: Grpc) {
+  return (off: AbortSignal) => (options: unknown, next: (options: unknown) => unknown) => {
+    let leave = () => {};
+    let sent = false;
+    const call = new InterceptingCall(next(options), {
+      start(metadata: unknown, listener: Listener, go: (metadata: unknown, listener: object) => void) {
+        if (off.aborted) return listener.onReceiveStatus({ code: status.CANCELLED, details: CALLED_OFF, metadata: new Metadata() });
+        leave = () => call.cancelWithStatus(status.CANCELLED, CALLED_OFF);
+        off.addEventListener("abort", leave, { once: true });
+        sent = true;
+        go(metadata, {
+          onReceiveStatus(ended: unknown, pass: (ended: unknown) => void) {
+            off.removeEventListener("abort", leave);
+            pass(ended);
+          },
+        });
+      },
+      sendMessage: (message: unknown, go: (message: unknown) => void) => void (sent && go(message)),
+      halfClose: (go: () => void) => void (sent && go()),
+    });
+    return call;
+  };
+}
+
 /** What `work` gives, or null when the cluster sent more than this many messages for it. For answers that the SDK gathers whole. */
 export async function atMost<Result>(messages: number, work: () => Promise<Result>): Promise<Result | null> {
   if (!DEADLINES.enforced) throw new Error(`how much the cluster sends cannot be limited: ${DEADLINES.why}`);
@@ -141,4 +185,12 @@ export async function atMost<Result>(messages: number, work: () => Promise<Resul
 /** Every call that `work` begins, and that those begin, has to be answered by `at`, in milliseconds since 1970. */
 export function answeredBy<Result>(at: number, work: () => Promise<Result>): Promise<Result> {
   return until.run(Math.min(at, until.getStore() ?? Infinity), work);
+}
+
+/**
+ * Every call that `work` begins ends as soon as `signal` is aborted. Only for calls that change nothing: one that makes or removes
+ * something may be done all the same, and then nobody would hear of it.
+ */
+export function endedBy<Result>(signal: AbortSignal | undefined, work: () => Promise<Result>): Promise<Result> {
+  return signal === undefined ? work() : calledOff.run(signal, work);
 }

@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { connect, VirtaxError, type Client } from "virtax";
-import { control, type Control, type FakeEntry, type FakeExec, type FakeRan } from "virtax/testing";
+import { control, type Control, type ControlOptions, type FakeEntry, type FakeExec, type FakeRan } from "virtax/testing";
 import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { identify } from "../../src/live/connection.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { runSmoke, type SmokeBody, type SmokeOptions } from "../../src/live/smoke.ts";
+import { answeredBy } from "../../src/providers/virtax/transport.ts";
 
 /** Ways for the simulated cluster to be wrong, each of which the smoke test has to find out. */
 export interface Faults {
@@ -69,7 +70,20 @@ function altered<Target extends object>(target: Target, changes: Partial<Record<
   });
 }
 
-export async function simulatedCluster(t: TestContext, faults: Faults = {}): Promise<SimulatedCluster> {
+/** Where the control plane comes from. It sees to it that it is closed. */
+export type Serve = (t: TestContext, options: Pick<ControlOptions, "exec">) => Promise<{ readonly client: Client; readonly fake: Control }>;
+
+const plain: Serve = async (t, options) => {
+  const fake = await control(options);
+  const client = await connect({ endpoint: "api.virtax.example", apiKey: "not-a-key" });
+  t.after(async () => {
+    await client.close();
+    await fake.close();
+  });
+  return { client, fake };
+};
+
+export async function simulatedCluster(t: TestContext, faults: Faults = {}, serve: Serve = plain): Promise<SimulatedCluster> {
   const memories = new Map<string, Memory>();
   const points = new Map<string, { memory: Memory; files: Map<string, FakeEntry>; of: string }>();
   const ran: FakeExec[] = [];
@@ -82,7 +96,7 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
 
   /** Who has this address, and whether that one is on the asker's network. */
   const at = async (asker: string, host: string) => {
-    const all = (await real.machine.list()).map(({ id, devices }) => ({ id: id as string, net: devices.find((device) => device.kind === "net") }));
+    const all = (await answeredBy(Date.now() + 10_000, () => real.machine.list())).map(({ id, devices }) => ({ id: id as string, net: devices.find((device) => device.kind === "net") }));
     const [from, to] = [all.find(({ id }) => id === asker), all.find(({ net }) => net?.ip === host)];
     return { id: to?.id, together: from?.net?.network === to?.net?.network };
   };
@@ -125,12 +139,7 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
     return { output: faults.answer?.(output, job) ?? output, code: 0 };
   };
 
-  const fake = await control({ exec });
-  const real = await connect({ endpoint: "api.virtax.example", apiKey: "not-a-key" });
-  t.after(async () => {
-    await real.close();
-    await fake.close();
-  });
+  const { client: real, fake } = await serve(t, { exec });
 
   let refusals = faults.refusedCaptures ?? 0;
   const machine = altered(real.machine, {
@@ -178,7 +187,7 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
 
 export async function smokeOn(
   { client }: SimulatedCluster,
-  options: Partial<Pick<SmokeOptions, "runId" | "waitMs" | "retryMs" | "signal">> = {},
+  options: Partial<Pick<SmokeOptions, "runId" | "waitMs" | "retryMs" | "callMs" | "signal">> = {},
 ): Promise<{ body: SmokeBody; events: ForkLabEvent[] }> {
   const events: ForkLabEvent[] = [];
   const runId = options.runId ?? "smoke-1";

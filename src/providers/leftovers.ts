@@ -1,5 +1,6 @@
 import type { Client } from "virtax";
 import { asLines } from "../core/visible.ts";
+import type { Calls } from "./virtax/calls.ts";
 
 /** Something that carries the label of a run. Whether that run is over, nothing here can tell. */
 export interface Labelled {
@@ -18,10 +19,18 @@ const overdue = (expires: string | null | undefined, now: Date): boolean => type
 
 /**
  * Everything on a cluster that carries the label of a run, and nothing else. It only asks. The whole list is asked for, since
- * a label can be looked for only together with its value, and what has no such label is dropped here without a word.
+ * a label can be looked for only together with its value, and what has no such label is dropped here without a word. Each list has
+ * a time limit, and without one of them there is no answer: a part of what is there would look like all of it.
  */
-export async function labelledOn(client: Client, label: string): Promise<Labelled[]> {
-  const [machines, points, disks, networks] = await Promise.all([client.machine.list(), client.point.list(), client.disk.list(), client.network.list()]);
+export async function labelledOn(client: Client, label: string, calls?: Pick<Calls, "read">): Promise<Labelled[]> {
+  // Loaded only now. Whoever has a client has the SDK, and for a list of containers this file is loaded without it.
+  const to = calls ?? new (await import("./virtax/calls.ts")).Calls({ callMs: 30_000, retryMs: 10_000 });
+  const [machines, points, disks, networks] = await Promise.all([
+    to.read("machine.list", () => client.machine.list()),
+    to.read("point.list", () => client.point.list()),
+    to.read("disk.list", () => client.disk.list()),
+    to.read("network.list", () => client.network.list()),
+  ]);
   const of = (type: Labelled["type"], things: readonly { id: string; name?: string | undefined; labels?: Readonly<Record<string, string>> | undefined; phase?: string | undefined }[]): Labelled[] =>
     things.flatMap(({ id, name, labels, phase }) => (labels?.[label] === undefined ? [] : [{ run: labels[label], type, id, name: name ?? "", state: phase ?? null, expires: labels[EXPIRES_LABEL] ?? null }]));
   return [...of("machine", machines), ...of("point", points), ...of("disk", disks), ...of("network", networks)];

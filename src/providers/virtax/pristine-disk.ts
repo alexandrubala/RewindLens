@@ -70,7 +70,7 @@ export class PristineDisk implements PreparedSource {
         throw new Error(`the prepared disk is on ${pinned?.on.length ?? 0} of ${pinned?.workers ?? 0} workers after ${waitMs} ms, and a disk that is pinned in part is not measured${pinned?.waiting === undefined ? "" : `; the cluster says: ${toldBy(pinned.waiting)}`}`);
       }
       await sleep(Math.min(500, waitMs), undefined, signal === undefined ? {} : { signal }).catch(() => signal!.throwIfAborted());
-      ({ pinned } = await this.#own.ask("pristine.disk.get", () => this.#client.disk.get(disk)));
+      ({ pinned } = await this.#own.read("pristine.disk.get", () => this.#client.disk.get(disk)));
     }
     return { ms: Math.round((performance.now() - began) * 10) / 10, workers: pinned.workers };
   }
@@ -100,13 +100,13 @@ export class PristineDisk implements PreparedSource {
   async inspect(): Promise<string | null> {
     const disk = this.#prepared();
     try {
-      const unused = await this.#own.ask("pristine.disk.list", () => this.#client.disk.list({ labels: this.#own.labels, unused: true }));
+      const unused = await this.#own.read("pristine.disk.list", () => this.#client.disk.list({ labels: this.#own.labels, unused: true }));
       const found = unused.find(({ id }) => id === disk.id);
       if (found === undefined) return "the prepared disk is gone, or something uses it";
       if (found.doubtful !== undefined) return `the prepared disk is in doubt, and so is all that was measured with it: ${toldBy(found.doubtful)}`;
       // Of a disk that is not ready the SDK would wait to hear what it was made from.
       if (!found.ready) return "the prepared disk is no longer as it was made: it is not ready";
-      const { reference = null, digest = null } = await this.#own.ask("pristine.image.oci", () => this.#client.image.oci(found));
+      const { reference = null, digest = null } = await this.#own.read("pristine.image.oci", () => this.#client.image.oci(found));
       const changes = [
         ...(found.frozen ? ["it is frozen, and so a point holds it"] : []),
         ...([["size", Number(found.size), disk.sizeBytes], ["architecture", found.architecture ?? null, disk.architecture], ["image", reference, disk.reference], ["digest", digest, disk.digest]] as const)

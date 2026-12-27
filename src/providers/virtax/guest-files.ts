@@ -23,7 +23,7 @@ export const TREE_LIMITS: TreeLimits = { depth: 32, entries: 10_000, fileBytes: 
  * looked at before more is asked for, no file is kept in memory, and beyond a limit there is no manifest at all: a part of the
  * evidence is none.
  */
-export async function manifestIn(client: Client, run: Pick<VirtaxRun, "ask">, machine: OciMachine, root: string, user: { readonly user: string }, limits: TreeLimits = TREE_LIMITS): Promise<Manifest> {
+export async function manifestIn(client: Client, run: Pick<VirtaxRun, "read">, machine: OciMachine, root: string, user: { readonly user: string }, limits: TreeLimits = TREE_LIMITS): Promise<Manifest> {
   const { fs } = client.machine;
   const until = performance.now() + limits.ms;
   const entries: ManifestEntry[] = [];
@@ -37,7 +37,7 @@ export async function manifestIn(client: Client, run: Pick<VirtaxRun, "ask">, ma
     const room = Math.min(limits.fileBytes, limits.totalBytes - total);
     const tooBig = () => refuse(`${path} has more than the ${room} bytes that may still be read`);
     if (expected > room) tooBig();
-    const read = await run.ask("fs.read", async () => {
+    const read = await run.read("fs.read", async () => {
       const hash = createHash("sha256");
       let size = 0;
       // One byte more than there is room for, so that a file that grew meanwhile is noticed.
@@ -58,7 +58,7 @@ export async function manifestIn(client: Client, run: Pick<VirtaxRun, "ask">, ma
     if (depth > limits.depth) refuse(`directories are more than ${limits.depth} deep`);
     const room = limits.entries - seen;
     // The SDK keeps a whole list in memory before it gives it out, so the limit is held where the messages come in.
-    const found = await run.ask("fs.list", () => atMost(room, () => fs.list(machine, directory, user)));
+    const found = await run.read("fs.list", () => atMost(room, () => fs.list(machine, directory, user)));
     if (found === null) return refuse(`there are more than ${limits.entries} of them`);
     seen += found.length;
     for (const entry of found) {
