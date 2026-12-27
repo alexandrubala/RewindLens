@@ -585,19 +585,27 @@ describe("an error in the middle of a run", () => {
     assert.deepEqual(await inventory(client), before);
   });
 
+  /** The `nth` call of a method, from 0. The how manyth of all calls it is changes with every run, as things take longer or shorter. */
+  interface Call {
+    readonly method: string;
+    readonly nth: number;
+  }
   /**
-   * Counts all that a run asks of the cluster, and spoils one of it: it is refused, or done without a word of it. Which cluster it is
-   * was asked before there was a run, and is not counted.
+   * Writes down all that a run asks of the cluster, and spoils one of it: it is refused, or done without a word of it. Which cluster it
+   * is was asked before there was a run, and is not counted.
    */
-  function spoiled(client: Client, which: number, how: "refused" | "unanswered"): { client: Client; asked: string[] } {
-    const asked: string[] = [];
-    const count = (path: string, work: (...given: unknown[]) => unknown) => (...given: unknown[]) => {
-      asked.push(path);
-      if (asked.length - 1 !== which) return work(...given);
+  function spoiled(client: Client, which: Call | null, how: "refused" | "unanswered"): { client: Client; asked: Call[]; was: () => boolean } {
+    const asked: Call[] = [];
+    let was = false;
+    const count = (method: string, work: (...given: unknown[]) => unknown) => (...given: unknown[]) => {
+      const nth = asked.filter((each) => each.method === method).length;
+      asked.push({ method, nth });
+      if (which?.method !== method || which.nth !== nth) return work(...given);
+      was = true;
       const failure = how === "refused"
         ? new VirtaxError({ class: "conflict", code: "point-failed", point: "pnt_made_up", why: "made up", message: "it was refused" } as never)
         : new VirtaxError({ class: "unavailable", code: "timed-out", message: "the answer was lost" } as never);
-      if (path === "machine.watch") return (async function* () { throw failure; })();
+      if (method === "machine.watch") return (async function* () { throw failure; })();
       return how === "refused" ? Promise.reject(failure) : Promise.resolve(work(...given)).then(() => Promise.reject(failure));
     };
     const wrapped = <Target extends object>(target: Target, path: string): Target => new Proxy(target, {
@@ -608,33 +616,44 @@ describe("an error in the middle of a run", () => {
         return typeof value === "object" && value !== null && /^(|machine\.)$/.test(path) ? wrapped(value, `${path}${key}.`) : value;
       },
     });
-    return { client: wrapped(client, ""), asked };
+    return { client: wrapped(client, ""), asked, was: () => was };
   }
 
+  /** Each with a cluster and a connection of its own: Node ends one on which a thousand calls were given up, as every wait for a machine is. */
+  const PARTS = 4;
   for (const how of ["refused", "unanswered"] as const) {
     test(`whichever call of a whole smoke test is ${how}, there is nothing left afterwards that is not in the receipt`, { timeout: 120_000 }, async (t) => {
-      const healthy = await simulatedCluster(t);
-      const all = spoiled(healthy.client, -1, how);
-      const { body } = await smokeOn({ ...healthy, client: all.client });
-      assert.deepEqual([body.outcome, body.cleanup.left, await inventory(healthy.client)], ["passed", [], []]);
-      assert.ok(all.asked.length > 60, `${all.asked.length} calls`);
+      let all: readonly Call[] = [];
+      await t.test("with none of them spoiled, for comparison", async (t) => {
+        const healthy = await simulatedCluster(t);
+        const { client, asked } = spoiled(healthy.client, null, how);
+        const { body } = await smokeOn({ ...healthy, client });
+        assert.deepEqual([body.outcome, body.cleanup.left, await inventory(healthy.client)], ["passed", [], []]);
+        all = asked;
+      });
+      assert.ok(all.length > 60, `${all.length} calls`);
 
       const seen = new Set<string>();
-      // Several of them beside each other, as different people's would be: each has to do with its own things only.
-      await mapLimit([...all.asked.keys()], 6, async (which) => {
-        const { client, asked } = spoiled(healthy.client, which, how);
-        const runs = [`smoke-${which}`, `smoke-${which}-stranger`];
-        const { body } = await smokeOn({ ...healthy, client }, { waitMs: 1000, retryMs: 250, runId: runs[0]! });
-        const what = `call ${which}, ${asked[which]}`;
-        seen.add(asked[which]!);
-        const there = (await Promise.all(runs.map((run) => labelled(healthy.client, run)))).flat();
-        assert.deepEqual(there.filter((id) => !body.cleanup.left.some((left) => left.id === id)), [], `${what}: it is there, and the receipt does not say so`);
-        if (body.outcome === "passed") assert.deepEqual([body.error, body.cleanup.left, there], [null, [], []], what);
-        // What the receipt says is left can be removed by whoever comes after.
-        for (const runId of runs) assert.deepEqual((await new VirtaxRun({ client: healthy.client, cluster: "vendor-fake", runId, ...QUICK }).cleanup()).left, [], what);
+      for (let part = 0; part < PARTS; part++) await t.test(`part ${part + 1} of ${PARTS} of them`, async (t) => {
+        const cluster = await simulatedCluster(t);
+        // Several of them beside each other, as different people's would be: each has to do with its own things only.
+        await mapLimit(all.filter((_, index) => index % PARTS === part), 6, async (which) => {
+          const what = `${which.method}, ${which.nth}`;
+          const { client, was } = spoiled(cluster.client, which, how);
+          const runs = [`smoke-${which.method}-${which.nth}`, `smoke-${which.method}-${which.nth}-stranger`];
+          const { body } = await smokeOn({ ...cluster, client }, { waitMs: 1000, retryMs: 250, runId: runs[0]! });
+          if (was()) seen.add(which.method);
+          const there = (await Promise.all(runs.map((run) => labelled(cluster.client, run)))).flat();
+          assert.deepEqual(there.filter((id) => !body.cleanup.left.some((left) => left.id === id)), [], `${what}: it is there, and the receipt does not say so`);
+          if (body.outcome === "passed") assert.deepEqual([body.error, body.cleanup.left, there], [null, [], []], what);
+          // What the receipt says is left can be removed by whoever comes after.
+          for (const runId of runs) assert.deepEqual((await new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", runId, ...QUICK }).cleanup()).left, [], what);
+        });
+        assert.deepEqual(await inventory(cluster.client), []);
       });
-      assert.deepEqual(await inventory(healthy.client), []);
-      for (const call of ["disk.fromImage", "network.create", "machine.create", "machine.watch", "machine.spawn", "machine.capture", "disk.copy", "machine.stop", "machine.remove", "point.remove", "disk.remove", "network.remove"]) assert.ok(seen.has(call), `${call} was never spoiled`);
+      // A later call of a method may not come in every run. The first one does.
+      assert.deepEqual([...new Set(all.map(({ method }) => method))].filter((method) => !seen.has(method)), [], "never spoiled");
+      for (const method of ["disk.fromImage", "network.create", "machine.create", "machine.watch", "machine.spawn", "machine.capture", "disk.copy", "machine.stop", "machine.remove", "point.remove", "disk.remove", "network.remove"]) assert.ok(seen.has(method), `${method} was never spoiled`);
     });
   }
 });
