@@ -51,6 +51,7 @@ import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
 import { SIZES, USUAL_SIZE, type Room, type Size } from "./providers/virtax/capacity.ts";
 import type { Journal } from "./providers/virtax/journal.ts";
+import { formatStorage, StorageTally } from "./providers/virtax/storage-summary.ts";
 import type { VirtaxLabOptions } from "./providers/virtax/virtax-lab.ts";
 import { checkoutSubject } from "./subjects/checkout.ts";
 import { readViewer, withReports } from "./viewer/viewer.ts";
@@ -115,6 +116,8 @@ Options for benchmark
                         of one disk that is prepared once, for both arms alike, and timed apart from them
   --pin                 with --boot pristine on a cluster: before the first pair, every worker keeps all of that disk on its own
                         disk. It takes room there, and is never done unless asked for. The report says so
+  --compare-disk        with --boot pristine on a cluster: read all files of that disk before the first pair and after the last, by a
+                        machine that boots a copy of it, and compare them. Otherwise only what the cluster says of the disk is looked at
   --workload <n,n,...>  how much the warm-up does, up to 6 lengths, for an incident where that can be chosen: ${MEASURED}
 
 Options for diagnose, reproduce, benchmark and run
@@ -193,6 +196,8 @@ interface Opened<Made> {
   readonly live?: NonNullable<RunInfo["live"]>;
   /** Asked at the end, since a cluster says what a reference stood for only when it makes a machine. */
   readonly image?: () => NonNullable<RunInfo["image"]>;
+  /** Asked at the end as well. It is what the run was told of its disks on the way. */
+  readonly storage?: () => NonNullable<RunInfo["storage"]>;
   readonly close?: () => Promise<void>;
 }
 
@@ -294,15 +299,16 @@ async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
   });
 }
 
-const infoOf = (id: string, started: Date, maxParallel: number, live: RunInfo["live"] | undefined, image?: RunInfo["image"]): RunInfo => ({
+const infoOf = (id: string, started: Date, maxParallel: number, { live, image, storage }: Pick<Opened<unknown>, "live" | "image" | "storage">): RunInfo => ({
   id,
   startedAt: started.toISOString(),
   durationMs: Date.now() - started.getTime(),
   maxParallel,
   node: process.version,
   platform: `${process.platform}-${process.arch}`,
-  ...(image === undefined ? {} : { image }),
+  ...(image === undefined ? {} : { image: image() }),
   ...(live === undefined ? {} : { live }),
+  ...(storage === undefined ? {} : { storage: storage() }),
 });
 
 /** The files of a run that could be written, each with the word that stands before it on the screen. */
@@ -325,6 +331,8 @@ async function save(directory: string, files: readonly (Saved[number] & { readon
   return { saved, whole: saved.length === files.length };
 }
 
+const storageOf = ({ run }: { readonly run: RunInfo }): string[] => (run.storage === undefined ? [] : formatStorage(run.storage));
+
 const jsonOf = (report: object): string => `${JSON.stringify(clean(report), null, 2)}\n`;
 const linesOf = (saved: Saved, directory: string): string[] => [...saved, { label: "Events", name: "events.jsonl" }, ...(existsSync(join(directory, RAW_NAME)) ? [{ label: "Raw log", name: RAW_NAME }] : [])].map(({ label, name }) => `${label.padEnd(12)} ${fromHere(directory, name)}`);
 
@@ -332,10 +340,10 @@ async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{
   const candidates = await loadCandidates(options.candidates);
   const subject = await checkoutSubject();
   const started = new Date();
-  const { report, directory } = await recorded("runs", open, options.shown, withOvertime(options.maxMs), async ({ provider, live }, { runId, emit, signal, deadline }, into) => {
+  const { report, directory } = await recorded("runs", open, options.shown, withOvertime(options.maxMs), async ({ provider, ...opened }, { runId, emit, signal, deadline }, into) => {
     const inTime = AbortSignal.any([signal, deadline.over]);
     const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal: inTime });
-    const sealed = seal(clean(body), infoOf(runId, started, options.parallel, live));
+    const sealed = seal(clean(body), infoOf(runId, started, options.parallel, opened));
     return { report: sealed, cleanup, ...(await save(into, [{ label: "Report", name: "report.json", text: jsonOf(sealed) }])) };
   });
   return { ...report, directory };
@@ -441,6 +449,7 @@ async function openVirtax<Made>(
       if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       warn(formatInventory(inventory));
       warn(oneLine(live.formatHostBoundary(await live.hostServicesOn(client, calls))));
+      const tally = new StorageTally();
       const provider = make(live, {
         secrets: [settings.apiKey],
         size,
@@ -458,7 +467,7 @@ async function openVirtax<Made>(
         journal,
         observe: {
           created: (resource) => emit("resource.created", { ...resource, label: `forklab-run=${runId}` }),
-          timed: (timing) => emit("operation.timed", timing),
+          timed: (timing) => (tally.timed(timing), emit("operation.timed", timing)),
           image: (resolved) => {
             digest = resolved.digest;
             emit("image.resolved", resolved);
@@ -466,7 +475,7 @@ async function openVirtax<Made>(
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
           call: (record) => emit("call.problem", record),
           attempt: (record) => emit("call.attempt", record),
-          storage: (seen) => emit("storage.seen", seen),
+          storage: (seen) => (tally.seen(seen), emit("storage.seen", seen)),
         },
       }, { emit });
       return {
@@ -475,6 +484,7 @@ async function openVirtax<Made>(
         room,
         live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, image: inventory.image, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt, ...(signedProof === null ? {} : { signedBy: signedProof.signedBy }) } },
         image: () => ({ reference: image, digest }),
+        storage: () => tally.summary(),
         close: async () => {
           endJournal(kept, runId);
           await client.close();
@@ -493,7 +503,7 @@ async function run(args: string[]): Promise<number> {
   const options = runOptions(values);
   const open = await opener<ForkProvider>(values, null, () => contentsOfRun(options.candidates), openMock, (live, made) => new live.VirtaxProvider(made), options.parallel + 1);
   const { report, cleanup, directory, saved, whole } = await execute(options, open);
-  print(values.json, [formatReport(report), ...linesOf(saved, directory)]);
+  print(values.json, [formatReport(report), ...storageOf(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(cleanup)) return EXIT.leftovers;
   if (!whole || report.body.outcome === "inconclusive") return EXIT.inconclusive;
   return report.body.accepted.length > 0 ? EXIT.ok : EXIT.nothingAccepted;
@@ -503,9 +513,9 @@ type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "max
 
 async function executeDiagnosis(incident: Incident, trace: Trace, { shown, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
   const started = new Date();
-  const { report: made, directory } = await recorded("diagnoses", open, shown, () => new Deadline(limits.maxMs), async ({ provider: lab, live, image }, { runId, emit, signal, deadline }, into) => {
+  const { report: made, directory } = await recorded("diagnoses", open, shown, () => new Deadline(limits.maxMs), async ({ provider: lab, ...opened }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, within: deadline, ...limits });
-    const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
+    const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, opened), clean(body), clean(evidence));
     const files = await save(into, [{ label: "Report", name: "diagnosis.json", text: jsonOf(report) }, { label: "Replays", name: "counterfactuals.md", text: counterfactualTable(report) }]);
     return { report, ...files };
   });
@@ -552,7 +562,7 @@ async function reproduceCommand(args: string[]): Promise<number> {
     shown: shownBy(values),
   };
   const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident, trace, settings.concurrency));
-  print(values.json, [formatReproduction(report), ...linesOf(saved, directory)]);
+  print(values.json, [formatReproduction(report), ...storageOf(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
   if (!whole) return EXIT.inconclusive;
   if (isReproduced(report)) return EXIT.ok;
@@ -573,7 +583,7 @@ async function diagnoseCommand(args: string[]): Promise<number> {
   };
   const open = await openLab(values, incident, trace, settings.concurrency);
   const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, open);
-  print(values.json, [formatDiagnosis(report), ...linesOf(saved, directory)]);
+  print(values.json, [formatDiagnosis(report), ...storageOf(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
   if (!whole) return EXIT.inconclusive;
   return { diagnosed: EXIT.ok, "not-reproduced": EXIT.nothingAccepted, inconclusive: EXIT.inconclusive }[report.body.outcome];
@@ -595,6 +605,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
   } satisfies Partial<BenchmarkOptions>;
   if (values.provider === "mock") openMockLab(incident);
   if (values.pin && (values.boot !== "pristine" || values.provider !== "virtax")) throw new UsageError("--pin goes with --boot pristine and --provider virtax. There is no disk to pin otherwise");
+  if (values["compare-disk"] && (values.boot !== "pristine" || values.provider !== "virtax")) throw new UsageError("--compare-disk goes with --boot pristine and --provider virtax. There is no disk to read otherwise");
   if (values.boot === "pristine") return await preparedCommand(values, incident, trace, limits);
   if (values.boot !== undefined && values.boot !== "image") throw new UsageError(`--boot takes image or pristine, not ${values.boot}`);
   const open = await opener(values, incident, async () => contentsOf(incident, trace), async () => ({ provider: mockLabs }), (live, made): LabSource => {
@@ -604,12 +615,12 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     return { info, forks, open };
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, live }, { runId, emit, signal, deadline }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, ...opened }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, deadline, ...limits });
-    const sealed = sealBenchmark(infoOf(runId, started, limits.parallel, live), clean(body), clean(evidence));
+    const sealed = sealBenchmark(infoOf(runId, started, limits.parallel, opened), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });
-  print(values.json, [formatBenchmark(report), ...linesOf(saved, directory)]);
+  print(values.json, [formatBenchmark(report), ...storageOf(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
   return whole && report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
 }
@@ -619,15 +630,16 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
     const label = `forklab-run=${live.pristineRunId(made.runId)}`;
     warn(`The prepared disk has a label of its own: ${label}`);
     if (values.pin) warn("PINNED     every worker of the cluster is asked to keep the whole prepared disk on its own disk, until the disk is removed. That takes room there, and no measured figure says that it pays");
-    return new live.PristineDisk({ lab: made, pin: values.pin, created: (resource) => emit("resource.created", { ...resource, label }) });
+    if (values["compare-disk"]) warn("READ WHOLE two machines more read every file of a copy of the prepared disk, one before the first sample and one after the last. The first may bring all of it to a worker's own disk");
+    return new live.PristineDisk({ lab: made, pin: values.pin, compareContents: values["compare-disk"], created: (resource) => emit("resource.created", { ...resource, label }) });
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, live, image }, { runId, emit, signal, deadline }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, ...opened }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, deadline, ...limits });
-    const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, live, image?.()), clean(body), clean(evidence));
+    const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, opened), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });
-  print(values.json, [formatPrepared(report), ...linesOf(saved, directory)]);
+  print(values.json, [formatPrepared(report), ...storageOf(report), ...linesOf(saved, directory)]);
   const { cleanup, removal } = report.evidence;
   if (reportLeftovers({ removed: [], left: [...cleanup.left, ...removal.left] })) return EXIT.leftovers;
   return whole && report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;

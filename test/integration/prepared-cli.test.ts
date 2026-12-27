@@ -1,7 +1,7 @@
 // `benchmark --boot pristine` as a user runs it: on MOCK, on a SIMULATED cluster behind the same command, and refused.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import type { PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
@@ -107,6 +107,30 @@ describe("benchmark --boot pristine", () => {
     assert.ok(events.every(({ live, data }) => live === false && !String(data.operation).endsWith(".image-disk")));
     assert.deepEqual([report.body.outcome, report.body.cleanedUp, report.evidence.removal.removed], ["measured", true, [disk!.id]]);
     assert.deepEqual(report.run.image, { reference: DEFAULT_IMAGE, digest: null });
+    // What it was told of its disks is summed up, and what nobody said is null there and called unknown on the screen, never 0.
+    const { storage } = report.run;
+    const copied = events.filter(({ type, data }) => type === "operation.timed" && /\.(disk|pristine)-copy$/.test(data.operation));
+    assert.deepEqual([storage!.copies!.count, storage!.disks.seen, storage!.disks.ownBytes, storage!.drives.readBytes, storage!.physicalBytes, storage!.operationsPerSecond], [copied.length, disks.length, null, null, null, null]);
+    assert.ok(copied.length > 0);
+    assert.match(output, /^Storage +\d+ disks that look like [\d.]+ [GM]iB in all[^]*not known: what the copies cost in storage, what machines read and wrote, disk operations a second, latency, room on any NVMe$/m);
+    // Nobody asked for more than what the cluster says of the disk.
+    assert.deepEqual([report.evidence.inspection!.contentsCompared, /What it holds was not compared/.test(output)], [false, true]);
+    assert.equal((await cli(["verify", path])).code, 0);
+  });
+
+  test("with --compare-disk on a SIMULATED cluster, a folder that plays the disk is read twice and compared", async (t) => {
+    const folder = await temporary(t);
+    await mkdir(join(folder, "usr"));
+    await writeFile(join(folder, "usr/program"), "canary-content");
+    const { code, output, path, report, events } = await onSimulated(t, await madeUpProof(t), ["--pairs", "1", "--workload", "10", "--compare-disk"], { SIMULATED_FILES: folder });
+    assert.equal(code, 0, output);
+    const { contentsCompared, contents } = report.evidence.inspection!;
+    assert.deepEqual([contentsCompared, contents!.before.parts, contents!.before.files, contents!.before.bytes], [true, contents!.after!.parts, 1, 14]);
+    assert.match(output, /What it holds is what it held before the first sample: 1 files with 14 bytes/);
+    assert.match(output, /^READ WHOLE two machines more read every file/m);
+    assert.ok(!JSON.stringify([report, events, output]).includes("canary-content"));
+    const read = events.filter(({ type, data }) => type === "resource.created" && data.type === "machine" && /contents-(before|after)$/.test(data.name));
+    assert.deepEqual(read.map(({ data }) => data.label), Array(2).fill(`forklab-run=${report.run.id}-pristine`));
     assert.equal((await cli(["verify", path])).code, 0);
   });
 
@@ -133,6 +157,8 @@ describe("benchmark --boot pristine", () => {
       [["benchmark", "--boot", "pristine", "--provider", "container"], /nothing to compare or to time/],
       [["benchmark", "--boot", "pristine", "--pin"], /--pin goes with --boot pristine and --provider virtax/],
       [["benchmark", "--pin", "--provider", "virtax", "--proof", proof], /--pin goes with --boot pristine/, CLUSTER],
+      [["benchmark", "--boot", "pristine", "--compare-disk"], /--compare-disk goes with --boot pristine and --provider virtax/],
+      [["benchmark", "--compare-disk", "--provider", "virtax", "--proof", proof], /--compare-disk goes with --boot pristine/, CLUSTER],
       [["benchmark", "--boot", "warm"], /--boot takes image or pristine, not warm/],
       [["diagnose", "--boot", "pristine"], /--boot belongs to benchmark/],
       [["reproduce", "--boot=pristine"], /--boot belongs to benchmark/],

@@ -3,6 +3,7 @@
 // the source's state by doing its jobs again, and is then given the source's process id and instance id, as if it had
 // carried on. That is made up. It shows what the diagnosis does with such machines, and nothing about Virtax.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -10,6 +11,7 @@ import { connect, VirtaxError, type Client, type Machine } from "virtax";
 import { control, type Control } from "virtax/testing";
 import { REPLAY_COMMAND, type Job } from "../../src/causal/lab.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
+import { IDLE, READER } from "../../src/providers/virtax/disk-contents.ts";
 import { VirtaxLab, type VirtaxLabOptions } from "../../src/providers/virtax/virtax-lab.ts";
 import { ROOT } from "./index.ts";
 
@@ -38,6 +40,8 @@ export interface Faults {
   /** Boot disks whose name this matches cannot be removed. */
   readonly keepsDisk?: RegExp;
   readonly answer?: (output: string) => string;
+  /** The folder that plays the disk of a machine which only reads it, asked for by the machine's name at each reading. */
+  readonly files?: (machine: string) => string;
 }
 
 interface Simulated {
@@ -66,6 +70,13 @@ export function altered<Target extends object>(target: Target, changes: Partial<
   });
 }
 
+/** The command that would run in a machine, on this computer, with a folder in the place of the machine's root. */
+const reading = async (command: readonly string[], root: string): Promise<{ output: string; errors: string; code: number }> =>
+  await new Promise((resolve) => {
+    const [, ...args] = command.map((word) => (word === "/" ? root : word));
+    execFile(process.execPath, args, (error, output, errors) => resolve({ output, errors, code: error === null ? 0 : Number(error.code) }));
+  });
+
 export async function simulatedApplications(t: TestContext, faults: Faults = {}): Promise<SimulatedApplications> {
   const machines = new Map<string, Simulated>();
   const points = new Map<string, Simulated>();
@@ -81,6 +92,7 @@ export async function simulatedApplications(t: TestContext, faults: Faults = {})
 
   const fake = await control({
     exec: async ({ machine, command, input }) => {
+      if (command[2] === READER) return await reading(command, faults.files!(created.find(({ id }) => id === machine)!.name!));
       assert.deepEqual(command, REPLAY_COMMAND);
       const { job } = JSON.parse(Buffer.from(input).toString("utf8")) as { job: Job };
       const simulated = machines.get(machine)!;
@@ -101,6 +113,7 @@ export async function simulatedApplications(t: TestContext, faults: Faults = {})
       created.push(await real.machine.get(made.id as `mch_${string}`));
       most = Math.max(most, fake.state["machines"].size);
       if (faults.neverRuns?.test(options.name)) Object.assign(fake.state["machines"].get(made.id), { phase: "PHASE_STOPPED", waiting: "no worker has room" });
+      if (options.args?.at(-1) === IDLE.at(-1)) return made;
       if (options.from.point === undefined) machines.set(made.id, await boot(options.args!.at(-1)!));
       else {
         const from = points.get(options.from.point)!;

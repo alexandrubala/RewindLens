@@ -111,6 +111,22 @@ whole on some workers would help some samples and not others. The pin ends when 
   nothing else at work. The time that the pin took is in `evidence.preparation.disk.pinned`, and in the time of the preparation.
 - **No run with a pin has been recorded,** and nothing here says that one pays.
 
+## Comparing what the disk holds
+
+What the cluster says of a disk is one thing, and what is on it another. By itself a run looks only at the first, and says so:
+`contentsCompared` is `false`. `--compare-disk` has all files of the disk read before the first sample and once more after the
+last. Each time a machine of its own boots a copy, reads, and is gone again before anything goes on. If the two readings differ,
+the run is inconclusive and names the folders in which they do. If one of them could not be made, it is inconclusive as well.
+
+- **What is compared** is one SHA-256 for each entry of the root: names, kinds, rights, owners, where links lead, and all bytes of
+  the files. Not times, and not what every boot writes anew: `/dev`, `/proc`, `/sys`, `/run`, `/tmp`, `/var`, `/forklab`, and in `/etc`
+  the host's name, `hosts`, `resolv.conf` and `mtab`. So a change in one of those is not found.
+- **It is no digest of the disk's blocks,** and nothing the vendor vouches for. The program that reads comes from the disk itself.
+  So this finds a change that came about, and not one by somebody who changed Node as well.
+- **It is another benchmark.** The first reading may bring all of the disk to a worker's own disk, as a pin would. The report
+  has `readWhole` in `bootDisk`. The time of both readings is in neither arm and is given by itself, and `--time` covers them.
+- **No run with it has been recorded.** It has been tried on simulated machines and with folders in the place of a disk.
+
 ## What the disks did
 
 Each run writes `storage.seen` events: for every disk and point when it can be used, and for every machine, disk and point right
@@ -125,6 +141,16 @@ what is used in all.
 ```bash
 grep '"storage.seen"' .forklab/benchmarks/<run>/events.jsonl
 ```
+
+Every run on a cluster ends with a summary of them under `Storage`, which the report has in `run.storage`, outside of all digests:
+how many disks there were and how large they look, and how long copies and captures took. A sum over things of which one was not
+spoken of is `null`, since it would look like a figure for all of them.
+
+**What those times are not.** A copy is made without moving what is on the disk, so its time is that of the way to the cluster and
+of its bookkeeping. It says nothing of how fast an NVMe is. The SDK has no figure for operations a second, for latency, for the
+room that is used on a worker's own disk or for a limit on any of them. So `physicalBytes`, `operationsPerSecond` and `latencyMs`
+are always `null` here, and nothing in this project can promise or enforce such a limit. Whoever needs those figures has to measure
+on the workers themselves, with leave to do so.
 
 ## If it is killed
 
@@ -145,13 +171,13 @@ The rest is as in the [README](../README.md#8-check-that-nothing-is-left).
   image once. The time is that of making a disk from what the cluster may have already.
 - **The disk is not pinned, unless you ask for it.** A worker reads its layers from the pool when it first needs them. The
   diagnosis that plans boots copies of the same disk before the first sample, so neither arm is the first to read it. With several
-  workers it can still matter where a machine is placed. See [below](#pinning-the-disk) for `--pin`.
+  workers it can still matter where a machine is placed. See [above](#pinning-the-disk) for `--pin`.
 - **Nobody seals the disk.** Virtax freezes only the disks of points. What is relied on is that no machine is ever given this
   one. After the last sample the cluster is asked whether it is still there, used by nothing, ready, neither frozen nor in doubt,
   and of the same size, architecture and image. The report has that under `evidence.inspection`.
-- **What the disk holds is not compared.** The SDK has no digest of a disk's contents, so `contentsCompared` is always `false`.
-  Another disk in its place is found, and so is one that was grown or that a point holds. Bytes that somebody with the cluster's key
-  changed are not.
+- **What the disk holds is not compared, unless you ask for it.** The SDK has no digest of a disk's contents. Another disk in its
+  place is found, and so is one that was grown or that a point holds. Bytes that somebody with the cluster's key changed are not.
+  See [above](#comparing-what-the-disk-holds) for `--compare-disk`, and for what that cannot find either.
 - **A disk that is in doubt is not used.** Virtax can say of a disk or a point that nobody can vouch for what it holds. Then no
   machine is started from it here, also on a cluster that would still allow that, and what was measured with it is inconclusive.
 - **Written is not yet kept for good.** By the vendor's documents a flush in a machine returns once the storage server on its

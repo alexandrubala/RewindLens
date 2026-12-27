@@ -1,6 +1,7 @@
 import { digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import type { ProviderInfo } from "../providers/provider.ts";
+import type { StorageSummary } from "../providers/virtax/storage-summary.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
 
@@ -51,6 +52,8 @@ export interface RunInfo {
   readonly platform: string;
   /** What the machines were made from, where that is known: the reference asked for, and the digest it stood for. */
   readonly image?: { readonly reference: string; readonly digest: string | null };
+  /** What a run on a cluster was told of its disks, in no digest and with null for what nobody said. Earlier reports do not have it. */
+  readonly storage?: StorageSummary;
   /** On a live cluster only. */
   readonly live?: {
     /** What the cluster said it runs. */

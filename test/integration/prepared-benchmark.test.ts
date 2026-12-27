@@ -1,17 +1,24 @@
 // Whole benchmarks on a prepared disk, over the SDK's protocol, on SIMULATED machines behind the vendor's fake. Nothing is
 // live, and no test expects anything of a time. The fake is one for the whole process, so these run one after another.
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { execFileSync } from "node:child_process";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, test, type TestContext } from "node:test";
 import { VirtaxError } from "virtax";
 import { benchmark, type BenchmarkOptions } from "../../src/benchmark/benchmark.ts";
-import { preparedBenchmark } from "../../src/benchmark/prepared.ts";
+import { changedParts, preparedBenchmark } from "../../src/benchmark/prepared.ts";
 import { followsFromPrepared, formatPrepared } from "../../src/benchmark/prepared-report.ts";
 import { isIntactBenchmark, sealBenchmark } from "../../src/benchmark/report.ts";
 import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
+import { contentsBy, NOT_READ, READER } from "../../src/providers/virtax/disk-contents.ts";
 import { PristineDisk } from "../../src/providers/virtax/pristine-disk.ts";
 import type { StorageSeen } from "../../src/providers/virtax/storage.ts";
+import { formatStorage, StorageTally } from "../../src/providers/virtax/storage-summary.ts";
+import { temporary } from "../support/index.ts";
 import { altered, IMAGE, labOn, simulatedApplications, type Faults } from "../support/simulated-applications.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 import { RUN } from "../support/page.ts";
@@ -33,12 +40,13 @@ interface Oddities extends Faults {
   readonly doubtful?: string;
   readonly waitMs?: number;
   readonly pin?: boolean;
+  readonly compareContents?: boolean;
   /** What the cluster answers when it is asked for the pin and for how far it is. */
   readonly pinned?: (asked: number) => object;
 }
 
 /** A simulated cluster that writes down every disk made from an image or copied. */
-async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, beforeCopy, neverReady, doubtful, waitMs = 10_000, pin, pinned, ...faults }: Oddities = {}) {
+async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, beforeCopy, neverReady, doubtful, waitMs = 10_000, pin, compareContents, pinned, ...faults }: Oddities = {}) {
   const cluster = await simulatedApplications(t, faults);
   const { client, fake } = cluster;
   const images: { id: string; image: string; labels: unknown; machinesBefore: number }[] = [];
@@ -71,6 +79,7 @@ async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, b
   const seen: StorageSeen[] = [];
   const source = new PristineDisk({
     ...(pin === undefined ? {} : { pin }),
+    ...(compareContents === undefined ? {} : { compareContents }),
     lab: { client: watched.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", waitMs, retryMs: 2000, observe: { storage: (each) => void seen.push(each) }, ...(provenDigest === undefined ? {} : { provenDigest }) },
   });
   return { cluster: watched, source, images, copies, seen };
@@ -301,11 +310,13 @@ test("a disk that nobody can vouch for from the start is given to no machine", a
 });
 
 test("the report says what was looked at, and that what the disk holds was not compared", async (t) => {
-  const { source, seen, images } = await prepared(t);
+  const { cluster, source, seen, images } = await prepared(t);
   const { evidence, report, body } = await run(source, { pairs: 1 });
+  // It takes two machines more to compare that, and nobody asked for them.
+  assert.deepEqual([body.outcome, body.problems, cluster.created.filter(({ name }) => name!.includes("contents"))], ["measured", [], []]);
   assert.deepEqual(evidence.inspection, { problem: null, lookedAt: ["listed under its label", "used by nothing", "ready", "not frozen", "not in doubt", "size", "architecture", "image"], contentsCompared: false });
   assert.match(formatPrepared(report), /by what the cluster says of it\. What it holds was not compared/);
-  assert.ok(!("pinned" in body.bootDisk!) && !("pinned" in evidence.preparation.disk!));
+  assert.ok(!("readWhole" in body.bootDisk!) && !("pinned" in body.bootDisk!) && !("pinned" in evidence.preparation.disk!));
   assert.doesNotMatch(formatPrepared(report), /PINNED/);
   // A report from before does not have it, and is still whole and printed as it was.
   const { inspection: _, ...before } = evidence;
@@ -334,4 +345,172 @@ test("a disk is pinned only when that is asked for, and measured only when the p
     assert.match(body.problems.join(), /the prepared disk is on 1 of 2 workers after 700 ms, and a disk that is pinned in part is not measured; the cluster says: worker-2's own disk has no room/);
     assert.deepEqual([body.outcome, evidence.samples, cluster.created, await inventory(cluster.client)], ["inconclusive", [], [], []]);
   });
+});
+
+describe("what the prepared disk holds, where that is to be compared", () => {
+  async function folder(t: TestContext): Promise<string> {
+    const root = await temporary(t);
+    await mkdir(join(root, "usr/lib"), { recursive: true });
+    await mkdir(join(root, "etc"));
+    await Promise.all([writeFile(join(root, "usr/lib/a.js"), "one"), writeFile(join(root, "etc/hosts"), "one"), symlink("a.js", join(root, "usr/lib/link"))]);
+    return root;
+  }
+
+  test("is read before the first sample and after the last, by a machine of its own on a copy, in the time of neither arm", async (t) => {
+    const root = await folder(t);
+    const read: string[] = [];
+    const { cluster, source, copies, images } = await prepared(t, { compareContents: true, files: (machine) => (read.push(machine), root) });
+    const { body, evidence, report, events } = await run(source, { pairs: 1 });
+    assert.deepEqual([body.outcome, body.problems, body.cleanedUp, read], ["measured", [], true, ["forklab-contents-before", "forklab-contents-after"]]);
+    const { contentsCompared, contents, problem } = evidence.inspection!;
+    assert.deepEqual([contentsCompared, problem, contents!.before.parts, Object.keys(contents!.before.parts), contents!.before.files], [true, null, contents!.after!.parts, ["/etc", "/usr"], 1]);
+    // Both from copies of the prepared disk, and with its label, so that whoever removes that disk finds them.
+    const theirs = copies.filter(({ name }) => /contents-(before|after)-boot$/.test(name));
+    assert.deepEqual(theirs.map(({ from, labels }) => [from, labels]), Array(2).fill([images[0]!.id, { "forklab-run": "diagnosis-1-pristine" }]));
+    assert.ok(evidence.samples.every(({ operations }) => operations.every(({ operation }) => !operation.includes("contents"))));
+    assert.ok(evidence.resources.every(({ copiesOfPreparedDisk, machinesBooted }) => copiesOfPreparedDisk === machinesBooted));
+    const order = events.map(({ type }) => type);
+    assert.ok(order.indexOf("preparation.finished") < order.indexOf("sample.finished"));
+    assert.match(formatPrepared(report), /says of it\. That says nothing of what it holds\n +What it holds is what it held before the first sample: 1 files with 3 bytes/);
+    // Reading all of it may do for the samples what a pin does, so it is in the part of the report that has the digest.
+    assert.deepEqual([body.bootDisk!.readWhole, /not to be set beside a run without one/.test(formatPrepared(report))], [true, true]);
+    assert.ok(followsFromPrepared(report));
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+
+  test("leaves no machine of its own at work while something is measured", async (t) => {
+    const root = await folder(t);
+    const { cluster, source } = await prepared(t, { compareContents: true, files: () => root });
+    const { id: disk } = (await source.prepare())!;
+    await source.contents!("contents-before");
+    const left = await inventory(cluster.client);
+    assert.deepEqual([left.length, left.every((each) => JSON.stringify(each).includes(disk))], [1, true], JSON.stringify(left));
+    await source.remove();
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+
+  test("makes the benchmark inconclusive when it has changed, though the cluster says that the disk is as it was", async (t) => {
+    const root = await folder(t);
+    const { cluster, source } = await prepared(t, { compareContents: true, files: (machine) => {
+      if (machine.endsWith("after")) writeFileSync(join(root, "usr/lib/a.js"), "two");
+      return root;
+    } });
+    const { body, evidence, report } = await run(source, { pairs: 1 });
+    assert.deepEqual([body.outcome, evidence.inspection!.problem, evidence.inspection!.contentsCompared], ["inconclusive", null, true]);
+    assert.deepEqual(body.problems, ["the prepared disk does not hold what it held before the first sample. It differs in /usr"]);
+    assert.match(formatPrepared(report), /What it holds HAS CHANGED/);
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+
+  for (const [when, samples] of [["before", 0], ["after", 2]] as const) {
+    test(`is not said to be compared when it could not be read ${when} the samples`, async (t) => {
+      const root = await folder(t);
+      const { cluster, source } = await prepared(t, { compareContents: true, files: (machine) => (machine.endsWith(when) ? join(root, "nowhere") : root) });
+      const { body, evidence, report } = await run(source, { pairs: 1 });
+      assert.deepEqual([body.outcome, evidence.samples.length, evidence.inspection?.contentsCompared ?? false], ["inconclusive", samples, false]);
+      assert.match(body.problems.join(), when === "before" ? /what the prepared disk holds could not be read, so nothing was measured/ : /could not be read again, so it was not compared/);
+      assert.doesNotMatch(formatPrepared(report), /What it holds (is|HAS)/);
+      assert.deepEqual(await inventory(cluster.client), []);
+    });
+  }
+});
+
+test("an answer about the disk counts only when it is whole, the only one, and to what was asked", async () => {
+  const parts = { "/usr": "a".repeat(64) };
+  const whole = { files: 1, bytes: 3, parts };
+  const released: string[] = [];
+  const asked = async (answer: (nonce: string) => string, { code = 0, left = [] as { id: string; why: string }[] } = {}) =>
+    await contentsBy({
+      boot: async (name: string) => ({ name }),
+      exec: async (_: unknown, command: string[]) => ({ code, stdout: answer(command[4]!), stderr: "", timedOut: false }),
+      release: async (name: string) => (released.push(name), { removed: [], left }),
+    } as never, "image", "reader", 1000);
+  const line = (nonce: string, said: unknown) => `FORKLAB-CONTENTS ${nonce} ${JSON.stringify(said)}\n`;
+  const { ms, ...found } = await asked((nonce) => `a word of the image\n${line(nonce.replace(/./g, "0"), { ...whole, files: 9 })}${line(nonce, whole)}`);
+  assert.deepEqual([found, ms >= 0], [whole, true]);
+  const unusable: [string, (nonce: string) => string][] = [
+    ["none", () => ""], ["to another question", (nonce) => line(nonce.replace(/./g, "0"), whole)], ["two", (nonce) => line(nonce, whole).repeat(2)], ["cut off", (nonce) => line(nonce, whole).slice(0, -20)],
+    ["no files", (nonce) => line(nonce, { ...whole, files: 0 })], ["no digest", (nonce) => line(nonce, { ...whole, parts: { "/usr": "same" } })], ["no parts", (nonce) => line(nonce, { ...whole, parts: null })],
+  ];
+  for (const [what, answer] of unusable) await assert.rejects(asked(answer), /gave no answer that can be used/, what);
+  await assert.rejects(asked((nonce) => line(nonce, whole), { code: 1 }), /reading what reader booted from/);
+  await assert.rejects(asked((nonce) => line(nonce, whole), { left: [{ id: "m1", why: "it is held" }] }), /could not be removed: it is held/);
+  assert.equal(released.length, 1 + unusable.length + 2);
+});
+
+test("the reader finds a change in content, name, kind, rights or link, and none in a time or in what every boot writes anew", async (t) => {
+  const root = await temporary(t);
+  for (const name of ["usr/lib", "etc", "var"]) await mkdir(join(root, name), { recursive: true });
+  const [file, link] = [join(root, "usr/lib/a.js"), join(root, "usr/link")];
+  await Promise.all([writeFile(file, "one"), symlink("a", link), writeFile(join(root, "usr/lib/b"), "")]);
+  const read = (...before: string[]) => {
+    const line = execFileSync(process.execPath, [...before, "-e", READER, "--", "n1", root, ...NOT_READ], { encoding: "utf8" });
+    return JSON.parse(line.slice("FORKLAB-CONTENTS n1 ".length));
+  };
+  const first = read();
+  assert.deepEqual([first.files, first.bytes, Object.keys(first.parts)], [2, 3, ["/etc", "/usr"]]);
+  utimesSync(file, 1, 1);
+  await writeFile(join(root, "etc/hosts"), "another");
+  await writeFile(join(root, "var/log"), "another");
+  assert.deepEqual(read(), first);
+  // Nor in the order in which a file system names what a folder has.
+  const backwards = join(await temporary(t), "backwards.cjs");
+  await writeFile(backwards, 'const fs = require("node:fs"); const { readdirSync } = fs; fs.readdirSync = (...given) => readdirSync(...given).reverse();');
+  assert.deepEqual(read("--require", backwards), first);
+  const emptied = join(root, "usr/empty");
+  mkdirSync(emptied);
+  chmodSync(emptied, 0o755);
+  // What stands before what is in `b`, as the reader has it.
+  const { mode, uid, gid } = lstatSync(join(root, "usr/lib/b"));
+  const heading = `${JSON.stringify([Buffer.from("/usr/lib/b").toString("hex"), "file", mode, uid, gid, 0])}\n`;
+  const changes: [string, () => void, () => void][] = [
+    ["content of the same length", () => writeFileSync(file, "two"), () => writeFileSync(file, "one")],
+    ["rights", () => chmodSync(file, 0o755), () => chmodSync(file, 0o644)],
+    ["name", () => renameSync(file, `${file}x`), () => renameSync(`${file}x`, file)],
+    ["link", () => (unlinkSync(link), symlinkSync("b", link)), () => (unlinkSync(link), symlinkSync("a", link))],
+    ["kind", () => (unlinkSync(link), writeFileSync(link, "a")), () => (unlinkSync(link), symlinkSync("a", link))],
+    ["an empty folder that is an empty file", () => (rmdirSync(emptied), writeFileSync(emptied, ""), chmodSync(emptied, 0o755)), () => (unlinkSync(emptied), mkdirSync(emptied), chmodSync(emptied, 0o755))],
+    ["a file that went into the one before it", () => (unlinkSync(join(root, "usr/lib/b")), writeFileSync(file, `one${heading}`)), () => (writeFileSync(file, "one"), writeFileSync(join(root, "usr/lib/b"), ""))],
+    ["one more", () => writeFileSync(join(root, "usr/lib/c"), ""), () => unlinkSync(join(root, "usr/lib/c"))],
+    // Where one file ends and the next begins is part of it.
+    ["a byte that moved on", () => (writeFileSync(file, "on"), writeFileSync(join(root, "usr/lib/b"), "e")), () => (writeFileSync(file, "one"), writeFileSync(join(root, "usr/lib/b"), ""))],
+  ];
+  chmodSync(file, 0o644);
+  const before = read();
+  for (const [what, change, back] of changes) {
+    change();
+    const { parts } = read();
+    assert.deepEqual([parts["/etc"] === before.parts["/etc"], parts["/usr"] === before.parts["/usr"]], [true, false], what);
+    assert.match(changedParts(before, { ...before, parts })!, /It differs in \/usr$/);
+    back();
+    assert.equal(changedParts(before, { ...before, parts: read().parts }), null, what);
+  }
+  assert.match(changedParts(before, { ...before, parts: { "/etc": before.parts["/etc"], "/new": "x" } })!, /differs in \/new, \/usr$/);
+});
+
+test("what a run saw of its disks is summed up, and what was not said of all of them is said to be unknown", () => {
+  const tally = new StorageTally();
+  const disk = (id: string, ownBytes: number | null, pinned: { on: number; workers: number } | null = null): StorageSeen =>
+    ({ kind: "disk", moment: "ready", id, name: id, sizeBytes: 2 ** 30, ownBytes, frozen: false, from: null, architecture: null, doubtful: null, pinned });
+  const drive = (readBytes: number | null, writtenBytes: number | null): StorageSeen => ({ kind: "machine", moment: "removal", id: `m${readBytes}`, name: "m", worker: null, drives: [{ disk: "a", boot: true, readBytes, writtenBytes }] });
+  assert.deepEqual([tally.summary().disks, tally.summary().copies, tally.summary().drives], [{ seen: 0, logicalBytes: 0, ownBytes: null }, null, { seen: 0, readBytes: null, writtenBytes: null }]);
+  tally.seen(disk("a", 0));
+  tally.seen(disk("a", 4096));
+  tally.seen(disk("b", 100, { on: 1, workers: 2 }));
+  tally.seen(drive(10, 20));
+  for (const [operation, ms] of [["x.disk-copy", 5], ["y.pristine-copy", 1], ["z.image-disk", 900], ["p.capture", 7], ["p.ready", 9], ["x.start", 3]] as const) tally.timed({ operation, ms });
+  assert.deepEqual(tally.summary(), {
+    copies: { count: 2, least: 1, median: null, most: 5 }, captures: { count: 1, least: 7, median: null, most: 7 }, pointsReady: { count: 1, least: 9, median: null, most: 9 },
+    disks: { seen: 2, logicalBytes: 2 ** 31, ownBytes: 4196 }, points: { seen: 0, memoryBytes: 0 }, drives: { seen: 1, readBytes: 10, writtenBytes: 20 }, pinned: { whole: 0, partly: 1 },
+    physicalBytes: null, operationsPerSecond: null, latencyMs: null,
+  });
+  assert.match(formatStorage(tally.summary()).join("\n"), /of their own the disks have 0\.0 MiB, by the cluster's word\n[^]*not known: disk operations a second, latency, room on any NVMe$/);
+  // One that nothing was said of, and the sum is no sum any more.
+  tally.seen(disk("c", null));
+  tally.seen(drive(null, 5));
+  for (const ms of [2, 3, 4]) tally.timed({ operation: "w.disk-copy", ms });
+  const { disks, drives, copies } = tally.summary();
+  assert.deepEqual([disks.ownBytes, drives.readBytes, drives.writtenBytes, copies], [null, null, 25, { count: 5, least: 1, median: 3, most: 5 }]);
+  assert.match(formatStorage(tally.summary()).join("\n"), /not known: what the copies cost in storage, what machines read and wrote, disk operations a second/);
+  assert.doesNotMatch(formatStorage(tally.summary()).join("\n"), /of their own|machines read [\d.]+/);
 });

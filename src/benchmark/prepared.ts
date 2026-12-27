@@ -27,14 +27,32 @@ export interface PreparedDisk {
 
 /**
  * What the cluster is asked of the disk after all the copying. That is what it says of the disk, and not what the disk holds: the
- * SDK has no digest of that, and nothing here claims that it was compared.
+ * SDK has no digest of that. Whether that was compared as well is said apart from it, in `contentsCompared`.
  */
 export const LOOKED_AT = ["listed under its label", "used by nothing", "ready", "not frozen", "not in doubt", "size", "architecture", "image"] as const;
 
 export interface Inspection {
   readonly problem: string | null;
   readonly lookedAt: readonly string[];
-  readonly contentsCompared: false;
+  /** Whether what the disk holds was read before the first sample and after the last, and compared. Only where that was asked for. */
+  readonly contentsCompared: boolean;
+  /** Both readings, in the time of neither arm nor of the preparation. */
+  readonly contents?: { readonly before: DiskContents; readonly after: DiskContents | null };
+}
+
+/** What the files of a disk hold, by a digest for each entry of its root. It is no digest of the disk's blocks. */
+export interface DiskContents {
+  readonly files: number;
+  readonly bytes: number;
+  readonly parts: Readonly<Record<string, string>>;
+  readonly ms: number;
+}
+
+/** Where two readings of a disk differ, or null. */
+export function changedParts(before: DiskContents, after: DiskContents): string | null {
+  const names = [...new Set([...Object.keys(before.parts), ...Object.keys(after.parts)])].sort();
+  const changed = names.filter((name) => before.parts[name] !== after.parts[name]);
+  return changed.length === 0 ? null : `the prepared disk does not hold what it held before the first sample. It differs in ${changed.join(", ")}`;
 }
 
 /** Labs whose machines boot copies of one disk, which is made before the first of them and removed after the last. */
@@ -43,6 +61,8 @@ export interface PreparedSource extends LabSource {
   prepare(): Promise<PreparedDisk | null>;
   /** What is wrong with the disk after all the copying, or null. */
   inspect(): Promise<string | null>;
+  /** Reads what the disk holds, by a machine that boots a copy of it. Not there unless it was asked for. */
+  readonly contents?: ((name: string) => Promise<DiskContents>) | undefined;
   /** Also after `prepare` failed. */
   remove(): Promise<CleanupReceipt>;
 }
@@ -64,7 +84,7 @@ export const HOLDS: Readonly<Record<Arm, { readonly once: readonly string[]; rea
 export interface PreparedBenchmarkBody extends Omit<BenchmarkBody, "schema"> {
   readonly schema: "rewind.prepared-benchmark/1";
   /** Null where there are no disks. */
-  readonly bootDisk: (Pick<PreparedDisk, "reference" | "digest"> & { readonly pinned?: true }) | null;
+  readonly bootDisk: (Pick<PreparedDisk, "reference" | "digest"> & { readonly pinned?: true; readonly readWhole?: true }) | null;
   /** Null where a fork is no fork of memory. */
   readonly holds: typeof HOLDS | null;
 }
@@ -103,6 +123,16 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
   const preparation = { ms: tenth(performance.now() - began), disk };
   emit("preparation.finished", preparation);
 
+  const read = async (name: string) => await inTime(deadline, "reading what the disk holds", () => source.contents!(name));
+  let before: DiskContents | null = null;
+  if (disk !== null && source.contents !== undefined) {
+    try {
+      before = await read("contents-before");
+    } catch (error) {
+      failure = new Error(`what the prepared disk holds could not be read, so nothing was measured: ${messageOf(error)}`);
+    }
+  }
+
   // The one that is told at the end is the outcome below, which knows of the disk as well.
   const quietly: Emit = (type, data, branch) => void (type !== "benchmark.finished" && emit(type, data, branch));
   const signals = [...(options.signal === undefined ? [] : [options.signal]), tape.signal];
@@ -115,8 +145,10 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
     problems.push(...measured.body.problems);
     if (disk !== null) {
       const problem = await source.inspect().catch(messageOf);
-      inspection = { problem, lookedAt: LOOKED_AT, contentsCompared: false };
-      if (problem !== null) problems.push(problem);
+      const after = before === null ? null : await read("contents-after").catch((error: unknown) => (problems.push(`what the prepared disk holds could not be read again, so it was not compared: ${messageOf(error)}`), null));
+      const changed = before === null || after === null ? null : changedParts(before, after);
+      inspection = { problem, lookedAt: LOOKED_AT, contentsCompared: after !== null, ...(before === null ? {} : { contents: { before, after } }) };
+      problems.push(...[problem, changed].filter((each) => each !== null));
       const elsewhere = measured.evidence.samples.find(bootedElsewhere);
       if (elsewhere !== undefined) problems.push(`${elsewhere.arm}, pair ${elsewhere.pair}: a machine did not boot a copy of the prepared disk`);
     }
@@ -138,7 +170,7 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
     return {
       ...measured.body,
       schema: "rewind.prepared-benchmark/1",
-      bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest, ...(disk.pinned === undefined ? {} : { pinned: true }) },
+      bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest, ...(disk.pinned === undefined ? {} : { pinned: true }), ...(before === null ? {} : { readWhole: true }) },
       holds: source.forks === "memory" ? HOLDS : null,
       outcome: unique.length === 0 ? measured.body.outcome : "inconclusive",
       problems: unique,

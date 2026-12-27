@@ -66,6 +66,10 @@ test("whoever cannot write it down stops no call, makes none happen twice and tu
   };
   assert.deepEqual([await asked.once("machine.create", work), done], [1, 1]);
   await assert.rejects(asked.ask("disk.remove", failing(new VirtaxError({ class: "conflict", code: "other", message: "held" } as never))), /held/);
+  // One that cannot write keeps nothing from the other.
+  const { calls: half, records } = calls({ attempt: broken });
+  await half.ask("disk.remove", failing(momentary()));
+  assert.deepEqual(records.map(({ outcome, attempts }) => [outcome, attempts]), [["answered", 2]]);
 });
 
 test("over the wire: a lost answer and the one that came are both in the log, and a log that is full keeps nothing from being removed", async (t) => {

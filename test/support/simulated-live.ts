@@ -6,14 +6,14 @@ import type { TestContext } from "node:test";
 import { PristineDisk, pristineRunId, type PristineDiskOptions } from "../../src/providers/virtax/pristine-disk.ts";
 import { simulatedApplications } from "./simulated-applications.ts";
 
-const { SIMULATED_ROLE: role, SIMULATED_KEEPS_DISK: keeps } = process.env;
+const { SIMULATED_ROLE: role, SIMULATED_KEEPS_DISK: keeps, SIMULATED_FILES: files } = process.env;
 if (role !== "cli") throw new Error("this is for tests of the command line alone");
 
 /** The build that the made-up proof names. */
 export const BUILD = "made-up";
 
 export async function openCluster() {
-  const { client } = await simulatedApplications({ after: () => {} } as unknown as TestContext, keeps === undefined ? {} : { keepsDisk: new RegExp(keeps) });
+  const { client } = await simulatedApplications({ after: () => {} } as unknown as TestContext, { ...(keeps === undefined ? {} : { keepsDisk: new RegExp(keeps) }), ...(files === undefined ? {} : { files: () => files }) });
   return { client, apiSha256: "", build: BUILD, live: true };
 }
 

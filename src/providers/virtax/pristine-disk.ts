@@ -4,11 +4,15 @@ import type { LabSource } from "../../benchmark/benchmark.ts";
 import type { PreparedDisk, PreparedSource } from "../../benchmark/prepared.ts";
 import type { CleanupReceipt, ProviderInfo } from "../provider.ts";
 import { toldBy } from "./calls.ts";
+import { contentsBy } from "./disk-contents.ts";
 import { VirtaxLab, type VirtaxLabOptions } from "./virtax-lab.ts";
 import { messageOf, RUN_LABEL, VirtaxRun, type Observer, type Resource } from "./virtax-run.ts";
 
 /** The label's value for the prepared disk of a run. Not the run's own, or the cleanup of the first sample would take it. */
 export const pristineRunId = (runId: string): string => `${runId}-pristine`;
+
+/** The longest that a machine may read. An image for an application has a few hundred MiB. */
+const READING_MS = 300_000;
 
 export interface PristineDiskOptions {
   /** As for the labs of any other benchmark. */
@@ -17,6 +21,8 @@ export interface PristineDiskOptions {
   readonly created?: (resource: Resource) => void;
   /** Has every worker keep all of the prepared disk before anything is measured. It takes room there, so it is never done unasked. */
   readonly pin?: boolean;
+  /** Has what the disk holds read before the first sample and after the last. Each takes a machine and the time to read all of it. */
+  readonly compareContents?: boolean;
 }
 
 /**
@@ -33,6 +39,7 @@ export class PristineDisk implements PreparedSource {
   readonly #runId: string;
   /** For the prepared disk alone, under a label of its own. */
   readonly #own: VirtaxRun;
+  readonly contents: PreparedSource["contents"];
   #disk: PreparedDisk | undefined;
 
   constructor(options: PristineDiskOptions) {
@@ -44,11 +51,14 @@ export class PristineDisk implements PreparedSource {
     this.#runId = pristineRunId(options.lab.runId);
     const { observe, ...rest } = options.lab;
     const { image, call, attempt, storage } = observe ?? {};
-    this.#own = new VirtaxRun({
+    const own = {
       ...rest,
       runId: this.#runId,
       observe: { ...(options.created === undefined ? {} : { created: options.created }), ...(image === undefined ? {} : { image }), ...(call === undefined ? {} : { call }), ...(attempt === undefined ? {} : { attempt }), ...(storage === undefined ? {} : { storage }) },
-    });
+    };
+    this.#own = new VirtaxRun(own);
+    // Its machine and its copy carry the label of the prepared disk, so that whoever removes that removes them as well.
+    if (options.compareContents === true) this.contents = async (name) => await contentsBy(new VirtaxRun({ ...own, client: this.#copying() }), options.lab.image, name, READING_MS);
   }
 
   /** The only place that asks for the image. */

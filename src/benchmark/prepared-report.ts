@@ -2,7 +2,7 @@ import { canonicalJson } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import { describeFailure, titleOf } from "../causal/diagnosis.ts";
 import { signerOf } from "../experiment/report.ts";
-import { figuresOf, type HOLDS, type PreparedBenchmarkBody, type PreparedBenchmarkEvidence } from "./prepared.ts";
+import { changedParts, figuresOf, type HOLDS, type Inspection, type PreparedBenchmarkBody, type PreparedBenchmarkEvidence } from "./prepared.ts";
 import { equivalence, measurements, type Sealed } from "./report.ts";
 import { ARMS, type Arm } from "./sample.ts";
 
@@ -15,6 +15,14 @@ export function followsFromPrepared({ body, evidence }: PreparedBenchmarkReport)
 }
 
 const ms = (value: number | null) => (value === null ? "-" : value.toFixed(value < 100 ? 1 : 0));
+
+/** What was found of the files on the disk, which is another thing than what the cluster says of the disk. */
+function holdingOf(inspection: Inspection | null | undefined): string[] {
+  if (inspection?.contents?.after == null) return [];
+  const { before, after } = inspection.contents;
+  const how = `${after.files} files with ${after.bytes} bytes, read by machines that booted copies of it, in ${ms(before.ms)} and ${ms(after.ms)} ms that are in neither arm. The first reading may have brought all of it to a worker's own disk: not to be set beside a run without one`;
+  return [`             What it holds ${changedParts(before, after) === null ? "is what it held before the first sample" : "HAS CHANGED since before the first sample"}: ${how}`];
+}
 
 export function formatPrepared({ run, body, digest, evidence }: PreparedBenchmarkReport): string {
   const { trace, settings, plans, holds, provider } = body;
@@ -34,7 +42,8 @@ export function formatPrepared({ run, body, digest, evidence }: PreparedBenchmar
           disk === null ? "Boot disk    NOT PREPARED" : `Boot disk    ${disk.id}, made once from ${run.image?.reference ?? disk.reference}, ${disk.digest ?? "of which the cluster gave no digest"}`,
           "             Both arms boot copies of it. No machine is given the disk itself",
           ...(disk?.pinned === undefined ? [] : [`             PINNED: all of it was on ${disk.pinned.workers} ${disk.pinned.workers === 1 ? "worker" : "workers"} before the first sample. Not to be set beside a run without a pin`]),
-          ...(evidence.inspection?.problem !== null ? [] : ["             Afterwards it was as it was made, by what the cluster says of it. What it holds was not compared"]),
+          ...(evidence.inspection?.problem !== null ? [] : [`             Afterwards it was as it was made, by what the cluster says of it. ${evidence.inspection.contentsCompared ? "That says nothing of what it holds" : "What it holds was not compared"}`]),
+          ...holdingOf(evidence.inspection),
           `Preparation  ${ms(preparation.ms)} ms, once. Removing the disk took ${ms(removal.ms)} ms, once. Neither is in the totals below`,
           ...ARMS.flatMap((arm) => armOf(arm, holds[arm])),
         ]),
