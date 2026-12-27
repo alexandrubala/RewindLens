@@ -182,7 +182,7 @@ export interface Sent {
  * Sees whether everything was sent. gRPC takes the next message only when the one before has left, and the end only after the
  * last. So an end that comes through here while the call goes on says that nothing before it was dropped.
  */
-function following({ InterceptingCall }: Grpc) {
+export function following({ InterceptingCall }: Pick<Grpc, "InterceptingCall">) {
   return (sent: Sent) => (options: unknown, next: (options: unknown) => unknown) =>
     new InterceptingCall(next(options), {
       start(metadata: unknown, _: Listener, go: (metadata: unknown, listener: object) => void) {

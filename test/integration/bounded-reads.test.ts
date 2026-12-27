@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { describe, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ControlOptions } from "virtax/testing";
+import { openCluster } from "../../src/live/connection.ts";
 import { labelledOn } from "../../src/providers/leftovers.ts";
 import { CallFailed, Calls } from "../../src/providers/virtax/calls.ts";
-import { answeredBy, endedBy, refuseUnbounded } from "../../src/providers/virtax/transport.ts";
+import { answeredBy, endedBy } from "../../src/providers/virtax/transport.ts";
 import { RUN_LABEL, VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
@@ -133,7 +134,8 @@ describe("calling a call off", () => {
 /** Last, since it holds for the whole process from then on, as it does for one that has opened a real cluster. */
 test("once calls without a deadline are refused, a whole smoke test still passes, and one written past the rules is not sent", SOON, async (t) => {
   const { simulated, server } = await lossy(t);
-  refuseUnbounded();
+  // Opened the way a run opens one. It wants TLS and the server here has none, so nothing comes of it but the rule.
+  await assert.rejects(openCluster({ api: "127.0.0.1", apiKey: "made-up", apiSha256: "", transport: "tls" }));
   const { body } = await smokeOn(simulated, { callMs: 5000 });
   assert.deepEqual([body.error, body.outcome, body.cleanup.left], [null, "passed", []]);
   const before = server.calls.arrived.length;

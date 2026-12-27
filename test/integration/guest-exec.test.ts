@@ -6,6 +6,7 @@ import { replay } from "../../src/causal/lab.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { problemOf } from "../../src/providers/provider.ts";
 import { execInGuest } from "../../src/providers/virtax/guest-exec.ts";
+import { following } from "../../src/providers/virtax/transport.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { faultyCluster } from "../support/faulty-cluster.ts";
@@ -194,6 +195,43 @@ describe("a command that was given all of its input", () => {
     const { exec } = await machineWith(t, { start: (command) => command.exit(0) });
     for (const input of [undefined, ""]) assert.equal((await exec({ timeoutMs: 5000, ...(input === undefined ? {} : { input }) })).code, 0);
   });
+
+  test("nor does it fail when the word that there is none never gets there", SOON, async (t) => {
+    const { client, machine } = await machineWith(t, { start: (command) => void setTimeout(() => command.exit(0), 100) });
+    for (const write of [() => new Promise<never>(() => {}), () => Promise.reject(new Error("broken pipe"))]) {
+      const spawn = async (...given: Parameters<typeof client.machine.spawn>) => ({ ...(await client.machine.spawn(...given)), write });
+      assert.equal((await execInGuest({ machine: { spawn } } as unknown as typeof client, machine, ["true"], { user: "root", timeoutMs: 5000 })).code, 0);
+    }
+  });
+});
+
+/** The SDK of today asks for no end after a call is over. One that did would be believed without this. */
+test("an end of the input counts as sent only while the call goes on", () => {
+  class InterceptingCall {
+    constructor(_: unknown, requester: object) {
+      Object.assign(this, requester);
+    }
+  }
+  const call = () => {
+    const sent = { whole: false, over: false };
+    let listener!: { onReceiveStatus(status: unknown, pass: (status: unknown) => void): void };
+    const passed: unknown[] = [];
+    const asked = following({ InterceptingCall } as never)(sent)({}, () => ({})) as unknown as { start(...given: unknown[]): void; halfClose(go: () => void): void; cancel(go: () => void): void };
+    asked.start({}, {}, (_: unknown, theirs: typeof listener) => (listener = theirs));
+    return { sent, passed, asked, status: () => listener.onReceiveStatus("ended", (status) => passed.push(status)) };
+  };
+  const inTime = call();
+  inTime.asked.halfClose(() => inTime.passed.push("end"));
+  inTime.status();
+  assert.deepEqual([inTime.sent.whole, inTime.passed], [true, ["end", "ended"]]);
+  for (const over of ["status", "cancel"] as const) {
+    const late = call();
+    if (over === "status") late.status();
+    else late.asked.cancel(() => late.passed.push("cancelled"));
+    late.asked.halfClose(() => late.passed.push("end"));
+    // It is passed on all the same, and is no sign that the input arrived.
+    assert.deepEqual([late.sent.whole, late.passed.at(-1), late.passed.length], [false, "end", 2], over);
+  }
 });
 
 describe("a command that does not end well keeps its own word for it, with half its input unsent", () => {
