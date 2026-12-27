@@ -30,13 +30,22 @@ const USUAL = {
   _: /^\/(?:usr\/)?(?:local\/)?bin\/[a-z]{1,12}$/,
 };
 
+/**
+ * What the vendor's machines give by themselves, each with the one value that was read in such a machine, and only where it was read:
+ * `here` for a command that is run in it, `command` for its own command. A name alone lets nothing through, and neither does the
+ * right value in the other place. Nothing stands here that was not measured: these on 27 December 2026, on Virtax, in a machine from
+ * each of the two images that are known, with no data in it. None of them says anything of whose machine it is or what is in it.
+ */
+const GIVEN = { here: { SYSTEMD_IGNORE_CHROOT: "1", XDG_RUNTIME_DIR: "/run/user/0" }, command: { container: "docker" } };
+
 /** Names alone. One of another form than programs use could hold anything, and is only counted among them. */
 const shown = (name) => (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? name : "");
-function foreign(variables) {
+function foreign(variables, place) {
+  const given = GIVEN[place];
   const found = [];
   for (const [name, value] of variables) {
-    if (Object.hasOwn(question.env, name) ? question.env[name] === value : name === "HOSTNAME" ? value === hostname() : Object.hasOwn(USUAL, name) && USUAL[name].test(value)) continue;
-    found.push({ name: shown(name), known: Object.hasOwn(question.env, name) || name === "HOSTNAME" || Object.hasOwn(USUAL, name) });
+    if (Object.hasOwn(question.env, name) ? question.env[name] === value : Object.hasOwn(given, name) ? given[name] === value : name === "HOSTNAME" ? value === hostname() : Object.hasOwn(USUAL, name) && USUAL[name].test(value)) continue;
+    found.push({ name: shown(name), known: Object.hasOwn(question.env, name) || Object.hasOwn(given, name) || name === "HOSTNAME" || Object.hasOwn(USUAL, name) });
   }
   return found.sort((one, other) => (one.name < other.name ? -1 : 1));
 }
@@ -65,7 +74,7 @@ let command = null;
 for (const until = performance.now() + question.readyMs; command === null; ) {
   try {
     const all = own();
-    if (all.length > 0) command = foreign(all.flatMap(variablesOf));
+    if (all.length > 0) command = foreign(all.flatMap(variablesOf), "command");
   } catch {
     // It ended while it was looked at, or this system does not tell. Asked again, and in the end there is no answer.
     command = null;
@@ -73,6 +82,6 @@ for (const until = performance.now() + question.readyMs; command === null; ) {
   if (command === null && performance.now() > until) break;
   if (command === null) await sleep(50);
 }
-const here = foreign(Object.entries(process.env));
+const here = foreign(Object.entries(process.env), "here");
 const few = (all) => all && { count: all.length, some: all.slice(0, MOST) };
 process.stdout.write(`\nREWIND-ENVIRONMENT ${question.nonce} ${JSON.stringify({ here: few(here), command: few(command) })}\n`);

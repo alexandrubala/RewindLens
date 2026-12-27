@@ -651,7 +651,8 @@ describe("an error in the middle of a run", () => {
         await mapLimit(all.filter((_, index) => index % PARTS === part), 6, async (which) => {
           const what = `${which.method}, ${which.nth}`;
           const { client, was } = spoiled(cluster.client, which, how);
-          const runs = [`smoke-${which.method}-${which.nth}`, `smoke-${which.method}-${which.nth}-stranger`];
+          // Numbered, since a run's name is in what the probe writes, and only names of a run's form get into a machine.
+          const runs = [`smoke-${all.indexOf(which)}`, `smoke-${all.indexOf(which)}-stranger`];
           const { body } = await smokeOn({ ...cluster, client }, { waitMs: 1000, retryMs: 250, runId: runs[0]! });
           if (was()) seen.add(which.method);
           const there = (await Promise.all(runs.map((run) => labelled(cluster.client, run)))).flat();

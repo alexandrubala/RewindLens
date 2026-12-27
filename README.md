@@ -602,7 +602,8 @@ in it is refused before anything is sent:
 - **What looks as if it were about a person is refused,** whatever the trace says of itself: an e-mail address, a phone
   number, an account, a card or a personal number. It knows these forms and no names.
 - **A machine is asked which variables are in it,** before its application starts and around each capture, and held against what it was asked for. One
-  that nobody asked for, from the vendor or anybody else, is named without its value, and the machine is not used.
+  that nobody asked for is named without its value, and the machine is not used. Three of the vendor's own are taken,
+  [each by its one value in its one place](SECURITY.md#what-is-not-protected).
 - **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
   and SHA-256, whose image it is, and what was not looked into.
 

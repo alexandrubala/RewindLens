@@ -100,8 +100,11 @@ still works and can still be repaired. It runs in local containers.
   and in the machine itself, by a command there that looks at its own variables and at those the application was started with, before that gets
   anything to do and around each capture. One that nobody asked for refuses the machine, by its name and
   without its value. **What is not seen:** one that was set and taken back between two looks, files that something put on the disk, the memory
-  of other processes, and what the vendor's own first process keeps to itself. If a cluster sets a variable of its own in every machine,
-  every run is refused until somebody has read what it is.
+  of other processes, and what the vendor's own first process keeps to itself.
+- **Three variables come from the vendor, and each is taken by its one value in its one place.** A command that is run in a machine sees
+  `SYSTEMD_IGNORE_CHROOT=1` and `XDG_RUNTIME_DIR=/run/user/0`, and the machine's own command is started with `container=docker`. That was read on 27 December 2026
+  in a machine from each of the two images, and was the same. With another value, or in the other place, each of them refuses the machine like any other variable. So may an update
+  of the cluster, until somebody has read what is new.
 - **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
   still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
   not put it there.
@@ -277,7 +280,7 @@ that is a cluster. Before you rely on one of the following, look at it there, wi
 | That nothing stays after `kill -9` | Kill a run in each of its phases, then `recover`, `reconcile` and the vendor's own lists |
 | What copies and pins cost | The workers' own figures for their disks, before and after. The SDK has none |
 | That the reaper does what it says there | End a smoke test with `kill -9`, look with `reap`, then `reap --remove`, and compare with the vendor's own lists |
-| Whether the vendor sets variables of its own in a machine | The smoke test. It is refused with their names if so |
+| Whether the vendor sets other variables in a machine than [the three that are known](#what-is-not-protected) | The smoke test. It is refused with their names if so, with each image and after each update |
 | What is left of a removed point | Only the vendor or whoever runs its storage can say |
 
 ## The machine image

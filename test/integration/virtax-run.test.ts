@@ -167,13 +167,15 @@ test("what the cluster says of its storage is told once for each moment, and wha
   const { client } = await simulatedCluster(t);
   const seen: StorageSeen[] = [];
   let calls = 0;
-  const counted = altered(client, { disk: altered(client.disk, { get: async (disk: `dsk_${string}`) => (calls++, await client.disk.get(disk)) }), point: altered(client.point, { get: async (point: `pnt_${string}`) => (calls++, await client.point.get(point)) }) });
+  let looks = 0;
+  const counted = altered(client, { disk: altered(client.disk, { get: async (disk: `dsk_${string}`) => (calls++, await client.disk.get(disk)) }), point: altered(client.point, { get: async (point: `pnt_${string}`) => (calls++, looks++, await client.point.get(point)) }) });
   const run = new VirtaxRun({ client: counted, cluster: "vendor-fake", runId: "run-9", waitMs: 5000, observe: { storage: (each) => void seen.push(each) } });
   const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
   const point = await run.capture(source, "p");
   const fork = await run.fork(point, "fork");
-  // It is all from answers that were asked for anyway.
-  assert.equal(calls, 0);
+  // It is all from answers that were asked for anyway. The point is asked for once, since a fork looks whether it is still what was captured.
+  assert.deepEqual([calls, looks], [1, 1]);
+  calls = 0;
   await run.release("fork");
   // What was removed is asked for once, to see that it is gone, and never to describe it.
   assert.equal(calls, 1);
