@@ -402,8 +402,8 @@ describe("what is published", () => {
   });
 
   test("the PostgreSQL case is the newest whole diagnosis, by the code that is named", () => {
-    assert.deepEqual([vase.origin.runId, vase.origin.sourceDigest.slice(0, 16), PUBLISHED.commits["orders"]], ["20261227T004104Z-6ffee2f8", "59314e47df387cfc", "952b4a9"]);
-    assert.deepEqual([vase.events.length, vase.witness, vase.claim, vase.shorter, vase.replays.total, vase.cleanup], [14, ["p06", "p08", "p11"], "global-minimum", { possible: 70, replayed: 70, failed: 0 }, 112, { removed: 230, left: 0 }]);
+    assert.deepEqual([vase.origin.runId, vase.origin.sourceDigest.slice(0, 16), PUBLISHED.commits["orders"]], ["20261227T144657Z-b08835f0", "59314e47df387cfc", "ff3da42"]);
+    assert.deepEqual([vase.events.length, vase.witness, vase.claim, vase.shorter, vase.replays.total, vase.cleanup], [14, ["p06", "p08", "p11"], "global-minimum", { possible: 70, replayed: 70, failed: 0 }, 112, { removed: 343, left: 0 }]);
     assert.deepEqual([vase.reductions.map((ids) => ids.length), vase.deletions.map(({ verdict, replays }) => [verdict, replays])], [[8, 6, 4, 3], [["clean", 2], ["clean", 2], ["clean", 2]]]);
     assert.deepEqual(vase.repairs.map(({ id, verdict }) => [id, verdict]), [["guarded-update", "fixes"], ["lock-on-read", "does-not-fix"], ["repeatable-read", "does-not-fix"], ["send-what-is-left", "regression"]]);
     // Two pass what one would usually test, and still sell the captured vase.
@@ -412,20 +412,20 @@ describe("what is published", () => {
     assert.deepEqual(continuity, { marks: 17, forks: 104, same: 104, of: { application: 2, postgres: 3, connections: [6, 6] } });
     assert.deepEqual([moment.open, moment.read["VASE"], before.map(({ version, commit, forks, same }) => [version, commit, forks, same])], ["shop-1", 1, [["C", "b1ebe39", 104, 104], ["A", "f8bc151", 104, 104]]]);
     const { audited, checks, guest } = PUBLISHED;
-    assert.deepEqual([audited.clean, audited.reproduces, audited.continuity, audited.cleanup, audited.smoke.checksPassed], [2, 2, { marks: 17, forks: 4, same: 4 }, { removed: 14, left: 0 }, 18]);
-    assert.deepEqual([checks, guest.knownFindings, guest.packages], [{ commit: "952b4a9", tests: { passed: 551, of: 551 }, findingsFixed: 24, refusedAttempts: 32 }, 0, { alpine: 45, npm: 15 }]);
+    assert.deepEqual([audited.clean, audited.reproduces, audited.continuity, audited.cleanup, audited.smoke.checksPassed], [2, 2, { marks: 17, forks: 4, same: 4 }, { removed: 19, left: 0 }, 35]);
+    assert.deepEqual([checks, guest.knownFindings, guest.packages], [{ commit: "1b523bb", tests: { passed: 1012, of: 1012 }, findingsFixed: 13, refusedAttempts: 32 }, 0, { alpine: 45, npm: 15 }]);
   });
 
   test("the two comparisons stay apart, and the three figures of the newer one are what their names say", () => {
     const { prepared, benchmark: older, commits } = PUBLISHED;
-    assert.deepEqual([prepared.pairs.length, prepared.pairsWonByFork, prepared.replays, prepared.cleanup, commits["prepared"]], [6, 6, { total: 108, asInDiagnosis: 108 }, { removed: 325, left: 0 }, "56698dd"]);
-    assert.deepEqual([prepared.medianOfPairRatios, prepared.ratioOfMedians, prepared.preparing.ratio, older.restartOverFork], [1.79, 1.81, 1.6, 2.74]);
+    assert.deepEqual([prepared.pairs.length, prepared.pairsWonByFork, prepared.replays, prepared.cleanup, commits["prepared"]], [6, 6, { total: 108, asInDiagnosis: 108 }, { removed: 455, left: 0 }, "ff3da42"]);
+    assert.deepEqual([prepared.medianOfPairRatios, prepared.ratioOfMedians, prepared.preparing.ratio, older.restartOverFork], [3.25, 3.25, 2.75, 2.74]);
     const middle = (values: number[]) => values.sort((a, b) => a - b).slice(2, 4).reduce((sum, each) => sum + each / 2, 0);
     const hundredths = (value: number) => Math.round(value * 100) / 100;
     assert.equal(hundredths(middle(prepared.pairs.map(({ forkMs, restartMs }) => restartMs / forkMs))), prepared.medianOfPairRatios);
     assert.equal(hundredths(middle(prepared.pairs.map(({ restartMs }) => restartMs)) / middle(prepared.pairs.map(({ forkMs }) => forkMs))), prepared.ratioOfMedians);
     const app = scriptOf("app", PAGE);
-    for (const said of ["An older figure, and another question.", "do not read this one as the other", "It has changed since, and this was not run again", "That is no certificate", "So this is not “no holes”", "This was tested in local containers, and not on the cluster", "No incident in production was diagnosed", "The page does not guess"]) assert.ok(app.includes(said), said);
+    for (const said of ["An older figure, and another question.", "do not read this one as the other", "The measurements apply to that version and this workload only", "That is no certificate", "So this is not “no holes”", "This was tested in local containers, and not on the cluster", "No incident in production was diagnosed", "The page does not guess"]) assert.ok(app.includes(said), said);
   });
 
   test("it says what it is, has words for every event, loads nothing and sends nothing", () => {
@@ -440,7 +440,7 @@ describe("what is published", () => {
     assert.match(PAGE, /content="default-src 'none'; script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'sha256-[^']+'; img-src data:; base-uri 'none'; form-action 'none'"/);
     for (const banned of [/<(?:script|img|iframe|video|audio|source|embed|object)[^>]*\ssrc=/i, /<link(?![^>]*rel="icon" href="data:)/i, /@import|url\((?!#)/i, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(/, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/, /localStorage|sessionStorage|document\.cookie|indexedDB/, /<form/i, /autoplay/i, /\sstyle="/i, /\son[a-z]+="/i]) assert.doesNotMatch(PAGE, banned);
     const links = [...PAGE.matchAll(/href="([^"#][^"]*)"/g)].map(([, href]) => href!).filter((href) => !href.startsWith("data:"));
-    assert.deepEqual([...new Set(links)].sort(), ["https://github.com/alexandrubala/RewindLens", "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2", "projection.json"]);
+    assert.deepEqual([...new Set(links)].sort(), ["https://github.com/alexandrubala/RewindLens", "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3", "projection.json"]);
   });
 
   test("it is what the private reports give, where they are at hand", (t) => {

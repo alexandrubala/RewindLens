@@ -4,6 +4,7 @@
 // digests fit, its figures follow from its own samples, and it was made on a live cluster.
 import { isIntactBenchmark, followsFromSamples, type BenchmarkReport } from "../../src/benchmark/report.ts";
 import { followsFromPrepared, type PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
+import { changedParts } from "../../src/benchmark/prepared.ts";
 import { hundredth, medianOf } from "../../src/benchmark/statistics.ts";
 import { brokenPairs, countingOf } from "../../src/benchmark/summary.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
@@ -28,6 +29,9 @@ export const VERSIONS = {
   B: { commits: "56698dd", what: "the comparison on a prepared disk" },
   C: { commits: "b1ebe39", what: "the hardened guest" },
   D: { commits: "952b4a9", what: "the code after its audit" },
+  E: { commits: "f4f513a", what: "Virtax resilience and recovery" },
+  F: { commits: "1035462", what: "bounded calls, signed evidence and the local tenant broker" },
+  G: { commits: "ff3da42", what: "corrected prepared-disk content reader" },
 } as const;
 export type Version = keyof typeof VERSIONS;
 
@@ -63,6 +67,22 @@ export const RUNS: readonly CitedRun[] = [
   { name: "live-benchmark", version: "A", commit: "a64f117", file: "benchmark.json", image: "node, from AWS's mirror", digest: "77fffcbb6fcd1ec9a910d06b9ef6a01748359ad710e1a61dda66a9034c42b262" },
   { name: "live-v3-pristine-pilot", version: "B", commit: "56698dd", file: "benchmark.json", image: "the PostgreSQL guest" },
   { name: "live-v3-pristine-full", version: "B", commit: "56698dd", file: "benchmark.json", image: "the PostgreSQL guest", digest: "89798a76ea571889963636fe80f602a04c7002699c23ac4c19b065903a43189e" },
+  { name: "live-v4-f4f513a-smoke", version: "E", commit: "f4f513a", file: "smoke.json", image: "the PostgreSQL guest", digest: "586aa4c6d27956426c8c6de914e55c57a6c761fb6bb1372b1224d7c3d9f0b031" },
+  { name: "live-v4-f4f513a-reproduce", version: "E", commit: "f4f513a", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "1080a096cc9a2feb99d482d631a33217feac20a8429341364b73e86aca9b2f47" },
+  { name: "live-v4-f4f513a-orders", version: "E", commit: "f4f513a", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "310cfe4b1d000a5942390b88575d2ffb28ee5a138dd1084116d6b2c742429598" },
+  { name: "live-v4-f4f513a-node-smoke", version: "E", commit: "f4f513a", file: "smoke.json", image: "node, from AWS's mirror", digest: "06fc4740ee18bca3477fb38572f822ea172f41ff226e22adb4cc457a54d3f346" },
+  { name: "live-v4-f4f513a-prepared-benchmark", version: "E", commit: "f4f513a", file: "benchmark.json", image: "node, from AWS's mirror", digest: "24740fb0a2fc6981b529668b6bbb7b03d342f7fe4e1ad4cf711f8e2a94d619dc" },
+  { name: "live-v5-1035462-smoke", version: "F", commit: "1035462", file: "smoke.json", image: "the PostgreSQL guest", digest: "4585f84b33a9ccf1c0c00eaf94ce5dcfa5239ba680534576a33e5492de9a7a1a" },
+  { name: "live-v5-1035462-reproduce", version: "F", commit: "1035462", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "0a2b85bbf89dfc0c1a277d51dd2e03d3a896c1c88b87ac37b80b3111f49fe785" },
+  { name: "live-v5-1035462-orders", version: "F", commit: "1035462", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "8d5b9efb5380c0a8904b0fac79382fbf0ce7fdb295af0bd0f01a47df7157f755" },
+  { name: "live-v5-1035462-node-smoke", version: "F", commit: "1035462", file: "smoke.json", image: "node, from AWS's mirror", digest: "4a2c4d0bcf7a02624e8d12af78b31b3278b33bc6b5d461b566b1f1bee3323371" },
+  { name: "live-v5-1035462-prepared-benchmark", version: "F", commit: "1035462", file: "benchmark.json", image: "node, from AWS's mirror", digest: "24740fb0a2fc6981b529668b6bbb7b03d342f7fe4e1ad4cf711f8e2a94d619dc" },
+  { name: "live-v5-ff3da42-node-smoke", version: "G", commit: "ff3da42", file: "smoke.json", image: "node, from AWS's mirror", digest: "cb5585ab64aa19152d22ce23c816bc59e9038102ab3d4f52126b1a51836d4e49" },
+  { name: "live-v5-ff3da42-disk-compare", version: "G", commit: "ff3da42", file: "benchmark.json", image: "node, from AWS's mirror", digest: "8b5612c2770535e73fb58c68abbf951592235fb47a08e08746220e9344849571" },
+  { name: "live-v5-ff3da42-smoke", version: "G", commit: "ff3da42", file: "smoke.json", image: "the PostgreSQL guest", digest: "a6033ccf08d5b6069ff0a3c093eef9c6f15169b5f688d4ed3f915558f8ebfc36" },
+  { name: "live-v5-ff3da42-reproduce", version: "G", commit: "ff3da42", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "dddee5cfd8c35a4c8de63a78c807a2bb09e98dabcf3ad76e694d0f6516f8c46b" },
+  { name: "live-v5-ff3da42-orders", version: "G", commit: "ff3da42", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c" },
+  { name: "live-v5-ff3da42-prepared-benchmark", version: "G", commit: "ff3da42", file: "benchmark.json", image: "node, from AWS's mirror", digest: "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4" },
 ];
 
 const number = (value: unknown): number => {
@@ -128,6 +148,12 @@ export function benchmarkOf(report: BenchmarkReport | PreparedBenchmarkReport) {
       })
     : null;
   const amortized = prepared?.amortized.map(({ arm, perReplayMs }) => [arm, perReplayMs] as const);
+  const inspection = prepared?.inspection;
+  const contents = inspection?.contents;
+  if (inspection?.contentsCompared) {
+    need(contents?.after != null && changedParts(contents.before, contents.after) === null && contents.before.files === contents.after.files && contents.before.bytes === contents.after.bytes, "the disk contents are not the same");
+  }
+  const diskContents = inspection?.contentsCompared && contents?.after != null ? { files: whole(contents.after.files), bytes: whole(contents.after.bytes), identical: true as const } : undefined;
   return {
     kind: "benchmark" as const, runId: runId(run.id), startedAt: instant(run.startedAt), durationMs: whole(run.durationMs),
     incident: incident(body.incident.id), disk: prepared === null ? ("made from the image for every start" as const) : ("prepared once, and copied for both arms" as const),
@@ -138,6 +164,7 @@ export function benchmarkOf(report: BenchmarkReport | PreparedBenchmarkReport) {
       preparingMs: number(prepared.preparation?.ms), removingMs: number(prepared.removal.ms),
       eachReplayWithAllOfThatMs: { fork: number(amortized!.find(([arm]) => arm === "fork")![1]), restart: number(amortized!.find(([arm]) => arm === "restart")![1]) },
     },
+    ...(diskContents === undefined ? {} : { diskContents }),
     // The diagnosis that a benchmark makes first says only how many it removed.
     cleanup: { removed: removed + whole(evidence.planning.removed), left },
   };
@@ -191,8 +218,8 @@ export function needRead(name: string, report: Report): void {
 }
 
 /** Versions C and D ran in the published image, which is the one that was scanned. */
-export function needGuest(version: Version, report: Report): void {
-  if (version !== "C" && version !== "D") return;
+export function needGuest(version: Version, report: Report, image?: CitedRun["image"]): void {
+  if (version !== "C" && version !== "D" && !(["E", "F", "G"].includes(version) && image === "the PostgreSQL guest")) return;
   need(((report as SmokeEvidence).body.image ?? (report as DiagnosisReport).run.image?.reference) === GUEST, `a run of version ${version} was in another image`);
 }
 
@@ -201,7 +228,7 @@ export function projectEvidence(reports: Readonly<Record<string, Report>>, scan:
   const runs = RUNS.map(({ name, version, commit, file, image, digest }): PublicRun => {
     const report = reports[name];
     need(report !== undefined, "a report is missing");
-    needGuest(version, report);
+    needGuest(version, report, image);
     const taken = file === "smoke.json" ? smokeOf(report as SmokeEvidence) : file === "diagnosis.json" ? diagnosisOf(report as DiagnosisReport) : benchmarkOf(report as BenchmarkReport);
     if (digest !== undefined) needRead(name, report);
     return { name, version, commit, image, ...taken };

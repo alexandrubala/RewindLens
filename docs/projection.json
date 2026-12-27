@@ -2077,11 +2077,11 @@
       "title": "Two vases are delivered, and three are sold",
       "synthetic": true,
       "origin": {
-        "runId": "20261227T004104Z-6ffee2f8",
-        "startedAt": "2026-12-27T00:41:04.765Z",
-        "durationMs": 353505,
+        "runId": "20261227T144657Z-b08835f0",
+        "startedAt": "2026-12-27T14:46:57.856Z",
+        "durationMs": 153230,
         "sourceDigest": "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c",
-        "smokeRunId": "20261227T003521Z-ee412639"
+        "smokeRunId": "20261227T144406Z-3b93453a"
       },
       "seed": 1,
       "failure": {
@@ -3209,7 +3209,7 @@
         "mostAtOnce": 4
       },
       "cleanup": {
-        "removed": 230,
+        "removed": 343,
         "left": 0
       },
       "isolation": {
@@ -3279,11 +3279,11 @@
   },
   "audited": {
     "origin": {
-      "runId": "20261227T003839Z-6b2472a0",
-      "startedAt": "2026-12-27T00:38:39.804Z",
-      "durationMs": 107457,
-      "sourceDigest": "1080a096cc9a2feb99d482d631a33217feac20a8429341364b73e86aca9b2f47",
-      "smokeRunId": "20261227T003521Z-ee412639"
+      "runId": "20261227T144542Z-f60a0e5e",
+      "startedAt": "2026-12-27T14:45:42.356Z",
+      "durationMs": 74663,
+      "sourceDigest": "dddee5cfd8c35a4c8de63a78c807a2bb09e98dabcf3ad76e694d0f6516f8c46b",
+      "smokeRunId": "20261227T144406Z-3b93453a"
     },
     "clean": 2,
     "reproduces": 2,
@@ -3293,16 +3293,16 @@
       "same": 4
     },
     "smoke": {
-      "runId": "20261227T003521Z-ee412639",
-      "startedAt": "2026-12-27T00:35:22.032Z",
-      "sourceDigest": "b5b8b2b55eb755bba82c20fb07aeeb38d4dfa741e96a76888a376e8dd7e7b965",
+      "runId": "20261227T144406Z-3b93453a",
+      "startedAt": "2026-12-27T14:44:06.615Z",
+      "sourceDigest": "a6033ccf08d5b6069ff0a3c093eef9c6f15169b5f688d4ed3f915558f8ebfc36",
       "proofs": {
         "memory": "passed",
         "disk": "passed",
         "isolation": "passed",
         "egress": "passed"
       },
-      "checksPassed": 18,
+      "checksPassed": 35,
       "counters": {
         "before": [
           7,
@@ -3316,12 +3316,12 @@
         ]
       },
       "cleanup": {
-        "removed": 8,
+        "removed": 15,
         "left": 0
       }
     },
     "cleanup": {
-      "removed": 14,
+      "removed": 19,
       "left": 0
     }
   },
@@ -3355,11 +3355,11 @@
   },
   "prepared": {
     "origin": {
-      "runId": "20261226T223006Z-07c382ad",
-      "startedAt": "2026-12-26T22:30:06.290Z",
-      "durationMs": 894277,
-      "sourceDigest": "89798a76ea571889963636fe80f602a04c7002699c23ac4c19b065903a43189e",
-      "smokeRunId": "20261226T215429Z-535a7c03"
+      "runId": "20261227T144933Z-01b750c8",
+      "startedAt": "2026-12-27T14:49:33.675Z",
+      "durationMs": 498918,
+      "sourceDigest": "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4",
+      "smokeRunId": "20261227T143351Z-8e0298fc"
     },
     "incident": "payouts",
     "workload": 1000000,
@@ -3368,57 +3368,57 @@
     "pairs": [
       {
         "first": "fork",
-        "forkMs": 41544.4,
-        "restartMs": 73495.3
+        "forkMs": 17011.3,
+        "restartMs": 53782.2
       },
       {
         "first": "restart",
-        "forkMs": 41483.6,
-        "restartMs": 76188.9
+        "forkMs": 16370.8,
+        "restartMs": 54440.4
       },
       {
         "first": "fork",
-        "forkMs": 42365.3,
-        "restartMs": 76089.3
+        "forkMs": 17477.9,
+        "restartMs": 53253.8
       },
       {
         "first": "restart",
-        "forkMs": 40360.8,
-        "restartMs": 76099.9
+        "forkMs": 17041,
+        "restartMs": 54258.3
       },
       {
         "first": "fork",
-        "forkMs": 39380.9,
-        "restartMs": 67386.5
+        "forkMs": 16372,
+        "restartMs": 54384
       },
       {
         "first": "restart",
-        "forkMs": 41114.6,
-        "restartMs": 73585.2
+        "forkMs": 16176.4,
+        "restartMs": 54235.9
       }
     ],
     "medianMs": {
-      "fork": 41299.1,
-      "restart": 74837.3
+      "fork": 16691.7,
+      "restart": 54247.1
     },
-    "medianOfPairRatios": 1.79,
-    "ratioOfMedians": 1.81,
+    "medianOfPairRatios": 3.25,
+    "ratioOfMedians": 3.25,
     "pairsWonByFork": 6,
     "preparing": {
-      "ms": 82745.1,
-      "removingMs": 186.7,
+      "ms": 27468.6,
+      "removingMs": 23.8,
       "eachReplayMs": {
-        "fork": 6096,
-        "restart": 9736.6
+        "fork": 2369.3,
+        "restart": 6515.7
       },
-      "ratio": 1.6
+      "ratio": 2.75
     },
     "replays": {
       "total": 108,
       "asInDiagnosis": 108
     },
     "cleanup": {
-      "removed": 325,
+      "removed": 455,
       "left": 0
     }
   },
@@ -3499,25 +3499,25 @@
     "knownFindings": 0
   },
   "checks": {
-    "commit": "952b4a9",
+    "commit": "1b523bb",
     "tests": {
-      "passed": 551,
-      "of": 551
+      "passed": 1012,
+      "of": 1012
     },
-    "findingsFixed": 24,
+    "findingsFixed": 13,
     "refusedAttempts": 32
   },
   "commits": {
     "checkout": "0ccf295",
     "inventory": "0ccf295",
     "smoke": "2a8493e",
-    "orders": "952b4a9",
+    "orders": "ff3da42",
     "ordersC": "b1ebe39",
     "ordersA": "f8bc151",
-    "reproduction": "952b4a9",
-    "ordersSmoke": "952b4a9",
-    "prepared": "56698dd",
-    "preparedSmoke": "f8bc151",
+    "reproduction": "ff3da42",
+    "ordersSmoke": "ff3da42",
+    "prepared": "ff3da42",
+    "preparedSmoke": "ff3da42",
     "benchmark": "a64f117",
     "benchmarkSmoke": "a64f117"
   }

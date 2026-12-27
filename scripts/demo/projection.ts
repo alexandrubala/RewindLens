@@ -159,11 +159,11 @@ export interface PublicChecks {
   readonly refusedAttempts: number;
 }
 /**
- * The tests are those of `952b4a9`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
+ * The tests are those of `1b523bb`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
  * private reports at hand, in a copy of the whole archive and apart from whoever wrote them. The attempts are those of
  * test/support/intruder, in local containers.
  */
-export const CHECKS: PublicChecks = { commit: "952b4a9", tests: { passed: 551, of: 551 }, findingsFixed: 24, refusedAttempts: 32 };
+export const CHECKS: PublicChecks = { commit: "1b523bb", tests: { passed: 1012, of: 1012 }, findingsFixed: 13, refusedAttempts: 32 };
 
 export interface Projection {
   readonly schema: typeof SCHEMA;
@@ -200,8 +200,8 @@ export interface Sources {
 /** The folder of each report under .forklab/evidence. Another file reads from it which commit made it, and what its digest is. */
 export const FOLDERS: Readonly<Record<keyof Sources, string>> = {
   checkout: "live-checkout", inventory: "live-inventory", smoke: "live-smoke",
-  orders: "live-v3-audit-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v3-audit-reproduce", ordersSmoke: "live-v3-audit-smoke",
-  prepared: "live-v3-pristine-full", preparedSmoke: "live-v3-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
+  orders: "live-v5-ff3da42-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v5-ff3da42-reproduce", ordersSmoke: "live-v5-ff3da42-smoke",
+  prepared: "live-v5-ff3da42-prepared-benchmark", preparedSmoke: "live-v5-ff3da42-node-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
 };
 const runOf = (name: string) => RUNS.find((each) => each.name === FOLDERS[name as keyof Sources]) ?? raise("a report is not one of those that are cited");
 
@@ -209,7 +209,7 @@ const runOf = (name: string) => RUNS.find((each) => each.name === FOLDERS[name a
 export function needAllRead(sources: Sources): void {
   for (const [name, report] of Object.entries(sources) as [keyof Sources, Report][]) {
     needRead(FOLDERS[name], report);
-    needGuest(runOf(name).version, report);
+    needGuest(runOf(name).version, report, runOf(name).image);
   }
 }
 

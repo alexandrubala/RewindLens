@@ -4,16 +4,19 @@
 every replay, or to start again **from a disk that is ready and waiting**, and warm up each time?
 
 <!-- evidence:prepared -->
-**Version B (`56698dd`) ran it on Virtax on 26 December 2026**, run `20261226T223006Z-07c382ad`: 6 pairs, a journal of 1,000,000 entries,
-108/108 replays as the diagnosis had them. The median was 41.299 s for the fork arm and 74.837 s for the restart arm, and
+**Version G (`ff3da42`) ran it on Virtax on 27 December 2026**, run `20261227T144933Z-01b750c8`: 6 pairs, a journal of 1,000,000 entries,
+108/108 replays as the diagnosis had them. The median was 16.692 s for the fork arm and 54.247 s for the restart arm, and
 forking was faster in 6/6 pairs. Three figures follow, and they are not the same thing:
 
-- **1.79×** is the median of the ratios of the pairs. It is the one to cite, since the two arms of a pair ran next to each other.
-- 1.81× is the ratio of the two medians.
-- 1.60× is what is left for each replay when the preparing (82.745 s) and the removing (0.187 s) of the disk are charged in full to each arm.
+- **3.25×** is the median of the ratios of the pairs. It is the one to cite, since the two arms of a pair ran next to each other.
+- 3.25× is the ratio of the two medians.
+- 2.75× is what is left for each replay when the preparing (27.469 s) and the removing (0.024 s) of the disk are charged in full to each arm.
 
-325 resources were removed, and 0 left. The code has changed since, and this has not been run again. The other live result, 2.74×, is of the
+455 resources were removed, and 0 left. The other live result, 2.74×, is of the
 original mode, in which every restart made its disk from the image. Neither may be read as the other, and neither holds for other work.
+Earlier version B measured 1.79× paired, 1.81× ratio of medians and 1.60× including preparation.
+
+A separate one-pair content check on version G compared 2,583 files and 165,029,374 bytes before and after the benchmark, with matching per-entry hashes. Volatile paths are excluded: this is not a whole-device hash. 18/18 replays matched; 165 removed, 0 left. One pair is not a timing comparison.
 <!-- /evidence:prepared -->
 
 ## What is the same, and what is not

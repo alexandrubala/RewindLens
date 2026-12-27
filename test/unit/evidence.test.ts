@@ -36,7 +36,11 @@ test("the figures follow from the pairs, and the three ratios are told apart", (
   ]);
   const { eachReplayWithAllOfThatMs: each, preparingMs, removingMs } = prepared.prepared!;
   assert.deepEqual([(each.restart / each.fork).toFixed(2), preparingMs, removingMs], ["1.60", 82745.1, 186.7]);
-  assert.match(WRITTEN["prepared"]!, /\*\*1\.79×\*\* is the median of the ratios of the pairs[^]*1\.81× is the ratio of the two medians[^]*1\.60× is what is left for each replay/);
+  assert.match(WRITTEN["prepared"]!, /\*\*3\.25×\*\* is the median of the ratios of the pairs[^]*3\.25× is the ratio of the two medians[^]*2\.75× is what is left for each replay/);
+  const latest = run(EVIDENCE, "benchmark", "live-v5-ff3da42-prepared-benchmark");
+  assert.deepEqual([latest.figures, latest.replays, latest.cleanup], [{ medianForkMs: 16691.7, medianRestartMs: 54247.1, ratioOfMedians: 3.25, medianOfPairRatios: 3.25, pairsWonByFork: 6 }, { made: 108, asTheDiagnosis: 108 }, { removed: 455, left: 0 }]);
+  const disk = run(EVIDENCE, "benchmark", "live-v5-ff3da42-disk-compare");
+  assert.deepEqual([disk.diskContents, disk.figures, disk.replays, disk.cleanup], [{ files: 2583, bytes: 165029374, identical: true }, null, { made: 18, asTheDiagnosis: 18 }, { removed: 165, left: 0 }]);
   const cold = run(EVIDENCE, "benchmark", "live-benchmark");
   assert.deepEqual([cold.figures!.ratioOfMedians, cold.figures!.pairsWonByFork, cold.replays], [2.74, 5, { made: 90, asTheDiagnosis: 90 }]);
   const orders = run(EVIDENCE, "diagnosis", "live-v3-audit-orders");
@@ -46,11 +50,11 @@ test("the figures follow from the pairs, and the three ratios are told apart", (
 test("what is recorded is called recorded, by which version, and nothing is said of the code beside it", () => {
   for (const { version, commit } of EVIDENCE.runs) assert.ok(version in EVIDENCE.versions && /^[0-9a-f]{7}$/.test(commit));
   assert.match(WRITTEN["summary"]!, /each by the version named below/);
-  assert.match(WRITTEN["summary"]!, /`952b4a9`, ran the smoke test\n> and `orders` there, and no benchmark: both comparisons are by earlier versions/);
+  assert.match(WRITTEN["summary"]!, /`ff3da42` ran signed smoke checks,\n> the PostgreSQL diagnosis and the prepared-disk comparison/);
   assert.match(WRITTEN["runs"]!, /a run says nothing about a later version\*\*, the code beside this file included/);
   assert.match(WRITTEN["guest"]!, /That is no proof that it has no holes/);
   assert.match(WRITTEN["guest"]!, /What a version has not run on a cluster is not shown there by an earlier one/);
-  assert.match(WRITTEN["prepared"]!, /has not been run again/);
+  assert.match(WRITTEN["prepared"]!, /One pair is not a timing comparison/);
 });
 
 test("nothing is public but numbers, run ids, and words that are written down here", () => {
@@ -61,7 +65,7 @@ test("nothing is public but numbers, run ids, and words that are written down he
     else if (typeof value === "object" && value !== null) for (const each of Object.values(value)) visit(each);
   };
   visit({ runs: EVIDENCE.runs, guest: { ...EVIDENCE.guest, image: "" } });
-  const known = new Set([...RUNS.flatMap(({ name, version, commit, image }) => [name, version, commit, image]), "smoke", "diagnosis", "benchmark", "memory", "disk", "isolation", "egress", "checkout", "inventory", "payouts", "orders", "diagnosed", "measured", "inconclusive", "global-minimum", "1-minimal", "reproduces", "fixes", "does-not-fix", "regression", "fork", "restart", "made from the image for every start", "prepared once, and copied for both arms", "Trivy 0.77.0", ""]);
+  const known = new Set([...RUNS.flatMap(({ name, version, commit, image }) => [name, version, commit, image]), "smoke", "diagnosis", "benchmark", "memory", "disk", "isolation", "egress", "network", "checkout", "inventory", "payouts", "orders", "diagnosed", "measured", "inconclusive", "global-minimum", "1-minimal", "reproduces", "fixes", "does-not-fix", "regression", "fork", "restart", "made from the image for every start", "prepared once, and copied for both arms", "Trivy 0.77.0", ""]);
   for (const word of words) assert.ok(known.has(word) || /^\d{8}T\d{6}Z-[0-9a-f]{8}$/.test(word) || /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(word), word);
   for (const planted of ["10.0.0.7", "mch_0123456789abcdef", "f".repeat(64), "/Users/somebody/x", "https://cluster.example/"]) assert.throws(() => refuseUnfit("a text", `${TEXT}${planted}`, DIGESTS), /nothing was written/, planted);
 });

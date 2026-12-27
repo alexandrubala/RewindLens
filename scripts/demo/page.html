@@ -644,7 +644,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
 <footer>
   <p id="foot"></p>
-  <div class="links"><a href="https://github.com/alexandrubala/RewindLens">Code, tests and README</a><a href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2">Film of the earlier version, 2:36</a><a href="projection.json">Data of this page</a><a href="#top">Back to the top</a></div>
+  <div class="links"><a href="https://github.com/alexandrubala/RewindLens">Code, tests and README</a><a href="https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3">Film of the earlier version, 2:38</a><a href="projection.json">Data of this page</a><a href="#top">Back to the top</a></div>
 </footer>
 <noscript><p class="notice">This page needs its own scripts to look up the recorded replays. They are inside this file, and load nothing. The same results are in the README on GitHub.</p></noscript>
 
@@ -1220,7 +1220,7 @@ const DemoModel = (() => {
     `This is one trace on one host, with ${units} ${speed.unit}, ${speed.parallel} replays at once and ${speed.pairs.length} pairs. It says nothing about other programs or clusters.`,
     "The fork way keeps its warm machine while the others replay, so it holds one machine more.",
     `All ${speed.replays.asInDiagnosis} of ${speed.replays.total} measured replays gave the answer they had given before. If one had not, there would be no comparison.`,
-    `Version ${commits.prepared} of the code was measured. It has changed since, and this was not run again.`,
+    `Version ${commits.prepared} of the code was measured. The measurements apply to that version and this workload only.`,
   ]));
   $("older-ratio").textContent = `${older.restartOverFork.toFixed(2)}×`;
   $("older-says").append(h("p", {}, h("strong", {}, "An older figure, and another question. "), "There, every restart also made its disk from the image. That is most of the difference, so do not read this one as the other."),
@@ -1241,7 +1241,7 @@ const DemoModel = (() => {
   $("facts").append(...[
     [null, "Three users, no way out", "PostgreSQL, the agent and the application run as three different users, and none of them is root. On the cluster they sit in a virtual machine that cannot call out."],
     [String(checks.refusedAttempts), "break-ins refused", "One application tries to log in as others, read the agent’s memory, change its own code and call out. This was tested in local containers, and not on the cluster."],
-    [`${checks.tests.passed} / ${checks.tests.of}`, "tests passed", `Counted on version ${checks.commit}, apart from whoever wrote them, after all ${checks.findingsFixed} findings of an audit were fixed. That is no certificate.`],
+    [`${checks.tests.passed} / ${checks.tests.of}`, "tests passed", `Counted on version ${checks.commit}, apart from whoever wrote them, after addressing all ${checks.findingsFixed} findings of the latest Virtax audit. The local tenant broker refuses real shared clusters. That is no certificate.`],
     [String(guest.knownFindings), "known findings in the image", `${guest.scanner} looked at ${packages} packages of the public x86-64 image on ${day(guest.scannedAt)}. It cannot judge Node and PostgreSQL, which are compiled in. So this is not “no holes”.`],
     [null, "Only named fields get out", "This page was built from private reports, field by field. A changed report, an unknown word or another digest stops the build. No address, host or machine id is in here."],
     [null, "Not a sandbox", "This keeps apart a program that is broken or careless. It is no defence against code made to attack the kernel, PostgreSQL or Node.", "warned"],
@@ -1251,7 +1251,7 @@ const DemoModel = (() => {
   const { smoke, audited, postgres } = data;
   const { incident: orders } = central;
   $("counters").append(...["Captured program", "First fork", "Second fork"].map((name, at) => h("li", { class: audited.smoke.counters.before[at] === audited.smoke.counters.after[at] ? null : "moved" }, h("span", { class: "soft" }, name), h("b", {}, String(audited.smoke.counters.before[at]), h("em", {}, "→"), String(audited.smoke.counters.after[at])))));
-  $("smoke-says").textContent = `That smoke test passed all ${audited.smoke.checksPassed} checks of memory, disk, isolation and outgoing network. No run may claim forked memory without one.`;
+  $("smoke-says").textContent = `That smoke test passed all ${audited.smoke.checksPassed} checks of memory, disk, isolation and outgoing network, including network policy. No run may claim forked memory without one.`;
   const row = (name, commit, { runId, startedAt, sourceDigest }, took, replays, { removed, left }) => h("tr", {}, h("th", { scope: "row" }, name), h("td", { class: "id" }, commit), h("td", { class: "id" }, runId), h("td", {}, `${startedAt.slice(0, 10)} ${startedAt.slice(11, 16)} UTC`), h("td", {}, took), h("td", {}, replays), h("td", {}, `${removed} removed, ${left} left`), h("td", { class: "id" }, h("span", { title: sourceDigest }, `${sourceDigest.slice(0, 16)}…`)));
   const ran = (name, commit, { origin, cleanup }, replays) => row(name, commit, origin, `${seconds(origin.durationMs, 0)} s`, String(replays), cleanup);
   $("runs").append(h("table", {}, h("thead", {}, h("tr", {}, ...["Run", "Code", "Id", "Started", "Took", "Replays", "Resources", "Digest of the private report"].map((name) => h("th", { scope: "col" }, name)))),
