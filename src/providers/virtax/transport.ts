@@ -32,16 +32,19 @@ interface Wire {
   watchWith(watcher: { opening(): CallOptions; started(): void; answered(): void; failed(): void }): void;
 }
 interface Listener {
+  onReceiveMessage(message: unknown): void;
   onReceiveStatus(status: { code: number; details: string; metadata: unknown }): void;
 }
 /** As much of `@grpc/grpc-js` as is used, all of it documented there. It is the SDK's own copy, since a call has to be of one library. */
 interface Grpc {
-  readonly status: { readonly DEADLINE_EXCEEDED: number };
+  readonly status: { readonly DEADLINE_EXCEEDED: number; readonly CANCELLED: number };
   readonly Metadata: new () => unknown;
-  readonly InterceptingCall: new (next: unknown, requester: object) => unknown;
+  readonly InterceptingCall: new (next: unknown, requester: object) => { cancelWithStatus(status: number, details: string): void };
 }
 
 const until = new AsyncLocalStorage<number>();
+/** How many more messages the calls that begin here may be sent, and whether there was one too many. */
+const room = new AsyncLocalStorage<{ left: number; exceeded: boolean }>();
 
 let wire: Pick<Wire, "apiPort" | "dialWith"> | undefined;
 
@@ -63,11 +66,12 @@ async function install(): Promise<typeof DEADLINES> {
     const { watchWith, dialWith, apiPort } = (await import(new URL("./internal/wire.js", sdk).href)) as Partial<Wire>;
     if (typeof watchWith !== "function" || typeof dialWith !== "function" || typeof apiPort !== "number") throw new Error("it has no watchWith or no dialWith");
     wire = { dialWith, apiPort };
-    const heldBack = holdingBack(createRequire(sdk)("@grpc/grpc-js") as Grpc);
+    const grpc = createRequire(sdk)("@grpc/grpc-js") as Grpc;
+    const [heldBack, counted] = [holdingBack(grpc), counting(grpc)];
     watchWith({
       opening() {
-        const at = until.getStore();
-        return at === undefined ? {} : { deadline: new Date(at), interceptors: [heldBack(at)] };
+        const [at, limit] = [until.getStore(), room.getStore()];
+        return { ...(at === undefined ? {} : { deadline: new Date(at) }), interceptors: [...(at === undefined ? [] : [heldBack(at)]), ...(limit === undefined ? [] : [counted(limit)])] };
       },
       started() {},
       answered() {},
@@ -98,6 +102,40 @@ function holdingBack({ InterceptingCall, Metadata, status }: Grpc) {
       cancel: (go: () => void) => void (sent && go()),
     });
   };
+}
+
+/** Ends a call from this side as soon as it is sent one message more than there is room for. That one is the last to reach the SDK. */
+function counting({ InterceptingCall, status }: Grpc) {
+  return (limit: { left: number; exceeded: boolean }) => (options: unknown, next: (options: unknown) => unknown) => {
+    const call = new InterceptingCall(next(options), {
+      start(metadata: unknown, _: Listener, go: (metadata: unknown, listener: object) => void) {
+        go(metadata, {
+          onReceiveMessage(message: unknown, pass: (message: unknown) => void) {
+            if (limit.left-- <= 0 && !limit.exceeded) {
+              limit.exceeded = true;
+              call.cancelWithStatus(status.CANCELLED, "more was sent than there is room for");
+            }
+            // Passed on in any case: gRPC keeps the end of the call back for as long as a message is being looked at.
+            pass(message);
+          },
+        });
+      },
+    });
+    return call;
+  };
+}
+
+/** What `work` gives, or null when the cluster sent more than this many messages for it. For answers that the SDK gathers whole. */
+export async function atMost<Result>(messages: number, work: () => Promise<Result>): Promise<Result | null> {
+  if (!DEADLINES.enforced) throw new Error(`how much the cluster sends cannot be limited: ${DEADLINES.why}`);
+  const limit = { left: messages, exceeded: false };
+  try {
+    const result = await room.run(limit, work);
+    return limit.exceeded ? null : result;
+  } catch (error) {
+    if (limit.exceeded) return null;
+    throw error;
+  }
 }
 
 /** Every call that `work` begins, and that those begin, has to be answered by `at`, in milliseconds since 1970. */

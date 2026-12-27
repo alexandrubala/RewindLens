@@ -1,9 +1,9 @@
 import { posix } from "node:path";
 import type { Client, OciMachine, OciPoint } from "virtax";
-import { sha256 } from "../../core/canonical.ts";
-import { fileEntry, manifestOf, type FileSet, type Manifest, type ManifestEntry } from "../../core/manifest.ts";
+import type { FileSet, Manifest } from "../../core/manifest.ts";
 import { assertRelativePath } from "../../core/paths.ts";
 import type { CleanupReceipt, ExecRequest, ExecResult, ForkProvider, Machine, Point, ProviderInfo } from "../provider.ts";
+import { manifestIn } from "./guest-files.ts";
 import { AS_ROOT, VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
 
 const WORKSPACE = "/forklab";
@@ -22,9 +22,6 @@ export interface VirtaxProviderOptions extends VirtaxRunOptions {
  *
  * The earlier experiment's specific provider path is not yet tried live. The shared capture/fork path passed the smoke test
  * on a real cluster; the causal diagnosis path also ran checkout and inventory. The vendor fake has no machines.
- * Still open:
- *
- * TODO(live): how `exec` reports a command its own `timeout` ended. See `VirtaxRun.exec` for what is assumed.
  */
 export class VirtaxProvider implements ForkProvider {
   readonly info: ProviderInfo;
@@ -94,23 +91,7 @@ export class VirtaxProvider implements ForkProvider {
   }
 
   async evidence(machine: Machine): Promise<Manifest> {
-    const { fs } = this.#client.machine;
-    const target = this.#machine(machine);
-    const entries: ManifestEntry[] = [];
-    const walk = async (directory: string): Promise<void> => {
-      for (const entry of await this.#run.ask("fs.list", () => fs.list(target, directory, AS_ROOT))) {
-        const absolute = posix.join(directory, entry.name);
-        const path = posix.relative(WORKSPACE, absolute);
-        if (entry.type === "directory") await walk(absolute);
-        else if (entry.type === "file") entries.push(fileEntry(path, await this.#run.ask("fs.read", () => fs.read(target, absolute, AS_ROOT))));
-        else if (entry.type === "symlink") {
-          const link = entry.symlink ?? "";
-          entries.push({ path, type: "symlink", size: Buffer.byteLength(link), sha256: sha256(link) });
-        } else throw new Error(`${path} is neither a file, a directory nor a symlink`);
-      }
-    };
-    await walk(WORKSPACE);
-    return manifestOf(entries);
+    return await manifestIn(this.#client, this.#run, this.#machine(machine), WORKSPACE, AS_ROOT);
   }
 
   async cleanup(): Promise<CleanupReceipt> {
