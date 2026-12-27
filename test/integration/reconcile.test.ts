@@ -33,8 +33,8 @@ async function watched(t: TestContext) {
   const sightings = new Sightings(join(directory, "reconcile.db"));
   t.after(() => sightings.close());
   const pathOf = (run: string) => join(directory, `${run}.jsonl`);
-  const run = (id: string, expires?: string) =>
-    new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", runId: id, ...QUICK, ...(expires === undefined ? {} : { expires }), journal: fileJournal(pathOf(id), { run: id, apiSha256: SHA, build: "made-up", process: thisProcess() }) });
+  const run = (id: string, expires?: string, callMs: number = QUICK.callMs) =>
+    new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", runId: id, ...QUICK, callMs, ...(expires === undefined ? {} : { expires }), journal: fileJournal(pathOf(id), { run: id, apiSha256: SHA, build: "made-up", process: thisProcess() }) });
   const look = async (more: Partial<ReconcileOptions> = {}) =>
     await reconcile({ client: cluster.client, calls: new Calls({ callMs: 400, retryMs: 0 }), journals: directory, apiSha256: SHA, sightings, holder: "one", ...more });
   /** Everything of a look, in as few words as tell two apart. */
@@ -108,9 +108,14 @@ describe("a look at what is left", () => {
     // It is still so a day later: time shows nothing.
     assert.equal((await look({ now: () => new Date(Date.now() + 24 * 3600_000) })).outstanding.length, 1);
 
-    const over = run("over");
+    // The following healthy run tests reconciliation, not RPC deadlines. Allow time for gRPC
+    // scheduling on a shared CI runner; the deliberately unheard call above keeps QUICK.
+    const beforeOver = await inventory(client);
+    const over = run("over", undefined, 3_000);
     const machine = await over.boot("source", DEFAULT_IMAGE, COMMAND);
-    assert.deepEqual((await over.cleanup()).left, []);
+    const cleaned = await over.cleanup();
+    assert.deepEqual([cleaned.removed.length, cleaned.left], [3, []]);
+    assert.deepEqual(await inventory(client), beforeOver, "only the healthy run's three resources have gone");
     await note(pathOf("over"), { closed: true });
     await client.network.create({ name: "forklab-source-net", labels: over.labels });
     assert.ok((await seen()).includes("over network not-in-journal"));
