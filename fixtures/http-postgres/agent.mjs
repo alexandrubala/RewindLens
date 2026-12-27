@@ -14,8 +14,8 @@
 // waiting at a gate holds. Anything else, such as an application that hangs, ends in an error and never in a finding. So does
 // a wait of which it cannot be told whose it is: `attribute` below says when it can.
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -240,6 +240,53 @@ async function toEnd(command, { input = "", env, timeoutMs, user }) {
 
 /** The kernel's own word for when a process started. Another process with the same number has another one. */
 const startOf = (pid) => Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1).split(" ")[19]);
+
+/**
+ * What the kernel has of how this process was started. It is taken first of all: later its command reads as its title, and its
+ * variables can be opened by nobody who has not every right. What was opened before stays open, and no program started here gets it.
+ */
+const startedWith = () => {
+  const line = readFileSync("/proc/self/cmdline");
+  return { environ: openSync("/proc/self/environ", "r"), command: createHash("sha256").update(line.subarray(line.indexOf(0) + 1)).digest("hex"), start: startOf("self") };
+};
+
+/** All of a file that is open, from its beginning, as it is now. */
+function wholeOf(file) {
+  const chunks = [];
+  for (let size = 0; ; ) {
+    const chunk = Buffer.alloc(16 * 1024);
+    const read = readSync(file, chunk, 0, chunk.length, size);
+    if (read === 0) return Buffer.concat(chunks).toString("utf8");
+    chunks.push(chunk.subarray(0, read));
+    size += read;
+  }
+}
+
+/** Reads what is asked about the variables of this process: the one value of each that is known, and the form of what a system may give besides. */
+export function variablesAsked(text) {
+  let asked;
+  try {
+    asked = JSON.parse(text);
+  } catch {}
+  const areTexts = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((each) => typeof each === "string");
+  if (typeof asked?.nonce !== "string" || !/^[\w-]{1,100}$/.test(asked.nonce) || !areTexts(asked.exact) || !areTexts(asked.forms)) throw new Error("this is no question about variables");
+  return { nonce: asked.nonce, exact: asked.exact, forms: Object.fromEntries(Object.entries(asked.forms).map(([name, form]) => [name, new RegExp(form)])) };
+}
+
+/**
+ * Which variables of this process are not as they should be, of those it was started with and of those it has now. It says names, and
+ * never a value. A name that is not of the form that programs use could be anything, and is only counted.
+ */
+export function strangersIn({ exact, forms }, started, now) {
+  const pairs = new Set([...started.split("\0").filter((pair) => pair !== ""), ...Object.entries(now).map(([name, value]) => `${name}=${value}`)]);
+  const found = [...pairs].flatMap((pair) => {
+    const at = pair.indexOf("=");
+    const [name, value] = at < 0 ? ["", ""] : [pair.slice(0, at), pair.slice(at + 1)];
+    if (Object.hasOwn(exact, name) ? exact[name] === value : Object.hasOwn(forms, name) && forms[name].test(value)) return [];
+    return [{ name: /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? name : "", known: Object.hasOwn(exact, name) || Object.hasOwn(forms, name) }];
+  });
+  return { count: found.length, some: found.slice(0, 20) };
+}
 
 /** Makes the places for everything, each its owner's alone. Nothing of the application runs yet. */
 function settle({ postgres, agent, app }) {
@@ -674,8 +721,11 @@ COMMIT;`;
   };
 }
 
-/** Takes jobs, from whoever can enter the directory of the socket. */
-function serveJobs(agent, port) {
+/**
+ * Takes jobs, from whoever can enter the directory of the socket. The same can ask with which variables this process was started, at
+ * an address of its own. That reads and changes nothing, waits for no job, and no application can ask it.
+ */
+function serveJobs(agent, port, born) {
   const server = createServer(async (asked, response) => {
     const answer = (code, value) => {
       const text = JSON.stringify(value);
@@ -685,6 +735,17 @@ function serveJobs(agent, port) {
     try {
       const text = await bodyOf(asked, MOST_JOB_BYTES);
       if (text === null) return answer(413, { error: `a job takes at most ${MOST_JOB_BYTES} bytes` });
+      if (asked.url === "/variables") {
+        let question;
+        try {
+          question = variablesAsked(text);
+        } catch {
+          return answer(400, { error: "this is no question about variables" });
+        }
+        const started = wholeOf(born.environ);
+        const named = started.split("\0").filter((pair) => pair.startsWith("HOSTNAME=")).length === 1;
+        return answer(200, { nonce: question.nonce, pid: process.pid, start: born.start, command: born.command, named, found: strangersIn(question, started, process.env) });
+      }
       let job;
       try {
         job = jobOf(text);
@@ -706,6 +767,7 @@ if (/^\d+$/.test(port ?? "") && source !== undefined) {
   process.on("SIGTERM", () => process.exit(0));
   process.umask(0o077);
   try {
+    const born = startedWith();
     if (process.getuid() !== 0) throw new Error("the machine's command has to start as root, to give the application a user of its own. The image must not name another user");
     const users = usersIn(readFileSync("/etc/passwd", "utf8"));
     // A machine that could not start its application answers all the same, and every answer says why.
@@ -714,7 +776,7 @@ if (/^\d+$/.test(port ?? "") && source !== undefined) {
       return { run: () => Promise.reject(new Error(`the machine has no application to ask: ${messageOf(error)}`)) };
     });
     giveUpRoot(users);
-    serveJobs(agent, port);
+    serveJobs(agent, port, born);
   } catch (error) {
     // Without its users there is nothing here that could be trusted to answer.
     console.error(messageOf(error));

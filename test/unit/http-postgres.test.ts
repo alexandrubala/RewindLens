@@ -16,7 +16,7 @@ import { ROOT, temporary } from "../support/index.ts";
 
 const SHOP = join(ROOT, "fixtures/incidents/orders");
 const written = () => JSON.parse(readFileSync(join(SHOP, "adapter.json"), "utf8"));
-const { accessRules, attribute, fill, jobOf, markOf, restingSessions, telling, usersIn } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
+const { accessRules, attribute, fill, jobOf, markOf, restingSessions, strangersIn, telling, usersIn, variablesAsked } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
 
 test("a configuration comes out as it was written, with the limits it left out", () => {
   const config = parseConfig(written());
@@ -247,6 +247,25 @@ describe("who may do what in a machine", () => {
       "pg_hba.conf": 'local all "postgres" peer map=rewind\nlocal "all" "all" peer map=rewind\nlocal "all" "rewind_probe" peer map=rewind\n',
       "pg_ident.conf": 'rewind "postgres" "postgres"\nrewind "rewind-app" "all"\nrewind "rewind" "rewind_probe"\n',
     });
+  });
+  test("of its own variables it says which are not as they should be, now or when it was started, by name and never by value", () => {
+    const asked = variablesAsked(JSON.stringify({ nonce: "n", exact: { PATH: "/bin", HOSTNAME: "one" }, forms: { HOME: "^/(?:root)?$" } }));
+    const say = (started: string, now = {}) => strangersIn(asked, started, now);
+    assert.deepEqual(say("PATH=/bin\0HOSTNAME=one\0HOME=/root\0", { PATH: "/bin", HOSTNAME: "one", HOME: "/" }), { count: 0, some: [] });
+    for (const [started, now, some] of [
+      ["PATH=/bin:/canary\0", {}, [{ name: "PATH", known: true }]],
+      ["PATH=/bin\0", { PATH: "/canary" }, [{ name: "PATH", known: true }]],
+      ["HOME=/canary\0", {}, [{ name: "HOME", known: true }]],
+      ["HOME=/root\n/canary\0", {}, [{ name: "HOME", known: true }]],
+      ["REGION=canary\0", { REGION: "canary" }, [{ name: "REGION", known: false }]],
+      ["", { REGION: "canary" }, [{ name: "REGION", known: false }]],
+      ["path=/bin\0", {}, [{ name: "path", known: false }]],
+      // Any of these could be a value: what is no name of a variable, and what has none.
+      ["a canary=1\0", {}, [{ name: "", known: false }]], ["canary\0", {}, [{ name: "", known: false }]], ["=canary\0", {}, [{ name: "", known: false }]],
+      ["toString=canary\0", {}, [{ name: "toString", known: false }]], ["__proto__=canary\0", {}, [{ name: "__proto__", known: false }]],
+    ] as [string, object, object[]][]) assert.deepEqual(say(started, now), { count: some.length, some }, JSON.stringify(started));
+    const many = say(Array.from({ length: 30 }, (_, index) => `V${index}=canary`).join("\0"));
+    assert.deepEqual([many.count, many.some.length], [30, 20]);
   });
   test("a job comes out with what belongs to it, and nothing else", () => {
     const job = { nonce: "n-1", events: [{ id: "a", action: "b", args: { c: 1 } }], patch: null, onInapplicable: "stop" };

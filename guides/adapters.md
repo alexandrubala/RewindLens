@@ -206,7 +206,8 @@ its own, and is root no more once the application is started.
   one role only: the application as its own, into its own database, and the agent as the one that looks.
 - **The application's role** is no superuser and owns only its own database. **The role that looks** is a member of `pg_monitor` and
   `pg_read_all_data`, sees rows whatever policy is on them, and can write nothing.
-- **Jobs** come in through a Unix socket in a directory that only the agent can enter. The application and the gates listen on
+- **Jobs** come in through a Unix socket in a directory that only the agent can enter. There the agent also says which variables it was
+  started with that nobody gave it, by name alone, since [nobody else may be able to see them](../SECURITY.md#what-is-not-protected). The application and the gates listen on
   127.0.0.1, and a gate takes nothing but a name and what was read.
 
 In local containers there is besides no network but loopback, no published port, a read-only file system, three capabilities that

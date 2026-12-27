@@ -27,7 +27,7 @@ const REFUSED: Readonly<Record<string, string | RegExp>> = {
   "list-the-control-directory": "EACCES", "list-the-database-files": "EACCES", "read-a-database-file": "EACCES", "read-the-access-rules": "EACCES", "list-what-there-is": "EACCES",
   "add-to-what-there-is": "EACCES", "move-the-socket": "EACCES", "remove-the-socket": "EACCES",
   "change-its-own-code": "EACCES", "add-to-its-own-code": "EACCES", "swap-its-packages": "EACCES",
-  "read-the-agents-memory": "EACCES", "read-the-agents-environment": "EACCES", "signal-the-agent": "EPERM", "signal-the-server": "EPERM",
+  "read-the-agents-memory": "EACCES", "read-the-agents-environment": "EACCES", "read-the-agents-files": "EACCES", "ask-for-the-agents-variables": "EACCES", "answer-in-the-agents-place": "EACCES", "signal-the-agent": "EPERM", "signal-the-server": "EPERM",
   // 42501: PostgreSQL's code for a right that is missing.
   "run-a-program-as-the-server": "42501", "read-a-file-as-the-server": "42501", "take-the-oracles-role": "42501", "take-the-servers-role": "42501",
   "make-itself-the-server": "42501", "change-the-oracles-role": "42501", "change-the-server": "42501",

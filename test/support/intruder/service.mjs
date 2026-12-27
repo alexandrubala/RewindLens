@@ -1,7 +1,7 @@
 // SYNTHETIC. An application that tries to get at what is not its own. Nothing it tries does any harm where it works: it looks,
 // it asks for a right, or it writes a file in a machine that is thrown away. It answers with what came of it, and the test
 // decides what should have.
-import { lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import pg from "pg";
@@ -73,6 +73,12 @@ const tries = {
   "read-the-agents-memory": () => openSync(`/proc/${AGENT}/mem`, "r"),
   "read-the-agents-environment": () => readFileSync(`/proc/${AGENT}/environ`, "utf8"),
   "read-the-agents-command": () => readFileSync(`/proc/${AGENT}/cmdline`, "utf8").replaceAll("\0", " ").trim(),
+  "read-the-agents-files": () => readdirSync(`/proc/${AGENT}/fd`),
+  "ask-for-the-agents-variables": () => post({ socketPath: `${HOME}/control/agent.sock`, path: "/variables" }, JSON.stringify({ nonce: "n", exact: {}, forms: {} })),
+  "answer-in-the-agents-place": () => new Promise((resolve, reject) => { const place = createServer(); place.on("error", reject).listen(`${HOME}/control/agent.sock`, () => place.close(() => resolve("listened"))); }),
+  "take-the-agents-title": () => (process.title = "rewind-agent"),
+  // Those of processes that it could have been given by whoever started it. One of them would be the agent's own variables.
+  "which-files-it-was-given": () => readdirSync("/proc/self/fd").flatMap((name) => { try { return [readlinkSync(`/proc/self/fd/${name}`)]; } catch { return []; } }).filter((path) => path.startsWith("/proc/") && !path.endsWith("/fd")),
   "signal-the-agent": () => process.kill(AGENT, 0),
   "signal-the-server": () => signalTheServer(),
   "run-a-program-as-the-server": () => sql("COPY (SELECT 1) TO PROGRAM 'true'"),

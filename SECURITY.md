@@ -53,8 +53,8 @@ root up for good as soon as the application is started, before that is sent a re
 root. In a container it has three of root's rights to do this with, `CHOWN`, `SETGID` and `SETUID`, and nobody can gain more. If
 the image lacks one of the users, or the command does not start as root, it says so and takes no job.
 
-[`test/support/intruder`](test/support/intruder) is an application that tries to get past this in 32 ways: it logs in as
-somebody else, sends jobs, reads the database's files and the agent's memory, changes its own code, takes other roles, asks the
+[`test/support/intruder`](test/support/intruder) is an application that tries to get past this in 35 ways: it logs in as
+somebody else, sends jobs, reads the database's files and the agent's memory, answers in the agent's place, changes its own code, takes other roles, asks the
 server to run a program, and calls out. [`test/postgres/intruder.test.ts`](test/postgres/intruder.test.ts) holds each try to the
 refusal of the kernel or of PostgreSQL, checks that the machine goes on as if nothing had been, and that such an application
 still works and can still be repaired. It runs in local containers.

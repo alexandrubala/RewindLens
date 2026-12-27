@@ -35,6 +35,8 @@ const REVIEWED: Readonly<Record<string, { readonly words: string; readonly guest
       "8b5f0199d93ce43c2c52e136542347192418465d729655d79a4637332cd788a4",
       // With an agent that knows which request waits in which session. What it says of the shop is the same.
       "3ce09451f0c40830b74093b2b572c0c68c90171b3be6a2277e0754857caff0a9",
+      // With an agent that is asked which of its variables nobody gave it, and names them without a value. What it says of the shop is the same.
+      "5da1f1ee4092f4682307e544a776873568954cc224ee7baad266c120723df5ab",
     ],
   },
 };
