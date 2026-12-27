@@ -1,4 +1,5 @@
-import type { RehearsalResult } from "../causal/diagnosis.ts";
+import { recount } from "../causal/recount.ts";
+import { FRESH_STARTS, TESTS, type RehearsalResult } from "../causal/rehearsal.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../causal/report.ts";
 import { sha256 } from "../core/canonical.ts";
 import { personalIn } from "../core/personal.ts";
@@ -14,8 +15,8 @@ const VERDICT = oneOf("reproduces", "clean", "other-failure", "invalid", "inconc
 const EVENTS = list(said("event"));
 const FAILURE = shape({ invariant: said("invariant"), subject: said("subject"), found: whole });
 const REASON = nullable(said("reason"));
-const REHEARSAL = shape({ pass: flag, reproduces: flag, failedChecks: list(said("check")), skipped: list(said("rehearsed event")), gaveAnAnswer: flag });
-const WITHOUT = shape({ verdict: VERDICT, reason: REASON, skipped: EVENTS });
+const REHEARSAL = shape({ pass: flag, reproduces: flag, failedChecks: list(said("check")), skipped: list(said("rehearsed event")), gaveAnAnswer: flag, runs: optional(count) });
+const WITHOUT = shape({ verdict: VERDICT, reason: REASON, skipped: EVENTS, runs: optional(count) });
 
 /**
  * All that a published diagnosis can hold, at every depth. A field that is not named here does not get out. A field that is
@@ -52,8 +53,8 @@ const PUBLICATION = shape({
   ),
   claim: oneOf("global-minimum", "1-minimal", "reproduces", "none"),
   timeline: nullable(list(shape({ id: said("event"), action: said("action"), applied: flag, why: nullable(said("refusal")), resumed: list(said("task")), notes: list(said("note")) }))),
-  freshStart: nullable(shape({ strict: shape({ verdict: VERDICT, reason: REASON }), lenient: WITHOUT, recorded: WITHOUT })),
-  unrepaired: nullable(shape({ sound: flag })),
+  freshStart: nullable(shape({ strict: shape({ verdict: VERDICT, reason: REASON, runs: optional(count) }), lenient: WITHOUT, recorded: WITHOUT })),
+  unrepaired: nullable(shape({ sound: flag, witness: optional(REHEARSAL), ordinary: optional(REHEARSAL), cleanRoom: optional(REHEARSAL) })),
   interventions: list(
     shape({
       id: said("repair"), title: said("repair title"), hypothesis: said("hypothesis"), provenance: said("provenance"), verdict: oneOf("fixes", "does-not-fix", "regression", "inconclusive"),
@@ -70,6 +71,8 @@ const PUBLICATION = shape({
       run: count, purpose: oneOf("baseline", "confirm", "reduce", "recheck", "exact", "reset", "intervention", "control"), removed: EVENTS, verdict: VERDICT, reason: REASON,
       // Which replays were on one branch, and which observed the same, by numbers that mean nothing outside this list. With them anybody can count the claims again.
       branch: optional(nullable(count)), observation: optional(nullable(count)),
+      // And what each rehearsal was of, so that the verdict on a repair can be made again from them as well.
+      rehearsal: optional(shape({ repair: nullable(said("repair")), test: oneOf(...TESTS, ...FRESH_STARTS), failedChecks: nullable(list(said("check"))), skipped: nullable(list(said("rehearsed event"))) })),
       broken: nullable(list(FAILURE)), startedAsCaptured: nullable(flag), ms: shape({ fork: nullable(millis), replay: nullable(millis), release: nullable(millis) }),
     }),
   ),
@@ -113,6 +116,8 @@ function readWhole(report: DiagnosisReport): Read {
   if (!isRunId(report.run?.id)) return refuse("its run has no usable id");
   if (report.run.live !== undefined && !isRunId(report.run.live.memoryProof.runId)) return refuse("its run has no usable smoke test");
   const { run, body, evidence, digest: source } = report;
+  const strict = body.settings.confidence !== undefined;
+  if (strict && recount(report).unfounded.length > 0) return refuse("the report claims what its own replays do not show");
   if (!body.cleanedUp || evidence.cleanup.left.length > 0) return refuse("the run left something behind, and its report names it");
   const { captured } = body;
   const { counterfactuals } = evidence;
@@ -124,6 +129,8 @@ function readWhole(report: DiagnosisReport): Read {
   };
   const [branches, observations] = [numbered(counterfactuals.map(({ branch }) => branch.id)), numbered(counterfactuals.map(({ fingerprint }) => fingerprint))];
   const rehearsal = ({ failedChecks, error, ...rest }: RehearsalResult) => ({ ...rest, failedChecks: failedChecks.map(({ id }) => id), gaveAnAnswer: error === null });
+  const { unrepaired } = body;
+  const replays = counterfactuals.map((each, index) => ({ ...each, branch: branches[index], observation: observations[index], rehearsal: each.rehearsal && { ...each.rehearsal, failedChecks: each.rehearsal.failedChecks?.map(({ id }) => id) ?? null } }));
 
   // What is worked out for the publication stands here. Whatever else a report has under these names, `PUBLICATION` takes or leaves.
   const reading = new Reading(wordsReadOf(body.incident.id));
@@ -136,6 +143,8 @@ function readWhole(report: DiagnosisReport): Read {
       smokeTest: run.live?.memoryProof.runId,
       captured: captured === null ? null : { ...captured, continuity: captured.continuity ?? [] },
       freshStart: body.reset,
+      // Up to version 6 only that they were sound got out. The published copies of those reports stay as they are.
+      unrepaired: unrepaired === null ? null : strict ? { sound: unrepaired.sound, witness: rehearsal(unrepaired.witness), ordinary: rehearsal(unrepaired.ordinary), cleanRoom: rehearsal(unrepaired.cleanRoom) } : { sound: unrepaired.sound },
       interventions: body.interventions.map((each) => ({ ...each, witness: rehearsal(each.witness), recorded: rehearsal(each.recorded), ordinary: rehearsal(each.ordinary), cleanRoom: rehearsal(each.cleanRoom) })),
       branches: {
         replays: counterfactuals.length,
@@ -148,7 +157,7 @@ function readWhole(report: DiagnosisReport): Read {
         removed: evidence.cleanup.removed.length,
         left: evidence.cleanup.left.length,
       },
-      replays: body.settings.confidence === undefined ? counterfactuals.map((each) => ({ ...each, branch: undefined })) : counterfactuals.map((each, index) => ({ ...each, branch: branches[index], observation: observations[index] })),
+      replays: strict ? replays : counterfactuals.map((each) => ({ ...each, branch: undefined, rehearsal: undefined })),
     },
     "",
     reading,

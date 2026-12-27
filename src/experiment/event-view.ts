@@ -2,7 +2,8 @@ import { canonicalJson } from "../core/canonical.ts";
 import { told, withheld, withoutForeign } from "../core/foreign.ts";
 import type { MeasuredReplay, Sample } from "../benchmark/sample.ts";
 import type { PreparedDisk } from "../benchmark/prepared.ts";
-import type { Counterfactual, InterventionResult, RehearsalResult, ResetResult } from "../causal/diagnosis.ts";
+import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
+import type { Rehearsed, RehearsalResult } from "../causal/rehearsal.ts";
 import type { Failure } from "../causal/trace.ts";
 import type { SmokeCheck } from "../live/smoke.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
@@ -93,8 +94,9 @@ const judged =
   <Data extends { readonly verdict: unknown; readonly reason: unknown }>(fields: Omit<Fields<Data>, "verdict" | "reason">): Rule =>
   (value) => shape<Data>({ ...fields, verdict: name, reason: maybe((value as Partial<Data> | null)?.verdict === "other-failure" ? unread : reason) } as unknown as Fields<Data>)(value);
 
-const rehearsal = shape<RehearsalResult>({ pass: flag, reproduces: flag, failedChecks: list(check), skipped: list(name), error: maybe(reason) });
-const reset = judged<ResetResult["lenient"]>({ skipped: list(name) });
+const rehearsal = shape<RehearsalResult>({ pass: flag, reproduces: flag, failedChecks: list(check), skipped: list(name), error: maybe(reason), runs: number });
+const rehearsed = shape<Rehearsed>({ repair: maybe(name), test: name, failedChecks: maybe(list(check)), skipped: maybe(list(name)) });
+const reset = judged<ResetResult["lenient"]>({ skipped: list(name), runs: number });
 const timing = shape<EventData["operation.timed"]>({ operation: name, ms: number });
 const replay = judged<MeasuredReplay>({ selection: number, fingerprint: maybe(drawn), asPlanned: flag, branch, instance: maybe(drawn), ms: each(maybe(number)), cleanup: receipt });
 const pin = maybe(shape<{ on: number; workers: number }>({ on: number, workers: number }));
@@ -146,11 +148,11 @@ const RULES: { readonly [Type in EventType]: Rule } = {
   }),
   "source.warmed": shape<EventData["source.warmed"]>({ branch: name, instance: drawn, fingerprint: drawn, suspended: list(theirs) }),
   "counterfactual.finished": judged<Counterfactual>({
-    run: number, purpose: name, removed: list(name), kept: list(name), broken: maybe(list(failure)), seed: number, branch, instance: maybe(drawn), startedAsCaptured: maybe(flag), continuity: drawn, fingerprint: maybe(drawn),
+    run: number, purpose: name, rehearsal: rehearsed, removed: list(name), kept: list(name), broken: maybe(list(failure)), seed: number, branch, instance: maybe(drawn), startedAsCaptured: maybe(flag), continuity: drawn, fingerprint: maybe(drawn),
     ms: each(maybe(number)), cleanup: receipt,
   }),
   "trace.reduced": shape<EventData["trace.reduced"]>({ by: name, from: number, to: list(name) }),
-  "reset.finished": shape<ResetResult>({ strict: judged<ResetResult["strict"]>({}), lenient: reset, recorded: reset }),
+  "reset.finished": shape<ResetResult>({ strict: judged<ResetResult["strict"]>({ runs: number }), lenient: reset, recorded: reset }),
   "intervention.judged": shape<InterventionResult>({
     id: name, title: name, hypothesis: name, provenance: name, patchedSha256: drawn, verdict: name, witness: rehearsal, recorded: rehearsal, ordinary: rehearsal, cleanRoom: rehearsal,
   }),

@@ -182,6 +182,12 @@ describe("what gets out of a report", () => {
     }), /each on a fork of its own/);
     refuses(checkout(({ evidence }) => (evidence.counterfactuals = evidence.counterfactuals.filter(({ kept }: Any) => kept.join(" ") !== "e03 e06"))), /no replay for a deletion/);
     refuses(checkout(({ body }) => (body.interventions[1].verdict = "fixes")), /does not follow from its tests/);
+    // A repair, a control and a fresh start need their second replay as well, and it has to show the same.
+    for (const purpose of ["intervention", "control", "reset"]) {
+      const last = ({ evidence }: Any) => evidence.counterfactuals.findLast((row: Any) => row.purpose === purpose);
+      refuses(checkout((report) => (last(report).fingerprint = "0".repeat(64))), /claims what its replays do not show/);
+      refuses(checkout((report) => (report.evidence.counterfactuals = report.evidence.counterfactuals.filter((row: Any) => row !== last(report)))), /claims what its replays do not show/);
+    }
     refuses(checkout(({ body }) => (body.problems = ["something"])), /did not reach a diagnosis/);
     refuses(checkout(({ evidence }) => evidence.cleanup.left.push({ id: "x", why: "y" })), /left something on the cluster/);
     refuses(checkout(({ body }) => (body.isolation.sourceUnchanged = false)), /stayed apart/);

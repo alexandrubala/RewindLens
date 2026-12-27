@@ -2,7 +2,8 @@ import { digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import { signerOf, type RunInfo } from "../experiment/report.ts";
 import { recount } from "./recount.ts";
-import { describeFailure, titleOf, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
+import { describeFailure, titleOf, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence } from "./diagnosis.ts";
+import type { RehearsalResult } from "./rehearsal.ts";
 
 export interface DiagnosisReport {
   readonly run: RunInfo;
@@ -88,6 +89,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
     for (const each of body.interventions) {
       out.push(`  ${each.id.padEnd(width)}  ${cell(each.witness)} ${cell(each.recorded)} ${cell(each.ordinary)} ${cell(each.cleanRoom)}  ${each.verdict.toUpperCase()}`);
     }
+    if (body.settings.confidence === "strict") out.push(`  Each pass or FAIL is ${body.settings.confirmRuns} replays that agreed. One that has none is an error, and leaves its repair without a verdict`);
   }
   out.push(
     "",
@@ -112,7 +114,7 @@ function confidenceLines(report: DiagnosisReport): string[] {
   const { search, settings } = report.body;
   const exact = search?.exact ?? null;
   if (settings.confidence !== "strict" || exact?.lengths === undefined) return [];
-  const { answers } = recount(report);
+  const { answers, rehearsals } = recount(report);
   const missing = exact.missing ?? [];
   return [
     "",
@@ -121,6 +123,7 @@ function confidenceLines(report: DiagnosisReport): string[] {
     ...missing.slice(0, MOST_SHOWN).map((why) => `  NO ANSWER  ${why}`),
     ...(missing.length > MOST_SHOWN ? [`  NO ANSWER  and ${missing.length - MOST_SHOWN} more, which are in the report`] : []),
     `  ${plural(answers.replays, "replay")} with an answer, on ${plural(answers.branches, "fork")}, of ${plural(answers.selections, "different selection")}`,
+    `  ${rehearsals!.shown} of ${plural(rehearsals!.asked, "rehearsal")} confirmed as well, by ${plural(rehearsals!.replays, "replay")}: the repairs, the same without one, and the fresh starts`,
   ];
 }
 const MOST_SHOWN = 5;
@@ -148,7 +151,8 @@ export function counterfactualTable({ run, body, evidence }: DiagnosisReport): s
   const row = (each: Counterfactual) =>
     [
       each.run,
-      each.purpose,
+      // Which repair, and which of its tests. Only a strict report says it.
+      each.rehearsal === undefined ? each.purpose : `${each.purpose}: ${each.rehearsal.repair === null ? "" : `${each.rehearsal.repair}, `}${each.rehearsal.test}`,
       each.removed.join(" ") || "nothing",
       each.reason === null ? each.verdict : `${each.verdict}: ${each.reason}`,
       each.broken === null ? "not judged" : each.broken.map(describeFailure).join(", ") || "none",

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hPxPGSQqTO2ftwR+p58arQGEcFVil35pjUfACSj5DLk=' 'sha256-IawQ/4FCWbbbuRrwpJkRDZx44W6k+XsrGgtrPuyXzYU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wDFW7pGxi1paOyZmDwhMyz+6R/MHaI/bkXLzPuDBRG8=' 'sha256-kBxVNsgJKlU5NmGVl3l4Cte5hbfFEWLtDP5HennGHwc='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -332,10 +332,11 @@ const RewindModel = (() => {
     id: text, startedAt: text, durationMs: time, maxParallel: count, node: text, platform: text,
     live: optional(shape({ build: text, apiSha256: text, memoryProof: shape({ runId: text, digest: text, finishedAt: text }) })),
   });
-  const REHEARSAL = shape({ pass: flag, reproduces: flag, failedChecks: list(CHECK, 200), skipped: ids, error: nullable(text) });
+  const REHEARSAL = shape({ pass: flag, reproduces: flag, failedChecks: list(CHECK, 200), skipped: ids, error: nullable(text), runs: optional(count) });
+  const REHEARSED = shape({ repair: nullable(text), test: oneOf("witness", "recorded", "ordinary", "cleanRoom", "strict", "lenient"), failedChecks: nullable(list(CHECK, 200)), skipped: nullable(ids) });
   const STEP = shape({ id: text, action: text, applied: flag, why: nullable(text), resumed: list(text), notes: list(text) });
   const BRANCH = shape({ name: text, id: nullable(text), disk: nullable(text) });
-  const RESET = { verdict: VERDICT, reason: nullable(text) };
+  const RESET = { verdict: VERDICT, reason: nullable(text), runs: optional(count) };
   const report = (body, evidence) => shape({ run: RUN, digest, body, evidenceDigest: digest, evidence });
 
   const DIAGNOSIS = report(
@@ -365,7 +366,7 @@ const RewindModel = (() => {
     shape({
       sourceInstance: nullable(text), remembered: count, mostBranchesAtOnce: count, cleanup: RECEIPT,
       counterfactuals: list(shape({
-        run: count, purpose: oneOf(...SEARCHES, "reset", "intervention", "control"), removed: ids, kept: ids, verdict: VERDICT, reason: nullable(text),
+        run: count, purpose: oneOf(...SEARCHES, "reset", "intervention", "control"), rehearsal: optional(REHEARSED), removed: ids, kept: ids, verdict: VERDICT, reason: nullable(text),
         broken: nullable(list(FAILURE)), seed: count, branch: BRANCH, instance: nullable(text), startedAsCaptured: nullable(flag), fingerprint: nullable(text),
         ms: shape({ fork: nullable(time), replay: nullable(time), release: nullable(time) }), cleanup: RECEIPT,
       })),
@@ -433,6 +434,10 @@ const RewindModel = (() => {
     search?.reductions.forEach(({ to }, index) => isPart(to, `reduction ${index + 1}`));
     search?.oneMinimal.deletions.forEach(({ kept, event }) => isPart(kept, `the deletion of ${event}`));
     for (const { purpose, kept, run } of evidence.counterfactuals) if (SEARCHES.includes(purpose)) isPart(kept, `replay ${run}`);
+    if (settings.confidence === "strict") {
+      const [unfounded] = rehearsalsOf(found).unfounded;
+      if (unfounded !== undefined) fail("the report", `claims what its own replays do not show: ${unfounded}`);
+    }
   }
   function checkBenchmark(found) {
     const { body, evidence } = found;
@@ -557,6 +562,76 @@ const RewindModel = (() => {
     return { needed, least, shorter, none: shorter !== null && shorter.answered === shorter.admissible && shorter.reproduced === 0 };
   }
 
+  const TESTS = ["witness", "recorded", "ordinary", "cleanRoom"];
+  /**
+   * Makes the verdicts of a strict report on its repairs again, from the replays in the file. Each answer needs enough of them that agree in
+   * everything, with the right events, from the right beginning, and on branches that nothing else ran on. Before version 7 each had one replay.
+   */
+  function rehearsalsOf({ body, evidence }) {
+    const { interventions, unrepaired, reset, settings, trace, search } = body;
+    const unfounded = [];
+    const hold = (what, holds) => holds || unfounded.push(what);
+    const same = (a, b) => canonicalJson(a) === canonicalJson(b);
+    const answered = evidence.counterfactuals.filter(({ verdict }) => verdict !== "inconclusive");
+    const branches = new Set(answered.map(({ branch }) => branch.id));
+    hold("every replay with an answer had a branch of its own", !branches.has(null) && branches.size === answered.length);
+    const rows = evidence.counterfactuals.filter(({ purpose }) => !SEARCHES.includes(purpose));
+    const seen = new Set();
+    const of = (purpose, repair, test) => rows.filter((row) => row.purpose === purpose && row.rehearsal !== undefined && row.rehearsal.repair === repair && row.rehearsal.test === test);
+    const eventsOf = (test) => (test === "recorded" ? trace.events.map(({ id }) => id) : test === "ordinary" || test === "cleanRoom" ? (of("control", null, test)[0]?.kept ?? null) : (search?.witness ?? null));
+    let [asked, shown] = [0, 0];
+    const shownBy = (purpose, repair, test) => {
+      const mine = of(purpose, repair, test);
+      for (const row of mine) seen.add(row);
+      asked++;
+      const [first] = mine;
+      const judged = purpose !== "reset";
+      const events = eventsOf(test);
+      const all = ({ verdict, fingerprint, rehearsal: { failedChecks, skipped } }) => [verdict, fingerprint, failedChecks, skipped];
+      const whole = mine.length >= settings.confirmRuns && events !== null && mine.every((row) =>
+        row.verdict !== "inconclusive" && row.fingerprint !== null && same(row.kept, events) && row.startedAsCaptured === (judged && test !== "cleanRoom") &&
+        row.rehearsal.skipped !== null && (row.rehearsal.failedChecks !== null) === judged && (row.rehearsal.failedChecks ?? []).every(({ pass }) => !pass) &&
+        (!judged || test !== "witness" || (row.rehearsal.failedChecks.length === 0) === (row.verdict === "clean")) && same(all(row), all(first)));
+      if (!whole) return null;
+      shown++;
+      return { verdict: first.verdict, reason: first.reason, failedChecks: first.rehearsal.failedChecks ?? [], skipped: first.rehearsal.skipped, runs: mine.length };
+    };
+    const follows = (purpose, repair, test, result) => {
+      const found = shownBy(purpose, repair, test);
+      if (result.error !== null) return !result.pass && !result.reproduces;
+      return found !== null && result.pass === (found.failedChecks.length === 0) && result.reproduces === (found.verdict === "reproduces") && same(result.failedChecks, found.failedChecks) && same(result.skipped, found.skipped) && result.runs === found.runs;
+    };
+    const verdictOf = ({ witness, recorded, ordinary, cleanRoom }) =>
+      [witness, recorded, ordinary, cleanRoom].some(({ error }) => error !== null) ? "inconclusive"
+        : witness.reproduces || recorded.reproduces ? "does-not-fix"
+        : !witness.pass || !recorded.pass || !ordinary.pass ? "regression"
+        : cleanRoom.pass ? "fixes" : "does-not-fix";
+    if (reset !== null) {
+      for (const test of ["strict", "lenient", "recorded"]) {
+        const { verdict, reason, runs, skipped } = reset[test];
+        const found = shownBy("reset", null, test);
+        hold(`on a fresh start: ${verdict}`, verdict === "inconclusive" || (found !== null && verdict === found.verdict && reason === found.reason && runs === found.runs && (skipped === undefined || same(skipped, found.skipped))));
+      }
+    }
+    if (unrepaired !== null) {
+      const { witness, ordinary, cleanRoom, sound } = unrepaired;
+      for (const test of ["witness", "ordinary", "cleanRoom"]) hold(`the rehearsal of ${test} without a repair`, follows("control", null, test, unrepaired[test]));
+      const fails = ({ pass, error }) => !pass && error === null;
+      hold("the rehearsals tell the unrepaired application from a repaired one", sound === (fails(witness) && witness.reproduces && ordinary.pass && fails(cleanRoom)));
+    }
+    hold("a repair is judged only after the rehearsals failed without one", interventions.length === 0 || (unrepaired?.sound === true && search?.witness != null));
+    hold("each repair stands there once", new Set(interventions.map(({ id }) => id)).size === interventions.length);
+    for (const tried of interventions) {
+      const founded = TESTS.map((test) => follows("intervention", tried.id, test, tried[test])).every(Boolean);
+      hold(`the repair ${tried.id}: ${tried.verdict}`, founded && tried.verdict === verdictOf(tried));
+    }
+    hold("every repair has a verdict", body.outcome !== "diagnosed" || (unrepaired?.sound === true && interventions.every(({ verdict }) => verdict !== "inconclusive")));
+    // A run that ended early can have replays of something that it says nothing about.
+    const untold = { reset: reset === null, control: unrepaired === null, intervention: interventions.length === 0 };
+    hold("every rehearsal says what it was of", rows.every((row) => seen.has(row) || (row.rehearsal !== undefined && untold[row.purpose] && body.outcome !== "diagnosed")));
+    return { asked, shown, unfounded };
+  }
+
   /** Repairs that one kind of test alone would have let through. */
   function letThrough({ body: { interventions } }) {
     const wrong = interventions.filter(({ verdict }) => verdict === "does-not-fix" || verdict === "regression");
@@ -621,7 +696,7 @@ const RewindModel = (() => {
   /** Makes characters visible that could turn text around or hide in it, so that a report reads as it is. */
   const visible = (value) => String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40(?=[\udc00-\udc7f])|(?<=\udb40)[\udc00-\udc7f]/g, (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
-  return Object.freeze({ MOST_BYTES, ReportError, sha256, canonicalJson, digestOf, read, origin, ask, stepsOf, recount, letThrough, distribution, timesOf, armsOf, comparisonOf, ticksTo, visible });
+  return Object.freeze({ MOST_BYTES, ReportError, sha256, canonicalJson, digestOf, read, origin, ask, stepsOf, recount, rehearsalsOf, letThrough, distribution, timesOf, armsOf, comparisonOf, ticksTo, visible });
 })();
 </script>
 <script id="app">
@@ -836,8 +911,9 @@ const RewindApp = (() => {
     }
 
     function repairs(report) {
-      const { interventions, trace } = report.body;
+      const { interventions, settings } = report.body;
       if (interventions.length === 0) return null;
+      const strict = settings.confidence === "strict";
       const tests = [["witness", "Shortest failing trace"], ["recorded", "Whole recording"], ["ordinary", "Ordinary business"], ["cleanRoom", "Test on a fresh start"]];
       const detail = h("div", { class: "detail" });
       const cells = [];
@@ -851,7 +927,8 @@ const RewindApp = (() => {
           result.error !== null ? h("p", null, `It could not be judged: ${result.error}`)
             : result.pass ? h("p", null, "All checks passed.")
             : h("ul", { class: "plain" }, result.failedChecks.map(({ id, expected, actual }) => h("li", null, mono(id), ": expected ", mono(brief(expected)), ", found ", mono(brief(actual))))),
-          result.skipped.length > 0 && h("p", { class: "muted" }, `Could not happen any more: ${result.skipped.join(" ")}`));
+          result.skipped.length > 0 && h("p", { class: "muted" }, `Could not happen any more: ${result.skipped.join(" ")}`),
+          strict && h("p", { class: "muted" }, result.error === null ? `${plural(result.runs, "replay")} showed this and agreed in everything, each on a branch of its own.` : `${plural(result.runs, "replay")} gave an answer, and ${settings.confirmRuns} have to agree.`));
       };
       const rows = interventions.map((repair) => h("tr", null,
         h("th", { scope: "row" }, repair.title, h("br"), mono(repair.id)),
@@ -870,7 +947,10 @@ const RewindApp = (() => {
         h("header", null, h("h2", { id: "repairs-title" }, "Which repair holds"),
           h("p", null, "Each repair was put into the running program at that moment, without a restart, and tried four ways."),
           byCleanTest.length > 0 && h("p", null, "A test on a fresh start alone would have let through ", byCleanTest.flatMap((id, index) => [index > 0 && " and ", mono(id)]), "."),
-          byRecording.length > 0 && h("p", null, "The recording alone would have let through ", byRecording.flatMap((id, index) => [index > 0 && " and ", mono(id)]), ".")),
+          byRecording.length > 0 && h("p", null, "The recording alone would have let through ", byRecording.flatMap((id, index) => [index > 0 && " and ", mono(id)]), "."),
+          h("p", { class: "muted" }, strict
+            ? `Counted again on this page: ${M.rehearsalsOf(report).shown} of ${plural(M.rehearsalsOf(report).asked, "rehearsal")}, of the repairs, of the same without a repair and of fresh starts, are shown by at least ${settings.confirmRuns} replays that agree. A repair has a verdict only when all four of its tests are. That is no probability.`
+            : "Each of these tests is one replay. A repair that works only now and then could have passed here.")),
         scroll("The repairs and their tests", table({ class: "repairs" }, `${interventions.every(({ provenance }) => provenance === "fixture") ? "Fixtures: these repairs were written in advance, with the bug known." : `Origin of the repairs, by the report: ${[...new Set(interventions.map(({ provenance }) => provenance))].join(", ")}.`} Choose a cell for its checks.`, ["Repair", ...tests.map(([, title]) => title), "Verdict"], rows)),
         detail);
     }
@@ -962,7 +1042,7 @@ const RewindApp = (() => {
         for (const each of buttons) each.chip.setAttribute("aria-pressed", String(each.purpose === purpose));
         more.hidden = rows.length <= count;
         fill(body, rows.slice(0, count).map((row) => h("tr", null,
-          h("td", { class: "num" }, row.run), h("td", null, PURPOSES[row.purpose]), h("td", null, h("span", { class: "mono wide" }, row.kept.join(" ") || "none")),
+          h("td", { class: "num" }, row.run), h("td", null, PURPOSES[row.purpose], row.rehearsal?.repair && h("br"), row.rehearsal?.repair && mono(row.rehearsal.repair)), h("td", null, h("span", { class: "mono wide" }, row.kept.join(" ") || "none")),
           h("td", null, tag(row.verdict), row.reason !== null && h("div", { class: "muted" }, row.reason)),
           h("td", null, mono(row.branch.id ?? row.branch.name), row.branch.disk !== null && [" ", mono(row.branch.disk)]), h("td", null, mono(row.instance ?? "none")), h("td", null, mono(row.fingerprint?.slice(0, 12) ?? "none")),
           h("td", { class: "num" }, `${ms(row.ms.fork)} / ${ms(row.ms.replay)} / ${ms(row.ms.release)}`),

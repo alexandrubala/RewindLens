@@ -177,9 +177,9 @@ describe("the whole of a diagnosis", { concurrency: 2 }, () => {
     const of = (rows: any[], ...kept: string[]) => rows.filter((row) => row.kept.join() === kept.join() && ["baseline", "confirm", "reduce", "recheck", "exact"].includes(row.purpose));
     assert.deepEqual(spoiled((rows) => (of(rows, "e05")[1].fingerprint = "another")), ["no shorter trace gives the failure"]);
     assert.deepEqual(spoiled((rows) => (of(rows, "e05")[1].verdict = "inconclusive")), ["no shorter trace gives the failure"]);
-    assert.deepEqual(spoiled((rows) => (of(rows, "e05")[1].branch.id = of(rows, "e05")[0].branch.id)), ["no shorter trace gives the failure"], "one branch twice is one replay heard twice");
+    assert.deepEqual(spoiled((rows) => (of(rows, "e05")[1].branch.id = of(rows, "e05")[0].branch.id)), ["every replay with an answer had a branch of its own", "no shorter trace gives the failure"], "one branch twice is one replay heard twice");
     assert.deepEqual(spoiled((rows) => (of(rows, "e05")[1].startedAsCaptured = false)), ["no shorter trace gives the failure"]);
-    assert.deepEqual(spoiled((rows) => (of(rows)[0].branch.id = null)), ["the captured state alone is clean", "no shorter trace gives the failure"]);
+    assert.deepEqual(spoiled((rows) => (of(rows)[0].branch.id = null)), ["every replay with an answer had a branch of its own", "the captured state alone is clean", "no shorter trace gives the failure"]);
     assert.match(spoiled((rows) => of(rows, "e03", "e06", "e09").slice(1).forEach((row) => (row.verdict = "inconclusive"))).join(), /the witness gives the failure/);
     assert.match(spoiled((rows) => of(rows, "e03", "e06").forEach((row) => (row.verdict = "reproduces"))).join(), /without e09 there is no failure/);
   });

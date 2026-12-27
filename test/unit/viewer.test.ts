@@ -267,10 +267,13 @@ describe("text that would like to be more than text", () => {
 
   test("whatever a report says is shown as it is written, in no element, attribute or link of its own", () => {
     // Every text of the report that has no fixed meaning, names of args included.
-    const fixed = new Set(["schema", "kind", "forks", "claim", "outcome", "verdict", "purpose", "by", "arm", "confidence", "provenance", "fullTrace"]);
+    const fixed = new Set(["schema", "kind", "forks", "claim", "outcome", "verdict", "purpose", "by", "arm", "confidence", "provenance", "fullTrace", "test"]);
     let count = 0;
+    // The same text becomes the same one wherever it stands. The page counts again what belongs together, by the names in the report.
+    const numbers = new Map<string, number>();
+    const numberOf = (text: string) => numbers.get(text) ?? (numbers.set(text, numbers.size + 1), numbers.size);
     const poison = (value: Any, key: string): Any => {
-      if (typeof value === "string") return fixed.has(key) || /^([0-9a-f]{64}|e\d\d|s\d+)$/.test(value) ? value : `${HOSTILE}${++count}`;
+      if (typeof value === "string") return fixed.has(key) || /^([0-9a-f]{64}|e\d\d|s\d+)$/.test(value) ? value : (count++, `${HOSTILE}${numberOf(value)}`);
       if (Array.isArray(value)) return value.map((each) => poison(each, key));
       if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([name, each]) => [key === "args" ? `${HOSTILE}${name}` : name, poison(each, name)]));
       return value;

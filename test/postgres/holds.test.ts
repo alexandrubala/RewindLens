@@ -37,6 +37,8 @@ test("strict and exact: 49 shorter traces ruled out by two replays each, and eve
   const counted = recount({ body, evidence });
   assert.deepEqual([counted.unfounded, counted.shorter], [[], { possible: 49, ruledOut: 49, replays: 98 }]);
   assert.equal(counted.answers.branches, counted.answers.replays);
+  // Five repairs with four tests, three of those without a repair, and three fresh starts: each twice, on a database of its own every time.
+  assert.deepEqual([counted.rehearsals, evidence.rehearsals], [{ asked: 26, shown: 26, replays: 52 }, 52]);
   const byId = new Map(trace.events.map((event) => [event.id, event]));
   for (const { purpose, kept, verdict } of evidence.counterfactuals.filter((each) => ["baseline", "confirm", "reduce", "recheck", "exact"].includes(each.purpose))) {
     assert.equal(verdict, byHand(kept.map((id) => byId.get(id)!)), `${purpose} of ${kept.join(" ") || "nothing"}`);

@@ -8,6 +8,7 @@ import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import { assertFits, tasksAdapter } from "./adapter.ts";
 import { withinTime } from "./bounded-lab.ts";
 import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab, type Replayed, type ReplayedStep } from "./lab.ts";
+import { confirmed, CONTROLS, repairVerdict, tellsApart, TESTS, type FreshStart, type RehearsalResult, type Rehearsed, type RepairVerdict, type Shown, type Test } from "./rehearsal.ts";
 import { CONFIRMATIONS, search, type Attempt, type Confidence, type Phase, type SearchResult, type Verdict } from "./search.ts";
 import type { Failure, Trace, TraceEvent } from "./trace.ts";
 
@@ -15,6 +16,8 @@ import type { Failure, Trace, TraceEvent } from "./trace.ts";
 export interface Counterfactual {
   readonly run: number;
   readonly purpose: Phase | "reset" | "intervention" | "control";
+  /** Of a fresh start, a control or a repair in a strict diagnosis. The others do not say which one it was. */
+  readonly rehearsal?: Rehearsed;
   readonly removed: readonly string[];
   readonly kept: readonly string[];
   readonly verdict: Verdict;
@@ -34,23 +37,14 @@ export interface Counterfactual {
   readonly cleanup: CleanupReceipt;
 }
 
+/** `runs` as in `RehearsalResult`: only a strict diagnosis has it. */
 export interface ResetResult {
   /** A new process that was never warmed up. */
-  readonly strict: { readonly verdict: Verdict; readonly reason: string | null };
+  readonly strict: { readonly verdict: Verdict; readonly reason: string | null; readonly runs?: number };
   /** The same, leaving out what cannot happen there. */
-  readonly lenient: { readonly verdict: Verdict; readonly reason: string | null; readonly skipped: readonly string[] };
+  readonly lenient: { readonly verdict: Verdict; readonly reason: string | null; readonly skipped: readonly string[]; readonly runs?: number };
   /** The whole recording there, again leaving out what cannot happen. */
-  readonly recorded: { readonly verdict: Verdict; readonly reason: string | null; readonly skipped: readonly string[] };
-}
-
-export interface RehearsalResult {
-  readonly pass: boolean;
-  /** Whether the declared failure itself happened. Other things can be wrong without it. */
-  readonly reproduces: boolean;
-  readonly failedChecks: readonly Check[];
-  /** Events that could not happen any more, which a repair may well cause. */
-  readonly skipped: readonly string[];
-  readonly error: string | null;
+  readonly recorded: { readonly verdict: Verdict; readonly reason: string | null; readonly skipped: readonly string[]; readonly runs?: number };
 }
 
 export interface InterventionResult {
@@ -59,7 +53,7 @@ export interface InterventionResult {
   readonly hypothesis: string;
   readonly provenance: Intervention["provenance"] | "none";
   readonly patchedSha256: string;
-  readonly verdict: "fixes" | "does-not-fix" | "regression" | "inconclusive";
+  readonly verdict: RepairVerdict;
   readonly witness: RehearsalResult;
   readonly recorded: RehearsalResult;
   readonly ordinary: RehearsalResult;
@@ -74,7 +68,10 @@ export interface DiagnosisBody {
   readonly incident: { readonly id: string; readonly title: string; readonly synthetic: boolean; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string; readonly adapter?: string };
   readonly trace: Trace;
   readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[]; readonly continuity?: readonly string[] } | null;
-  /** `confidence` stands only in an exact diagnosis whose shorter traces were confirmed like every other claim. Reports up to version 6 have none: they replayed those once. */
+  /**
+   * `confidence` stands only in an exact diagnosis in which everything was confirmed: every shorter trace, and every rehearsal with
+   * a repair, without one and on a fresh start. Reports up to version 6 have none, nor has one that is not exact: they replayed those once.
+   */
   readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean; readonly confidence?: "strict" };
   readonly search: Omit<SearchResult, "runs" | "charged" | "remembered"> | null;
   /** The strongest thing that was shown of the witness. */
@@ -167,6 +164,9 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   let mostAtOnce = 0;
   let count = 0;
   let rehearsals = 0;
+  /** What a report says of its confidence, it says of all that is in it. */
+  const strict = options.exact && confidence === "strict";
+  const times = strict ? confirmRuns : 1;
   /** Every branch there was. Two replays on one and the same would be one witness heard twice, and confirm nothing. */
   const used = new Set<string>();
 
@@ -177,10 +177,10 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
   /** Runs `work` on a branch of its own, and removes the branch before anything else goes on, whatever happened. */
   const onBranch = async (
-    about: Pick<Counterfactual, "purpose" | "removed" | "kept">,
+    { of, ...about }: Pick<Counterfactual, "purpose" | "removed" | "kept"> & { readonly of?: Pick<Rehearsed, "repair" | "test"> },
     open: (name: string) => Promise<Branch>,
-    work: (branch: Branch) => Promise<{ replayed: Replayed; attempt: Attempt; broken: readonly Failure[] | null; startedAsCaptured: boolean | null }>,
-  ): Promise<{ replayed: Replayed | null; attempt: Attempt }> => {
+    work: (branch: Branch) => Promise<{ replayed: Replayed; attempt: Attempt; broken: readonly Failure[] | null; startedAsCaptured: boolean | null; failedChecks?: readonly Check[] | null }>,
+  ): Promise<{ replayed: Replayed | null } & Shown> => {
     signal.throwIfAborted();
     if (isRehearsal(about)) {
       if (rehearsals >= maxRehearsals) {
@@ -220,9 +220,12 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     ms.release = lap();
     atOnce--;
     removed.push(...receipt.removed);
+    const answered = attempt.verdict !== "inconclusive";
+    const [failedChecks, skipped] = [answered ? (done?.failedChecks ?? null) : null, answered ? skippedIn(done?.replayed ?? null) : null];
     const row: Counterfactual = {
       run,
       ...about,
+      ...(of === undefined || !strict ? {} : { rehearsal: { ...of, failedChecks, skipped } }),
       verdict: attempt.verdict,
       reason: attempt.reason,
       broken: done?.broken ?? null,
@@ -238,7 +241,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     counterfactuals.push(row);
     emit("counterfactual.finished", row, name);
     if (receipt.left.length > 0) leak.abort(new Error(`${name} could not be removed, so no more branches were made: ${receipt.left[0]!.why}`));
-    return { replayed: done?.replayed ?? null, attempt };
+    return { replayed: done?.replayed ?? null, attempt, failedChecks, skipped };
   };
 
   const idsOf = (events: readonly TraceEvent[]) => events.map(({ id }) => id);
@@ -316,7 +319,10 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       emit("reset.finished", reset);
       if (found.oneMinimal.proven) {
         unrepaired = await rehearseUnrepaired(point, before, witness);
-        if (unrepaired.sound) interventions = await intervene(point, before, witness);
+        const { sound, ...controls } = unrepaired;
+        const open = CONTROLS.find((test) => controls[test].error !== null);
+        if (sound) interventions = await intervene(point, before, witness);
+        else if (strict && open !== undefined) problems.push(`the rehearsals without a repair could not be judged: ${controls[open].error}`);
         else problems.push("the rehearsals do not tell the unrepaired application from a repaired one, so no intervention was judged");
       }
     }
@@ -392,95 +398,112 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {
-    const attempt = async (events: readonly TraceEvent[], onInapplicable: "stop" | "skip") => {
-      deadline.throwIfOver();
-      const { replayed, attempt: shown } = await onBranch(
-        { purpose: "reset", removed: without(idsOf(events)), kept: idsOf(events) },
-        (name) => lab.start(name, incident.app),
-        async (branch) => {
-          const seen = await replay(lab, branch, { seed: trace.seed, events, patch: null, onInapplicable }, execTimeoutMs);
-          return { replayed: seen, startedAsCaptured: false, ...classify(incident, trace.failure, seen, onInapplicable === "skip") };
-        },
-      );
-      return { verdict: shown.verdict, reason: shown.reason, skipped: skippedIn(replayed) };
+    const attempt = async (test: FreshStart, events: readonly TraceEvent[], onInapplicable: "stop" | "skip") => {
+      let skipped: readonly string[] = [];
+      const { attempt: shown, runs } = await confirmed(times, async () => {
+        deadline.throwIfOver();
+        const once = await onBranch(
+          { purpose: "reset", removed: without(idsOf(events)), kept: idsOf(events), of: { repair: null, test } },
+          (name) => lab.start(name, incident.app),
+          async (branch) => {
+            const seen = await replay(lab, branch, { seed: trace.seed, events, patch: null, onInapplicable }, execTimeoutMs);
+            return { replayed: seen, startedAsCaptured: false, ...classify(incident, trace.failure, seen, onInapplicable === "skip") };
+          },
+        );
+        skipped = skippedIn(once.replayed);
+        return once;
+      });
+      return { verdict: shown.verdict, reason: shown.reason, skipped: strict && shown.verdict === "inconclusive" ? [] : skipped, ...(strict ? { runs } : {}) };
     };
-    const { verdict, reason } = await attempt(witness, "stop");
-    return { strict: { verdict, reason }, lenient: await attempt(witness, "skip"), recorded: await attempt(trace.events, "skip") };
+    const starts = [() => attempt("strict", witness, "stop"), () => attempt("lenient", witness, "skip"), () => attempt("recorded", trace.events, "skip")];
+    // They are twice as many when each is confirmed, and a machine takes its time to start.
+    const [first, lenient, recorded] = await mapLimit(starts, strict ? concurrency : 1, (start) => start());
+    const { skipped: _none, ...alone } = first!;
+    return { strict: alone, lenient: lenient!, recorded: recorded! };
   }
 
-  /** Plays events on a fork, or on a fresh start when there is no point, and has the books judged out here. */
+  /** Plays events on a fork, or on a fresh start when there is no point, and has the books judged out here. In a strict diagnosis more than once. */
   async function rehearse(
     from: { point: CapturedPoint; before: Held } | null,
     purpose: "intervention" | "control",
+    of: Pick<Rehearsed, "repair" | "test">,
     patch: string | null,
     events: readonly TraceEvent[],
     judge: (seen: Observation) => Check[],
   ): Promise<RehearsalResult> {
-    let failedChecks: Check[] = [];
-    const { attempt, replayed } = await onBranch(
-      { purpose, removed: [], kept: idsOf(events) },
-      (name) => (from === null ? lab.start(name, incident.app) : lab.fork(from.point, name)),
-      async (branch) => {
-        const seen = await replay(lab, branch, { seed: trace.seed, events, patch, onInapplicable: "skip" }, execTimeoutMs);
-        if (from !== null) assertContinues(lab, from.before, seen);
-        const shown = classify(incident, trace.failure, seen, true);
-        if (shown.attempt.verdict !== "inconclusive") failedChecks = judge(seen.after).filter(({ pass }) => !pass);
-        return { replayed: seen, startedAsCaptured: from !== null, ...shown };
-      },
-    );
+    let skipped: readonly string[] = [];
+    let begun = 0;
+    const { attempt, failedChecks, runs } = await confirmed(times, async () => {
+      // The first is begun in time or not at all. What is missing after it has to say why.
+      if (begun++ > 0) deadline.throwIfOver();
+      const once = await onBranch(
+        { purpose, removed: [], kept: idsOf(events), of },
+        (name) => (from === null ? lab.start(name, incident.app) : lab.fork(from.point, name)),
+        async (branch) => {
+          const seen = await replay(lab, branch, { seed: trace.seed, events, patch, onInapplicable: "skip" }, execTimeoutMs);
+          if (from !== null) assertContinues(lab, from.before, seen);
+          const shown = classify(incident, trace.failure, seen, true);
+          const failedChecks = shown.attempt.verdict === "inconclusive" ? null : judge(seen.after).filter(({ pass }) => !pass);
+          return { replayed: seen, startedAsCaptured: from !== null, failedChecks, ...shown };
+        },
+      );
+      skipped = skippedIn(once.replayed);
+      return once;
+    });
     const error = attempt.verdict === "inconclusive" ? attempt.reason : null;
-    return { pass: error === null && failedChecks.length === 0, reproduces: attempt.verdict === "reproduces", failedChecks, skipped: skippedIn(replayed), error };
+    const failed = failedChecks ?? [];
+    return { pass: error === null && failed.length === 0, reproduces: attempt.verdict === "reproduces", failedChecks: failed, skipped: strict && error !== null ? [] : skipped, error, ...(strict ? { runs } : {}) };
   }
 
-  function rehearseAll(point: CapturedPoint, before: Held, purpose: "intervention" | "control", patch: string | null, witness: readonly TraceEvent[]) {
+  function rehearseAll(point: CapturedPoint, before: Held, repair: string | null, patch: string | null, witness: readonly TraceEvent[]): Readonly<Record<Test, () => Promise<RehearsalResult>>> {
     const from = { point, before };
+    const purpose = repair === null ? "control" : "intervention";
     const holds = (seen: Observation): Check[] => {
       const broken = incident.judge(seen);
       return [{ id: "invariants", pass: broken.length === 0, expected: [], actual: broken }];
     };
-    return [
-      () => rehearse(from, purpose, patch, witness, holds),
-      () => rehearse(from, purpose, patch, trace.events, incident.afterRepair),
-      () => rehearse(from, purpose, patch, incident.ordinary.events, incident.ordinary.judge),
-      () => rehearse(null, purpose, patch, incident.cleanRoom.events, incident.cleanRoom.judge),
-    ] as const;
+    return {
+      witness: () => rehearse(from, purpose, { repair, test: "witness" }, patch, witness, holds),
+      recorded: () => rehearse(from, purpose, { repair, test: "recorded" }, patch, trace.events, incident.afterRepair),
+      ordinary: () => rehearse(from, purpose, { repair, test: "ordinary" }, patch, incident.ordinary.events, incident.ordinary.judge),
+      cleanRoom: () => rehearse(null, purpose, { repair, test: "cleanRoom" }, patch, incident.cleanRoom.events, incident.cleanRoom.judge),
+    };
   }
 
-  /** The rehearsals have to fail and pass where they should without any repair. Or they would prove nothing with one. */
   async function rehearseUnrepaired(point: CapturedPoint, before: Held, witness: readonly TraceEvent[]) {
-    const [first, , third, fourth] = rehearseAll(point, before, "control", null, witness);
-    const [failing, ordinary, cleanRoom] = await atMost([first, third, fourth]);
-    const failsAsItShould = (result: RehearsalResult) => !result.pass && result.error === null;
-    return { sound: failsAsItShould(failing!) && ordinary!.pass && failsAsItShould(cleanRoom!), witness: failing!, ordinary: ordinary!, cleanRoom: cleanRoom! };
+    const all = rehearseAll(point, before, null, null, witness);
+    const [first, ordinary, cleanRoom] = (await atMost(CONTROLS.map((test) => all[test]))) as [RehearsalResult, RehearsalResult, RehearsalResult];
+    const controls = { witness: first, ordinary, cleanRoom };
+    return { sound: tellsApart(controls, strict), ...controls };
   }
 
   async function intervene(point: CapturedPoint, before: Held, witness: readonly TraceEvent[]): Promise<InterventionResult[]> {
     const patches = incident.interventions.map((intervention) => patched(incident.app, intervention));
-    const results = await atMost(patches.flatMap((patch) => [...rehearseAll(point, before, "intervention", patch, witness)]));
+    const results = await atMost(incident.interventions.flatMap(({ id }, index) => {
+      const all = rehearseAll(point, before, id, patches[index]!, witness);
+      return TESTS.map((test) => all[test]);
+    }));
     return incident.interventions.map((intervention, index) => {
-      const [first, recorded, ordinary, cleanRoom] = results.slice(index * 4, index * 4 + 4) as [RehearsalResult, RehearsalResult, RehearsalResult, RehearsalResult];
+      const tried = Object.fromEntries(TESTS.map((test, place) => [test, results[index * TESTS.length + place]!])) as Record<Test, RehearsalResult>;
       const result: InterventionResult = {
         id: intervention.id,
         title: intervention.title,
         hypothesis: intervention.hypothesis,
         provenance: intervention.provenance,
         patchedSha256: sha256(patches[index]!),
-        verdict: verdictOf(first, recorded, ordinary, cleanRoom),
-        witness: first,
-        recorded,
-        ordinary,
-        cleanRoom,
+        verdict: repairVerdict(tried),
+        ...tried,
       };
       emit("intervention.judged", result);
       if (result.verdict === "inconclusive") {
-        problems.push(`intervention ${result.id} could not be judged: ${[first, recorded, ordinary, cleanRoom].find(({ error }) => error !== null)?.error}`);
+        problems.push(`intervention ${result.id} could not be judged: ${TESTS.map((test) => tried[test].error).find((error) => error !== null)}`);
       }
       return result;
     });
   }
 
   async function atMost(work: readonly (() => Promise<RehearsalResult>)[]): Promise<RehearsalResult[]> {
-    const notRun: RehearsalResult = { pass: false, reproduces: false, failedChecks: [], skipped: [], error: "it was not run" };
+    const notRun: RehearsalResult = { pass: false, reproduces: false, failedChecks: [], skipped: [], error: "it was not run", ...(strict ? { runs: 0 } : {}) };
     // A rejection would leave the others running unattended, so each is turned into a result.
     const results = await mapLimit(work, concurrency, (each) => each().catch((error: unknown) => ({ ...notRun, error: messageOf(error) })), AbortSignal.any([signal, deadline.over]));
     // Some of them alone judge nothing. When the last one was done just in time, they are all there.
@@ -528,14 +551,6 @@ export function classify(incident: Incident, failure: Failure, seen: Replayed, m
 /** How many replays it took depends on how many ran at once. What they showed does not. */
 function conclusionsOf({ runs: _runs, charged: _charged, remembered: _remembered, ...conclusions }: SearchResult): NonNullable<DiagnosisBody["search"]> {
   return conclusions;
-}
-
-function verdictOf(witness: RehearsalResult, recorded: RehearsalResult, ordinary: RehearsalResult, cleanRoom: RehearsalResult): InterventionResult["verdict"] {
-  if ([witness, recorded, ordinary, cleanRoom].some(({ error }) => error !== null)) return "inconclusive";
-  if (witness.reproduces || recorded.reproduces) return "does-not-fix";
-  // The failure is gone from the captured state. What else is wrong now, the repair has brought.
-  if (!witness.pass || !recorded.pass || !ordinary.pass) return "regression";
-  return cleanRoom.pass ? "fixes" : "does-not-fix";
 }
 
 /** The title never stands without this word on its data. It is a declaration, and no finding. */

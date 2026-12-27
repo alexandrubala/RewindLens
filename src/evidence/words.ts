@@ -87,7 +87,7 @@ const VERDICT = "(?:reproduces|clean|other-failure|invalid|inconclusive)";
 /** What the engine says about replays, in none but its own words. */
 const OWN_REASONS: readonly string[] = [
   "an event it depends on is missing",
-  `not deterministic: two replays of the same events (?:were both "${VERDICT}" with different observations|gave "${VERDICT}" and "${VERDICT}")`,
+  `not deterministic: two replays of the same events (?:were both "${VERDICT}" with different (?:observations|checks failing)|gave "${VERDICT}" and "${VERDICT}")`,
 ];
 
 const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -147,7 +147,8 @@ export function vocabularyOf(incident: Incident, recording: Trace): Vocabulary {
     reason: only(reason),
     missing: only(`only (?:the captured state|${event}(?: ${event})*): ${reason}|the search did not get this far|the search ended before every deletion of this witness was replayed|without ${event}: ${reason}|the witness itself: (?:${reason}|${VERDICT})`),
     stopped: only(ENDED),
-    problem: only(`the search ended early: ${ENDED}|the time limit of \\d+ ms is used up|whether a shorter trace gives the failure is not known: \\d+ of them gave no answer to rely on`),
+    // What is said of a rehearsal that shows nothing. Its own reasons stand there only when they are the engine's, or the application's as known here.
+    problem: only(`(?:the rehearsals without a repair|intervention ${anyOf(incident.interventions.map(({ id }) => id))}) could not be judged: ${reason}|the search ended early: ${ENDED}|the time limit of \\d+ ms is used up|whether a shorter trace gives the failure is not known: \\d+ of them gave no answer to rely on`),
     "search problem": () => false,
     repair: among(incident.interventions.map(({ id }) => id)),
     "repair title": among(incident.interventions.map(({ title }) => title)),

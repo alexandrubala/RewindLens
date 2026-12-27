@@ -145,7 +145,22 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.deepEqual([settings.confidence, settings.confirmRuns, settings.maxRuns], ["strict", 3, 800]);
     const again = await forklab("verify", path, "--parallel", "2");
     assert.equal(again.code, 0, again.output);
-    assert.match(again.output, /by at least 3 agreeing replays each[^]*Reproduced/);
+    assert.match(again.output, /by at least 3 agreeing replays each\n +22 of 22 rehearsals are shown by at least 3 agreeing replays each, and so is every verdict on a repair[^]*Reproduced/);
+  });
+
+  test("a verdict on a repair that lost one of its replays is not taken, although its digests fit", async (t) => {
+    const { code, output } = await forklab("diagnose", "--trace", await traceFile(t, events("e03", "e05", "e06", "e09")), "--exact", "--parallel", "4");
+    assert.equal(code, 0, output);
+    assert.match(output, /22 of 22 rehearsals confirmed as well, by 44 replays[^]*Each pass or FAIL is 2 replays that agreed/);
+    const { run, body, evidence } = JSON.parse(await readFile(join(ROOT, /Report +(\S+diagnosis\.json)/.exec(output)![1]!), "utf8")) as DiagnosisReport;
+    const { id, verdict } = body.interventions[0]!;
+    const last = evidence.counterfactuals.findLast(({ rehearsal }) => rehearsal?.repair === id && rehearsal.test === "ordinary");
+    const path = join(await temporary(t), "one-less.json");
+    await writeFile(path, JSON.stringify(sealDiagnosis(run, body, { ...evidence, counterfactuals: evidence.counterfactuals.filter((row) => row !== last) })));
+    const checked = await forklab("verify", path);
+    assert.equal(checked.code, 5, checked.output);
+    assert.match(checked.output, new RegExp(`Intact[^]*DIFFERENT +its claim does not follow from the replays in it: the repair ${id}: ${verdict}`));
+    assert.doesNotMatch(checked.output, /Recounted|Reproduced/);
   });
 
   test("an exact search whose budget ends between two replays is inconclusive, and claims no minimum", async (t) => {

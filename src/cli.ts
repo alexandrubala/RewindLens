@@ -121,7 +121,8 @@ Options for diagnose, reproduce and benchmark
 Options for diagnose
   --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events. Each needs as many agreeing
                         replays as every other claim does. One whose replays disagree or give no answer leaves it open
-                        whether a shorter trace would do: the exit code is then 3
+                        whether a shorter trace would do: the exit code is then 3. The tests of the repairs, the same without
+                        a repair and the fresh starts are confirmed in the same way. Without --exact each of those is one replay
   --confirmations <n>   agreeing replays behind every claim, each on a fork of its own, ${CONFIRMATIONS.least} to ${CONFIRMATIONS.most} (default ${CONFIRMATIONS.least}). They show that no
                         disagreement was seen in that many. They are no probability
   --budget <n>          most replays the search may make (default ${BUDGET.usual}, and ${BUDGET.exact} with --exact). What it finds with them is
@@ -1185,14 +1186,15 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   }
   say("Intact     conclusions and evidence match their digests");
   const trace = parseTrace(old.body.trace);
-  if (old.body.search?.witness != null) {
-    const { unfounded, needed, answers, shorter } = recountOf({ ...old, body: { ...old.body, trace } });
+  if (old.body.search?.witness != null || old.body.settings.confidence !== undefined) {
+    const { unfounded, needed, answers, shorter, rehearsals } = recountOf({ ...old, body: { ...old.body, trace } });
     if (unfounded.length > 0) {
       warn(oneLine(`DIFFERENT  its claim does not follow from the replays in it: ${unfounded.join("; ")}`));
       return EXIT.mismatch;
     }
     const about = old.body.settings.exact === true ? `. ${shorter.ruledOut} of ${shorter.possible} shorter traces are ruled out, by at least ${needed.shorter} ${needed.shorter === 1 ? "replay" : "agreeing replays"} each` : "";
     say(`Recounted  its claim, ${old.body.claim}, follows from its ${answers.replays} replays with an answer, on ${answers.branches} branches${about}`);
+    if (rehearsals !== null) say(`           ${rehearsals.shown} of ${rehearsals.asked} rehearsals are shown by at least ${needed.claim} agreeing replays each, and so is every verdict on a repair`);
   }
   if (old.body.provider.kind !== "mock") {
     warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);

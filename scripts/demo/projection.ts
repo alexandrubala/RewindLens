@@ -5,7 +5,8 @@
 // claims can be counted again from its own replays. Titles and other prose come from this repository, after the report
 // was seen to be about the very same trace, application and repairs. What comes out is no signed proof of anything.
 import { isIntactBenchmark, followsFromSamples, type BenchmarkReport } from "../../src/benchmark/report.ts";
-import type { Counterfactual, RehearsalResult } from "../../src/causal/diagnosis.ts";
+import type { Counterfactual } from "../../src/causal/diagnosis.ts";
+import type { RehearsalResult } from "../../src/causal/rehearsal.ts";
 import type { PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
 import { recount } from "../../src/causal/recount.ts";
@@ -318,8 +319,6 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
     const counted = strict ? (search.exact?.lengths ?? []).reduce((sum, { ruledOut }) => sum + ruledOut, 0) : search.exact?.evaluated;
     need(shorter.replayed === shorter.possible && shorter.failed === 0 && search.exact?.globalMinimum === true && counted === shorter.possible && search.exact.unresolved.length === 0, `${what} claims a smallest witness that its replays do not show`);
   }
-  // That each of these replays had a fork of its own is counted by the same code that `verify` uses.
-  if (strict) need(recount(report).unfounded.length === 0, `${what} claims what its replays do not show, each on a fork of its own`);
 
   const outcome = ({ verdict, reason }: { verdict: Verdict; reason: string | null }, skipped: readonly string[] = []) => ({ verdict: verdictOf(verdict), reason: reason === null ? null : said("reason")(reason), skipped: part(skipped) });
   const passes = ({ pass, reproduces, error }: RehearsalResult): RehearsalOutcome => {
@@ -336,6 +335,8 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
     need(verdict === verdictFrom(checks), `${what} has a repair whose verdict does not follow from its tests`);
     return { id: repair.id, title: repair.title, hypothesis: repair.hypothesis, verdict, checks };
   });
+  // That each replay had a fork of its own, and that enough of them agree on every repair as well, is counted by the same code that `verify` uses.
+  if (strict) need(recount(report).unfounded.length === 0, `${what} claims what its replays do not show, each on a fork of its own`);
 
   const tally = (values: readonly string[], allowed: readonly string[]) => {
     need(values.every((value) => allowed.includes(value)), `${what} has a replay of an unknown kind`);
