@@ -1,7 +1,9 @@
+import { removing } from "../causal/bounded-lab.ts";
 import { digestOf } from "../core/canonical.ts";
+import { Deadline, inTime } from "../core/deadline.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
-import { benchmark, type BenchmarkBody, type BenchmarkEvidence, type BenchmarkOptions, type LabSource } from "./benchmark.ts";
+import { benchmark, overtimeOf, type BenchmarkBody, type BenchmarkEvidence, type BenchmarkOptions, type LabSource } from "./benchmark.ts";
 import { amortize, comparePairs, resourcesOf, type Amortized, type PairedComparison, type ResourcesUsed } from "./prepared-figures.ts";
 import type { Arm, Sample } from "./sample.ts";
 import { tenth } from "./statistics.ts";
@@ -90,9 +92,11 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
   const problems: string[] = [];
   let disk: PreparedDisk | null = null;
   let failure: Error | null = null;
+  const deadline = options.deadline ?? new Deadline(options.maxMs, { overtimeMs: overtimeOf(options.maxMs) });
+  let coming: Promise<unknown> | null = null;
   const began = performance.now();
   try {
-    disk = await source.prepare();
+    disk = await inTime(deadline, "preparing the disk", () => source.prepare(), { abandoned: (late) => (coming = late.catch(() => {}).finally(() => (coming = null))) });
   } catch (error) {
     failure = new Error(`the disk could not be prepared, so nothing was measured: ${messageOf(error)}`);
   }
@@ -107,7 +111,7 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
   let removal: PreparedBenchmarkEvidence["removal"];
   try {
     // Without a disk it is stopped before it makes anything, and still says for which trace and settings.
-    measured = await benchmark({ ...options, source, emit: quietly, signal: failure === null ? AbortSignal.any(signals) : AbortSignal.abort(failure) });
+    measured = await benchmark({ ...options, deadline, source, emit: quietly, signal: failure === null ? AbortSignal.any(signals) : AbortSignal.abort(failure) });
     problems.push(...measured.body.problems);
     if (disk !== null) {
       const problem = await source.inspect().catch(messageOf);
@@ -118,9 +122,11 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
     }
   } finally {
     // Whatever went wrong before, also where nobody expected it.
-    const removing = performance.now();
-    const receipt = await source.remove().catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "the prepared disk", why: messageOf(error) }] }));
-    removal = { ms: tenth(performance.now() - removing), ...receipt };
+    const removalBegan = performance.now();
+    const receipt = await removing(source.remove()).catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "the prepared disk", why: messageOf(error) }] }));
+    const late = coming === null ? [] : [{ id: "the prepared disk", why: "it was still being made when its time was up, so it may come yet" }];
+    if (options.deadline === undefined) deadline.stop();
+    removal = { ms: tenth(performance.now() - removalBegan), removed: receipt.removed, left: [...receipt.left, ...late] };
     emit("prepared-disk.removed", removal);
   }
   const { samples } = measured.evidence;

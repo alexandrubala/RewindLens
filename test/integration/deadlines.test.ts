@@ -1,11 +1,15 @@
 // Calls to the cluster that are never answered. Before, each of these held on to the run, and to its machines, for ever.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { identify } from "../../src/live/connection.ts";
+import { Deadline } from "../../src/core/deadline.ts";
+import { Journal } from "../../src/providers/virtax/journal.ts";
+import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
-import type { CallRecord } from "../../src/providers/virtax/calls.ts";
+import { Calls, type CallRecord } from "../../src/providers/virtax/calls.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
 
@@ -151,5 +155,87 @@ describe("removing things from a cluster that does not answer", () => {
     const { removed, left } = await run.cleanup();
     assert.deepEqual([removed.includes(id), left], [true, []]);
     assert.equal(cluster.calls.done.filter((name) => name === "Machine.Remove").length, 2);
+  });
+});
+
+/** Every limit but that of the run is far away, so whatever ends in time ended because of it. */
+const LONG = { callMs: 25_000, waitMs: 25_000, retryMs: 25_000, teardownMs: 10_000, settleMs: 600 } as const;
+describe("the end of a run", () => {
+  const COMING = 400;
+  /** Runs `work` with a deadline that begins now, and tells how long after it the work ended. */
+  async function late(until: Deadline, work: () => Promise<unknown>) {
+    const began = performance.now();
+    const error = await work().then(() => null, (error: unknown) => String(error));
+    until.stop();
+    return { error, after: performance.now() - began - COMING };
+  }
+
+  for (const method of ["Network.Create", "Disk.FromImage", "Machine.Create", "Machine.Get", "Disk.Ready"]) {
+    test(`${method} hangs: gRPC ends it at the end of the run and tells the server, and the removal has its own time`, SOON, async (t) => {
+      const cluster = await faultyCluster(t);
+      const until = new Deadline(COMING);
+      const { run } = runOn(cluster, { ...LONG, until });
+      cluster.faults.set(method, { how: "unanswered" });
+      const { error, after } = await late(until, () => run.boot("source", DEFAULT_IMAGE, COMMAND));
+      assert.notEqual(error, null);
+      assert.ok(after < 3000, `it ended ${after} ms after the run should have`);
+      assert.equal(cluster.calls.arrived.filter((name) => name === method).length, 1);
+      assert.ok(await cluster.heardOf(method));
+      // What was asked for in time and not answered is still looked for, after the time.
+      cluster.faults.clear();
+      assert.deepEqual((await run.cleanup()).left, []);
+      assert.deepEqual(await inventory(cluster.client), []);
+      // And nothing new is asked for.
+      const arrived = cluster.calls.arrived.length;
+      await assert.rejects(run.boot("other", DEFAULT_IMAGE, COMMAND), /the time limit of 400 ms is used up/);
+      assert.equal(cluster.calls.arrived.length, arrived);
+    });
+  }
+
+  test("what was never heard of is in the journal and in the receipt, and not taken for not made", SOON, async (t) => {
+    const cluster = await faultyCluster(t);
+    const until = new Deadline(COMING);
+    const journal = new Journal();
+    const { run } = runOn(cluster, { ...LONG, until, journal });
+    cluster.faults.set("Network.Create", { how: "unheard" });
+    const { error } = await late(until, () => run.boot("source", DEFAULT_IMAGE, COMMAND));
+    assert.match(error!, /whether it was done is not known/);
+    assert.deepEqual(journal.open("run-1").filter(({ id }) => id === null).map(({ kind }) => kind), ["network"]);
+    const { left } = await run.cleanup();
+    assert.deepEqual(left.map(({ id }) => id), ["network forklab-source-net"]);
+    assert.match(left[0]!.why, /it may still come/);
+  });
+
+  test("a refusal for the moment is not asked again past the end, nor is a place waited for", SOON, async (t) => {
+    const cluster = await faultyCluster(t);
+    const until = new Deadline(COMING);
+    const { run } = runOn(cluster, { ...LONG, until, maxMachines: 1 });
+    await run.boot("source", DEFAULT_IMAGE, COMMAND);
+    const { error, after } = await late(until, () => run.boot("other", DEFAULT_IMAGE, COMMAND));
+    assert.match(error!, /the time limit of 400 ms is used up/);
+    assert.ok(after < 3000);
+    assert.deepEqual((await run.cleanup()).left, []);
+  });
+
+  test("no call is begun after it, also where nobody was told to stop", async () => {
+    const until = new Deadline(20);
+    const calls = new Calls({ callMs: 25_000, retryMs: 25_000, until });
+    await sleep(40);
+    for (const ask of ["ask", "once", "read"] as const) await assert.rejects(calls[ask]("machine.create", async () => assert.fail("it was asked for")), /the time limit of 20 ms is used up/);
+    await assert.rejects(calls.wait("disk.ready", 25_000, async () => assert.fail("it was asked for")), /the time limit of 20 ms is used up/);
+    // Removing has a time of its own.
+    assert.equal(await calls.forTeardown(1000).ask("machine.remove", async () => "asked"), "asked");
+    until.stop();
+  });
+
+  test("a command that is running in a machine is gone away from", SOON, async (t) => {
+    const cluster = await faultyCluster(t, { exec: () => new Promise(() => {}) });
+    const until = new Deadline(COMING);
+    const lab = new VirtaxLab({ client: cluster.client, cluster: "vendor-fake", image: DEFAULT_IMAGE, runId: "run-1", ...LONG, until });
+    const source = await lab.start("source", "");
+    const { error, after } = await late(until, () => lab.send(source, { nonce: "n", seed: 0, events: [], patch: null, onInapplicable: "stop" }, 25_000));
+    assert.match(error!, /the time limit of 400 ms is used up/);
+    assert.ok(after < 3000);
+    assert.deepEqual((await lab.cleanup()).left, []);
   });
 });

@@ -5,7 +5,7 @@ import { stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { basename, join, relative, resolve } from "node:path";
-import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
+import { benchmark, overtimeOf, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
 import { preparedBenchmark, type PreparedSource } from "./benchmark/prepared.ts";
 import { followsFromPrepared, formatPrepared, type PreparedBenchmarkReport } from "./benchmark/prepared-report.ts";
 import { followsFromSamples, formatBenchmark, isIntactBenchmark, sealBenchmark, type BenchmarkReport } from "./benchmark/report.ts";
@@ -21,6 +21,7 @@ import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
 import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./core/private-files.ts";
+import { Deadline } from "./core/deadline.ts";
 import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
 import { redact, withoutAddress } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
@@ -92,9 +93,9 @@ Options for diagnose, reproduce and benchmark
   --trace <file>        a recorded trace of your own for that application (default the incident's own). Its data counts as
                         real unless it says "synthetic": true
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
-  --time <ms>           longest time for all of it (default 600000). When it is up nothing new is begun, what runs is let
-                        finish, and everything is removed. A benchmark looks at it before each pair.
-                        For run too, which on a cluster also leaves the commands that are still going
+  --time <ms>           longest time for all of it (default 600000). It begins before the cluster is asked for anything.
+                        When it is up nothing new is begun, every call that is under way is ended, and everything is removed, which
+                        has a time of its own. For run too. Run and benchmark may finish what is under way, for up to a minute more
 
 Options for diagnose
   --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events
@@ -154,7 +155,7 @@ Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
   2  refused, and nothing was done          4  something could not be removed or may be there, or
-                                             leftovers or recover found something
+                                             leftovers, recover or reconcile found any
   3  inconclusive, or ended early, or       5  verify found a difference
      verify could not compare the two`;
 
@@ -183,6 +184,8 @@ interface Opening {
   readonly runId: string;
   readonly signal: AbortSignal;
   readonly emit: Emit;
+  /** The end of all of it but the removal, and it began before anything was asked of a cluster. */
+  readonly deadline: Deadline;
 }
 
 type Open<Made> = (opening: Opening) => Promise<Opened<Made>>;
@@ -212,24 +215,33 @@ const warn = (text: string): void => console.error(visible(clean(text)));
 
 const toStdout: EventSink = (event) => void process.stdout.write(`${visible(JSON.stringify(clean(event)))}\n`);
 
+/** What is under way when the time is up may be finished, and only so much longer. A diagnosis has no use for that, so it ends at once. */
+const withOvertime = (maxMs: number) => () => new Deadline(maxMs, { overtimeMs: overtimeOf(maxMs) });
+
 /** Opens a provider, and keeps a directory with every event of the run until `work` is done with it. */
 async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
   kind: "runs" | "diagnoses" | "benchmarks",
   open: Open<Made>,
   json: boolean,
+  begin: () => Deadline,
   work: (opened: Opened<Made>, opening: Opening, directory: string) => Promise<Result>,
 ): Promise<{ report: Result; directory: string }> {
   const runId = newRunId();
   return await interruptible(async (signal) => {
     let stream: Emit | undefined;
-    const opened = await open({ runId, signal, emit: (...event) => stream?.(...event) });
-    const directory = join(DATA, kind, runId);
-    return await inDirectory(directory, () => opened.close?.(), async (log) => {
-      stream = eventStream({ runId, provider: opened.provider.info }, [(event) => log.sink(clean(event)), ...(json ? [toStdout] : [])]);
-      if (opened.room !== undefined) stream("capacity.checked", opened.room);
-      if (opened.inventory !== undefined) stream("capture.inventory", opened.inventory);
-      return { report: await work(opened, { runId, signal, emit: stream }, directory), directory };
-    });
+    const deadline = begin();
+    try {
+      const opened = await open({ runId, signal, deadline, emit: (...event) => stream?.(...event) });
+      const directory = join(DATA, kind, runId);
+      return await inDirectory(directory, () => opened.close?.(), async (log) => {
+        stream = eventStream({ runId, provider: opened.provider.info }, [(event) => log.sink(clean(event)), ...(json ? [toStdout] : [])]);
+        if (opened.room !== undefined) stream("capacity.checked", opened.room);
+        if (opened.inventory !== undefined) stream("capture.inventory", opened.inventory);
+        return { report: await work(opened, { runId, signal, deadline, emit: stream }, directory), directory };
+      });
+    } finally {
+      deadline.stop();
+    }
   });
 }
 
@@ -271,8 +283,8 @@ async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{
   const candidates = await loadCandidates(options.candidates);
   const subject = await checkoutSubject();
   const started = new Date();
-  const { report, directory } = await recorded("runs", open, options.json, async ({ provider, live }, { runId, emit, signal }, into) => {
-    const inTime = AbortSignal.any([signal, AbortSignal.timeout(options.maxMs)]);
+  const { report, directory } = await recorded("runs", open, options.json, withOvertime(options.maxMs), async ({ provider, live }, { runId, emit, signal, deadline }, into) => {
+    const inTime = AbortSignal.any([signal, deadline.over]);
     const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal: inTime });
     const sealed = seal(clean(body), infoOf(runId, started, options.parallel, live));
     return { report: sealed, cleanup, ...(await save(into, [{ label: "Report", name: "report.json", text: jsonOf(sealed) }])) };
@@ -356,14 +368,14 @@ async function openVirtax<Made>(
   const live = await loadLive();
   const evidence = readReport(proofPath);
   const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
-  return async ({ runId, signal, emit }) => {
+  return async ({ runId, signal, emit, deadline }) => {
     const { client, build } = await live.openCluster(settings);
     let digest: string | null = null;
     let journal: Journal | undefined;
     try {
       live.sameBuild(proof, build);
       const kept = (journal = await openJournal(live, runId, { apiSha256: settings.apiSha256, build }));
-      const calls = new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal });
+      const calls = new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal, until: deadline });
       const room = await live.roomFor(client, calls, size, machines);
       if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
       announce(build, runId);
@@ -383,6 +395,7 @@ async function openVirtax<Made>(
         runId,
         waitMs,
         signal,
+        until: deadline,
         journal,
         observe: {
           created: (resource) => emit("resource.created", { ...resource, label: `forklab-run=${runId}` }),
@@ -430,8 +443,8 @@ type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "max
 
 async function executeDiagnosis(incident: Incident, trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
   const started = new Date();
-  const { report: made, directory } = await recorded("diagnoses", open, json, async ({ provider: lab, live, image }, { runId, emit, signal }, into) => {
-    const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, ...limits });
+  const { report: made, directory } = await recorded("diagnoses", open, json, () => new Deadline(limits.maxMs), async ({ provider: lab, live, image }, { runId, emit, signal, deadline }, into) => {
+    const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, within: deadline, ...limits });
     const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
     const files = await save(into, [{ label: "Report", name: "diagnosis.json", text: jsonOf(report) }, { label: "Replays", name: "counterfactuals.md", text: counterfactualTable(report) }]);
     return { report, ...files };
@@ -531,8 +544,8 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     return { info, forks, open };
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live }, { runId, emit, signal }, into) => {
-    const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, ...limits });
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, withOvertime(limits.maxMs), async ({ provider: source, live }, { runId, emit, signal, deadline }, into) => {
+    const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, deadline, ...limits });
     const sealed = sealBenchmark(infoOf(runId, started, limits.parallel, live), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });
@@ -549,8 +562,8 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
     return new live.PristineDisk({ lab: made, pin: values.pin, created: (resource) => emit("resource.created", { ...resource, label }) });
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {
-    const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, ...limits });
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, withOvertime(limits.maxMs), async ({ provider: source, live, image }, { runId, emit, signal, deadline }, into) => {
+    const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, deadline, ...limits });
     const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, live, image?.()), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });

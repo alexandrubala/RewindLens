@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { VirtaxError } from "virtax";
+import type { Deadline } from "../../core/deadline.ts";
 import { withoutSecrets } from "../../core/secrets.ts";
 import { answeredBy, endedBy, NEVER_SENT } from "./transport.ts";
 
@@ -120,6 +121,8 @@ export interface CallsOptions {
   readonly retryMs: number;
   /** Ends pauses and waits, and lets nothing new begin. A call that was sent is let finish, until its own deadline. */
   readonly signal?: AbortSignal | undefined;
+  /** The end of the whole run. No call gets a deadline after it, one that makes something included, and none begins then. */
+  readonly until?: Deadline | undefined;
   /** For all calls together, counted from now. */
   readonly budgetMs?: number;
   /** Told of every call that failed or was asked more than once. */
@@ -138,9 +141,9 @@ export class Calls {
     this.#options = options;
   }
 
-  /** The same calls with a budget of their own, and deaf to whoever tells the run to stop. */
+  /** The same calls with a budget of their own, whatever the run has used up, and deaf to whoever tells it to stop. */
   forTeardown(budgetMs: number): Calls {
-    const { signal: _, ...rest } = this.#options;
+    const { signal: _, until: __, ...rest } = this.#options;
     return new Calls({ ...rest, budgetMs });
   }
 
@@ -243,12 +246,13 @@ export class Calls {
   }
 
   #left(): number {
-    const { budgetMs = Infinity } = this.#options;
-    return budgetMs - (performance.now() - this.#began);
+    const { budgetMs = Infinity, until } = this.#options;
+    return Math.min(budgetMs - (performance.now() - this.#began), until?.left() ?? Infinity);
   }
 
   #within(ms: number): number {
     const left = this.#left();
+    if (this.#options.until !== undefined && this.#options.until.left() <= 0) throw this.#options.until.ended.reason ?? new Error(`the time limit of ${this.#options.until.ms} ms is used up`);
     if (left <= 0) throw new Error(`the ${this.#options.budgetMs} ms for removing things are used up`);
     return Math.ceil(Math.min(ms, left));
   }

@@ -281,7 +281,7 @@ settings on the same provider, at any `--parallel`. That includes a search that 
 in the order of the trace, for four questions at a time, however many run at once. So a search with less at once may leave
 some of its budget unused, and none ever makes more replays than it was given. It does not include a diagnosis that `--time`
 ended, since how far that gets depends on the computer. `--time` is one limit for all of it, the search, the fresh starts and
-the repairs. `evidence` holds what differs each time. For every replay: the events
+the repairs, and it holds for every single call to a cluster too: what is under way then is ended, not waited for. `evidence` holds what differs each time. For every replay: the events
 left out, the result, the invariants broken, the seed, the branch's machine and disk, the instance id of the process, a
 digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
 
@@ -349,7 +349,8 @@ same work. Such a run checks the benchmark itself. Its times are in the report, 
 - **A median takes 5 values and a p95 takes 20.** Below that there is none. The default of 5 pairs gives a median of the
   totals and no p95.
 - **The arms are compared only** on a live cluster with an accepted smoke proof, in a complete benchmark of 5 pairs or more.
-- **It is bounded** by `--pairs`, `--parallel` and `--time`, which is 10 minutes in all unless you say otherwise.
+- **It is bounded** by `--pairs`, `--parallel` and `--time`, which is 10 minutes in all unless you say otherwise. The pair that
+  is under way then may be finished, for up to a minute more. Removing things has a time of its own.
 
 The report goes to `.forklab/benchmarks/<run>/benchmark.json`. `verify` checks its digests and works every figure out again
 from the raw samples. `view` shows it, alone or beside a diagnosis.

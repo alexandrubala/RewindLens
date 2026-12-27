@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint, Point } from "virtax";
+import type { Deadline } from "../../core/deadline.ts";
 import { assertNoSecret, isKeptForSecrets, secretInData, secretInWords } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
@@ -75,6 +76,8 @@ export interface VirtaxRunOptions {
   readonly observe?: Observer;
   /** Gives up waiting. Cleanup does not listen to it. */
   readonly signal?: AbortSignal;
+  /** When everything has to be over but the removal of things, every single call to the cluster included. */
+  readonly until?: Deadline;
   /**
    * What the image stood for when the smoke test passed, or null where the cluster did not say. No machine boots from
    * anything else then. Left out where no proof is spoken of, as by the smoke test, which makes it.
@@ -132,8 +135,8 @@ export class VirtaxRun {
     this.#teardownMs = options.teardownMs ?? TEARDOWN_MS;
     this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
     this.#observe = options.observe ?? {};
-    this.#signal = options.signal;
-    this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#tell(({ call }) => call?.(record)) });
+    this.#signal = options.until === undefined ? options.signal : AbortSignal.any([...(options.signal === undefined ? [] : [options.signal]), options.until.ended]);
+    this.#calls = new Calls({ until: options.until, callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: this.#signal, observe: (record) => this.#tell(({ call }) => call?.(record)) });
     this.#provenDigest = options.provenDigest;
     this.#fence = new Fence(this.#client, this.#calls, this.labels);
   }

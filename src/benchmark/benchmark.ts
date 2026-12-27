@@ -1,10 +1,12 @@
 import { digestOf, sha256 } from "../core/canonical.ts";
+import { Deadline } from "../core/deadline.ts";
 import { mapLimit } from "../core/pool.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
 import type { Incident } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Timing } from "../providers/virtax/virtax-run.ts";
 import { adapterOf, tasksAdapter } from "../causal/adapter.ts";
+import { withinTime } from "../causal/bounded-lab.ts";
 import { assertContinues, classify, diagnose, heldAfter, type Counterfactual, type DiagnosisBody, type Held } from "../causal/diagnosis.ts";
 import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab } from "../causal/lab.ts";
 import type { Verdict } from "../causal/search.ts";
@@ -79,7 +81,12 @@ export interface BenchmarkOptions {
   readonly execTimeoutMs: number;
   readonly emit: Emit;
   readonly signal?: AbortSignal;
+  /** Where the time began before this, or the labs know of its end too. Else it begins here. */
+  readonly deadline?: Deadline;
 }
+
+/** How much longer than `--time` the pair under way may take. One arm without the other would be of no use, and neither is one that hangs. */
+export const overtimeOf = (maxMs: number): number => Math.min(maxMs, 60_000);
 
 /**
  * Measures how long the same questions take on forks of a warm machine and on machines started anew. First a diagnosis
@@ -105,15 +112,15 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
     return { size, unit: workload.unit, incident: workload.at(size) };
   });
 
-  const started = performance.now();
-  const left = () => maxMs - (performance.now() - started);
+  /** For all of it. The pair that is under way then may be finished, which takes no longer than the overtime. */
+  const deadline = options.deadline ?? new Deadline(maxMs, { overtimeMs: overtimeOf(maxMs) });
   /**
-   * Trips when the time for all of it is used up, and so ends the planning. A diagnosis is never told how much is left:
-   * its limit is one of its settings, those are in its digest, and what is left differs from run to run.
+   * Ends the planning when the time is used up. A diagnosis is never told how much is left: its limit is one of its settings,
+   * those are in its digest, and what is left differs from run to run.
    */
-  const deadline = new AbortController();
-  const tooLate = () => deadline.abort(new Error(`the time limit of ${maxMs} ms ended it while planning`));
-  const timer = setTimeout(tooLate, maxMs);
+  const planningOver = new AbortController();
+  const tooLate = () => planningOver.abort(new Error(`the time limit of ${maxMs} ms ended it while planning`));
+  deadline.over.addEventListener("abort", tooLate, { once: true });
   emit("benchmark.started", { incident: options.incident.id, workloads: [...options.workloads], pairs, parallel });
   try {
     for (const { size, unit, incident } of sized) {
@@ -121,15 +128,15 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
       plans.push(plan);
       emit("benchmark.planned", { workload: size, selections: plan.selections.length, diagnosisDigest: plan.diagnosisDigest });
     }
-    clearTimeout(timer);
     for (let pair = 0; pair < pairs; pair++) {
       // Every length once in each round, so that whatever drifts on this computer or cluster reaches all of them.
       for (const [index, { incident }] of sized.entries()) {
         signal.throwIfAborted();
-        if (left() <= 0) throw new Error(`the time limit of ${maxMs} ms ended it after ${countOf(samples.length)}`);
+        if (deadline.isOver()) throw new Error(`the time limit of ${maxMs} ms ended it after ${countOf(samples.length)}`);
         const order = (pair + index) % 2 === 0 ? ARMS : ARMS.toReversed();
         for (const arm of order) {
           signal.throwIfAborted();
+          deadline.ended.throwIfAborted();
           const sample = await measure(arm, pair + 1, arm === order[0], plans[index]!, incident);
           samples.push(sample);
           emit("sample.finished", sample);
@@ -141,9 +148,10 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
     problems.push(messageOf(error));
     emit("run.failed", { message: messageOf(error) });
   } finally {
-    clearTimeout(timer);
+    deadline.over.removeEventListener("abort", tooLate);
+    if (options.deadline === undefined) deadline.stop();
     // By label where there are labels, so this also finds what a sample lost track of.
-    cleanup = await source.open().cleanup().catch(notCleaned);
+    cleanup = await withinTime(source.open(), deadline).cleanup().catch(notCleaned);
     emit("cleanup.finished", cleanup);
   }
 
@@ -197,8 +205,8 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
    */
   async function planFor(size: number | null, unit: string | null, incident: Incident): Promise<WorkloadPlan> {
     // By the clock too, since a timer can be late.
-    if (left() <= 0) tooLate();
-    const planning = AbortSignal.any([signal, deadline.signal]);
+    if (deadline.isOver()) tooLate();
+    const planning = AbortSignal.any([signal, planningOver.signal]);
     planning.throwIfAborted();
     const { body: found, evidence } = await diagnose({
       lab: source.open(),
@@ -211,6 +219,7 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
       execTimeoutMs,
       exact: false,
       signal: planning,
+      within: deadline,
     });
     planned += evidence.cleanup.removed.length;
     if (evidence.cleanup.left.length > 0) leak.abort(new Error(`planning could not remove everything: ${evidence.cleanup.left[0]!.why}`));
@@ -251,7 +260,7 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
     };
 
     const began = performance.now();
-    const lab = source.open((timing) => operations.push(timing));
+    const lab = withinTime(source.open((timing) => operations.push(timing)), deadline);
     try {
       let from: { point: CapturedPoint; held: Held } | null = null;
       if (arm === "fork") {

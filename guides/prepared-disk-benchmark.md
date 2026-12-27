@@ -80,8 +80,9 @@ node src/cli.ts verify .forklab/benchmarks/<run>
 The exit code is 0 when it was measured, 2 when it was refused before anything was made, 3 when it is inconclusive, and 4 when
 something could not be removed.
 
-`--time` covers the planning and the samples and is looked at before each pair. Preparing the disk comes before it and has
-`--wait` as its limit. Give all the pairs you want in **one** run: a report never takes samples from another.
+`--time` covers everything from the first question to the cluster to the last sample: preparing the disk, which has `--wait` as
+its limit besides, the planning and the pairs. No pair is begun after it. The one that is under way may be finished, for up to a
+minute more, and is ended then. Removing things is not in it, and has a time of its own. Give all the pairs you want in **one** run: a report never takes samples from another.
 
 ## What to look for
 

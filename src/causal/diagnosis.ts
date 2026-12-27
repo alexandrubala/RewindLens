@@ -1,10 +1,12 @@
 import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
+import { Deadline } from "../core/deadline.ts";
 import { mapLimit } from "../core/pool.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
 import type { Check } from "../experiment/subject.ts";
 import { patched, type Continuity, type Incident, type Intervention, type Observation } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import { assertFits, tasksAdapter } from "./adapter.ts";
+import { withinTime } from "./bounded-lab.ts";
 import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab, type Replayed, type ReplayedStep } from "./lab.ts";
 import { search, type Attempt, type Phase, type SearchResult, type Verdict } from "./search.ts";
 import type { Failure, Trace, TraceEvent } from "./trace.ts";
@@ -99,6 +101,8 @@ export interface DiagnosisEvidence {
    * that have no such number: where the budget ended their search, the place depended on how many replays ran at once.
    */
   readonly charged?: number;
+  /** Fresh starts and repairs that were tried, which have a limit of their own. Earlier reports do not say it. */
+  readonly rehearsals?: number;
   readonly mostBranchesAtOnce: number;
   readonly cleanup: CleanupReceipt;
 }
@@ -110,13 +114,21 @@ export interface DiagnosisOptions {
   readonly emit: Emit;
   readonly concurrency: number;
   readonly maxRuns: number;
-  /** For all of it. Nothing new is begun after that. What runs then is let finish, and everything is removed. */
+  /** For all of it. What runs then is ended, nothing new is begun, and everything is removed, which has a time of its own. */
   readonly maxMs: number;
+  /** The end of what this diagnosis is a part of, which a lab may know of too. It is no setting, and in no digest. */
+  readonly within?: Deadline;
+  /** For the fresh starts and the repairs together, apart from the budget of the search. */
+  readonly maxRehearsals?: number;
   readonly execTimeoutMs: number;
   readonly exact: boolean;
   readonly confirmRuns?: number;
   readonly signal?: AbortSignal;
 }
+
+/** No incident here takes more than a few dozen. It keeps one with very many repairs from going on for as long as there is time. */
+const MOST_REHEARSALS = 200;
+const isRehearsal = ({ purpose }: Pick<Counterfactual, "purpose">): boolean => purpose === "reset" || purpose === "control" || purpose === "intervention";
 
 export const GUEST_SHA256 = tasksAdapter.sha256;
 
@@ -125,11 +137,14 @@ export const GUEST_SHA256 = tasksAdapter.sha256;
  * failure still happen without these events? Never rejects for what happens along the way. That is in the result.
  */
 export async function diagnose(options: DiagnosisOptions): Promise<{ body: DiagnosisBody; evidence: DiagnosisEvidence }> {
-  const { lab, incident, trace, concurrency, execTimeoutMs, confirmRuns = 2 } = options;
+  const { incident, trace, concurrency, execTimeoutMs, confirmRuns = 2, maxRehearsals = MOST_REHEARSALS } = options;
   const tape = onTape(options.emit);
   const { emit } = tape;
   if (trace.incident !== incident.id) throw new Error(`the trace is of ${trace.incident} and not of ${incident.id}`);
-  const adapter = assertFits(lab, incident, [...incident.warmUp, ...trace.events, ...incident.ordinary.events, ...incident.cleanRoom.events]);
+  const adapter = assertFits(options.lab, incident, [...incident.warmUp, ...trace.events, ...incident.ordinary.events, ...incident.cleanRoom.events]);
+  /** One limit for the search and for all that follows it. */
+  const deadline = new Deadline(options.maxMs, { within: options.within });
+  const lab = withinTime(options.lab, deadline);
   const byId = new Map(trace.events.map((event) => [event.id, event]));
   const counterfactuals: Counterfactual[] = [];
   const problems: string[] = [];
@@ -147,14 +162,12 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   let atOnce = 0;
   let mostAtOnce = 0;
   let count = 0;
+  let rehearsals = 0;
 
   /** Trips when a branch could not be removed. Going on would let them pile up on the cluster. */
   const leak = new AbortController();
   const signal = AbortSignal.any([...(options.signal === undefined ? [] : [options.signal]), leak.signal, tape.signal]);
   const look = { seed: trace.seed, events: [], patch: null, onInapplicable: "stop" } as const;
-  /** One limit for the search and for all that follows it. */
-  const outOfTime = new AbortController();
-  const timer = setTimeout(() => outOfTime.abort(new Error(`the time limit of ${options.maxMs} ms is used up`)), options.maxMs);
 
   /** Runs `work` on a branch of its own, and removes the branch before anything else goes on, whatever happened. */
   const onBranch = async (
@@ -163,6 +176,14 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     work: (branch: Branch) => Promise<{ replayed: Replayed; attempt: Attempt; broken: readonly Failure[] | null; startedAsCaptured: boolean | null }>,
   ): Promise<{ replayed: Replayed | null; attempt: Attempt }> => {
     signal.throwIfAborted();
+    if (isRehearsal(about)) {
+      if (rehearsals >= maxRehearsals) {
+        // Said here, since what goes on without this one may be told in other words.
+        problems.push(`the limit of ${maxRehearsals} rehearsals is used up`);
+        throw new Error(problems.at(-1));
+      }
+      rehearsals++;
+    }
     const run = ++count;
     const name = `${about.purpose}-${run}`;
     mostAtOnce = Math.max(mostAtOnce, ++atOnce);
@@ -252,7 +273,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       concurrency,
       maxRuns: options.maxRuns,
       maxMs: options.maxMs,
-      outOfTime: outOfTime.signal,
+      outOfTime: deadline.over,
       confirmRuns,
       exact: options.exact,
       signal,
@@ -292,7 +313,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     tape.signal.throwIfAborted();
     // The same when the time is up. A search that was ended by it has said so already.
     if (found.stopped?.by !== "time") {
-      outOfTime.signal.throwIfAborted();
+      deadline.throwIfOver();
       const [sourceNow, bystanderNow] = [await replay(lab, source, look, execTimeoutMs), await replay(lab, bystander, look, execTimeoutMs)];
       const unchanged = (then: Replayed, now: Replayed) =>
         now.instance === then.instance && now.pid === then.pid && fingerprintOf(now.after) === fingerprintOf(then.after) && brokenOff(then.after.continuity, now.after.continuity).length === 0;
@@ -305,7 +326,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     problems.push(messageOf(error));
     emit("run.failed", { message: messageOf(error) });
   } finally {
-    clearTimeout(timer);
+    deadline.stop();
     const receipt = await lab.cleanup().catch((error: unknown) => ({ removed: [], left: [{ id: "unknown", why: messageOf(error) }] }));
     cleanup = { removed: [...removed, ...receipt.removed], left: receipt.left };
     emit("cleanup.finished", cleanup);
@@ -354,12 +375,12 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   const body = conclude();
   emit("diagnosis.finished", { outcome: body.outcome, digest: digestOf(body) });
   // Once more, since the last event can be the one that is lost.
-  return { body: conclude(), evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, charged: found?.charged ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
+  return { body: conclude(), evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, charged: found?.charged ?? 0, rehearsals, mostBranchesAtOnce: mostAtOnce, cleanup } };
 
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {
     const attempt = async (events: readonly TraceEvent[], onInapplicable: "stop" | "skip") => {
-      outOfTime.signal.throwIfAborted();
+      deadline.throwIfOver();
       const { replayed, attempt: shown } = await onBranch(
         { purpose: "reset", removed: without(idsOf(events)), kept: idsOf(events) },
         (name) => lab.start(name, incident.app),
@@ -448,9 +469,9 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   async function atMost(work: readonly (() => Promise<RehearsalResult>)[]): Promise<RehearsalResult[]> {
     const notRun: RehearsalResult = { pass: false, reproduces: false, failedChecks: [], skipped: [], error: "it was not run" };
     // A rejection would leave the others running unattended, so each is turned into a result.
-    const results = await mapLimit(work, concurrency, (each) => each().catch((error: unknown) => ({ ...notRun, error: messageOf(error) })), AbortSignal.any([signal, outOfTime.signal]));
+    const results = await mapLimit(work, concurrency, (each) => each().catch((error: unknown) => ({ ...notRun, error: messageOf(error) })), AbortSignal.any([signal, deadline.over]));
     // Some of them alone judge nothing. When the last one was done just in time, they are all there.
-    if (results.includes(undefined)) outOfTime.signal.throwIfAborted();
+    if (results.includes(undefined)) deadline.throwIfOver();
     return results.map((result) => result ?? notRun);
   }
 }
