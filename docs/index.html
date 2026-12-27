@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vQiKvyNmL8WPW+HbmxOaKCKl4H0FFDdy432oldRvvSo=' 'sha256-gky6ubrX1962V9At2Zt3DysV9A4hhrp4A0+uw36C1rc='; style-src 'sha256-3qDK+eMBR4qDyVHAnNL4YWI+ppvyn7/BNwd1satuBkU='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vQiKvyNmL8WPW+HbmxOaKCKl4H0FFDdy432oldRvvSo=' 'sha256-VST6NtfPuQQXyzuAggW0vGlxcDw2UYX/lEA3vvnaKl4='; style-src 'sha256-3qDK+eMBR4qDyVHAnNL4YWI+ppvyn7/BNwd1satuBkU='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f7f5">
@@ -1215,6 +1215,7 @@ const DemoModel = (() => {
     ...(untried > 0 ? [`For the console, ${untried} of ${inventory.shorter.possible} shorter selections were never tried. So nothing is said about them, and four is not called the smallest.`] : []),
     "Two replays of the same events that disagree are no answer. The same goes for a replay that fails, and for a fork that is not the captured moment.",
     "A search that runs out of time or replays before its question is settled ends as inconclusive, with an exit code of its own. What it did show is still in the report.",
+    "Up to version 6, each test of a repair was one replay. Since version 7, an exact run asks for at least two that agree, also for the same tests without a repair. A repair that comes out differently the second time has no verdict.",
     "Since version 7, an exact search also names every shorter selection that it could not settle, and then claims no smallest set. Replays that agree are no probability: a failure that comes once in a thousand times can still be missed.",
   ].map((text) => h("li", {}, text)));
 

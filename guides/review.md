@@ -13,7 +13,8 @@ It runs on **MOCK**: the same search on the same incidents, with every fork buil
 node src/cli.ts diagnose --exact --parallel 4
 ```
 
-Look for three lines: the witness of 3 events out of 13, `40` shorter traces ruled out *each by 2 replays that agreed*, and one repair of four with `FIXES`.
+Look for three lines: the witness of 3 events out of 13, `40` shorter traces ruled out *each by 2 replays that agreed*, and one repair of four with `FIXES`,
+with 2 replays that agreed behind every cell of that table.
 
 **Have the report checked.** Give it the directory that was printed. About 25 seconds, exit code 0.
 
@@ -32,7 +33,8 @@ node src/cli.ts diagnose --exact --budget 60 --parallel 4
 ```
 
 **Change a report.** Open its `diagnosis.json`, alter anything in it, and verify it once more: `CHANGED`, exit code 5. Someone who works out the digests anew as well gets
-`DIFFERENT` from the recount, as [`test/unit/confidence.test.ts`](../test/unit/confidence.test.ts) shows for replays that are missing, moved to another fork or made to disagree.
+`DIFFERENT` from the recount, as [`confidence.test.ts`](../test/unit/confidence.test.ts) shows for shorter traces and [`rehearsal.test.ts`](../test/unit/rehearsal.test.ts) for repairs: replays that are missing, moved to another fork,
+hidden under another name or made to disagree.
 
 **Look at it.** This writes one HTML file and prints its path. The page counts the claim once more, with code of its own.
 
@@ -83,7 +85,9 @@ A wait of any length changes nothing about it, which is why a repair that only w
 - one that fails, or is not the captured moment, counts for nothing;
 - a disagreement is never outvoted. The question stays open, and what rests on it is not claimed.
 
-Two that agree are **no probability**. What fails once in a thousand times can pass for clean twice. The repairs, their unrepaired controls and the fresh starts are judged by one replay for each rehearsal.
+That holds for the witness and every deletion from it, for every shorter trace, for each test of each repair, for the same without a repair, and for the fresh starts. Only steps on the way that no claim rests on are replayed once.
+
+Two that agree are **no probability**. What fails once in a thousand times can pass for clean twice, and a repair that fails as rarely can pass its tests twice.
 
 ## Who decides what a failure is
 
@@ -97,7 +101,20 @@ The search knows five answers, `reproduces`, `clean`, `other-failure`, `invalid`
 | Which failure is looked for | The trace, by invariant, subject and number. Another one is `other-failure` | [`trace.json`](../fixtures/incidents/holds/trace.json) |
 
 **A repair has four rehearsals**, with expectations that were worked out by hand and not read from the program: the witness, the whole recording, ordinary business, and a fresh start. The first three begin at the captured
-moment. All four first run unrepaired. Unless the bug shows there where it should, and ordinary business passes, no repair is judged.
+moment.
+
+**What the same looks like without a repair** is shown in two places, and they are not the same thing:
+
+| | What runs | What for |
+| - | - | - |
+| The baseline of the search | Nothing at all, and the whole recording, before anything is left out | The captured moment is clean by itself, and the recording gives the failure. If not, there is no search |
+| Three controls, after the search | The witness, ordinary business and the test on a fresh start | The tests tell the broken program from a good one: the witness and the fresh start have to fail, and ordinary business has to pass. If not, no repair is judged |
+
+There is no fourth control. The whole recording without a repair is the second line of the baseline, on forks of the same moment, and would only be played again.
+
+**A repair has a verdict** when all four of its rehearsals have an answer, and each answer is at least two replays, on branches of their own, that agree on the result, on which checks failed and with what,
+on what could not happen any more, and on the observation. One replay that fails, hangs or differs leaves *that* repair `INCONCLUSIVE`, whatever else it passed. The others keep their verdicts, and the diagnosis as a whole ends as inconclusive.
+A control that does so leaves all of them without one.
 
 So an oracle that forgets a rule misses what breaks it. `fixes` means that these four passed, and no more.
 
@@ -114,6 +131,6 @@ A person with a Virtax cluster of their own can do the live part again: [Run it 
 
 ## What was run by which version
 
-- **On Virtax:** versions up to 6, as listed in the [README](../README.md#recorded-on-real-virtax--26-and-27-december-2026). Those runs replayed most of the shorter traces **once**. That was the rule then, and `verify` still holds
+- **On Virtax:** versions up to 6, as listed in the [README](../README.md#recorded-on-real-virtax--26-and-27-december-2026). Those runs replayed most of the shorter traces **once**, and each test of a repair, each control and each fresh start **once**. That was the rule then, and `verify` still holds
   such a report to it.
-- **Version 7, the strict rule and the incident `holds`:** on MOCK and in local containers. No live run of it is recorded here.
+- **Version 7, the strict rule for traces, repairs and controls, and the incident `holds`:** on MOCK and in local containers. No live run of it is recorded here.

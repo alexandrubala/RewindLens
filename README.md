@@ -23,7 +23,7 @@ node src/cli.ts diagnose --exact --parallel 4
 | - | - |
 | `Witness 3 events` | Of 13 recorded events, these three are enough for the double charge |
 | `all 40 shorter ones … ruled out, each by 2 replays that agreed` | Nothing shorter does it, and none of that rests on a single replay |
-| `one-reference-per-order … DOES-NOT-FIX` | A repair that passes a clean test and fails on the captured state |
+| `one-reference-per-order … DOES-NOT-FIX` | A repair that passes a clean test and fails on the captured state. Each cell of that table is two replays that agreed as well |
 | `not live` | It ran on **MOCK**, which builds every fork anew. Only a cluster shows captured memory |
 
 `node src/cli.ts verify .forklab/diagnoses/<run>` counts the claim again from the single replays, and diagnoses a second time. With `--budget 60` the same diagnosis ends as
@@ -201,6 +201,7 @@ Interventions [fixture]              witness  recorded ordinary clean test
   look-again-before-charging         FAIL     pass     pass     FAIL      DOES-NOT-FIX
   one-reference-per-order            FAIL     FAIL     pass     pass      DOES-NOT-FIX
   one-charge-per-customer-and-price  pass     FAIL     FAIL     FAIL      REGRESSION
+  Each pass or FAIL is 2 replays that agreed. One that has none is an error, and leaves its repair without a verdict
 ```
 
 **2. Look at the evidence.** Put the run's directory, which the diagnosis printed, in place of `<run>`:
@@ -326,8 +327,13 @@ What the repairs show, written in advance as fixtures:
 6. **Exact**, on request: every shorter admissible trace, shortest first, and each of them by two agreeing replays as well.
 7. **Fresh start:** the witness and the whole recording on an application that was never warmed up.
 8. **Repairs**, applied to the captured process without a restart. Each is judged on the witness, on the recording, on
-   ordinary business such as a second genuine order, and on a clean test. All of it first runs unrepaired, and no repair is
-   judged unless that fails and passes where it should.
+   ordinary business such as a second genuine order, and on a clean test. Three of the four first run without a repair: the
+   witness, ordinary business and the clean test. No repair is judged unless those fail and pass where they should. The
+   fourth needs no such control: that the recording fails without a repair is what step 3 has confirmed.
+
+   With `--exact`, steps 7 and 8 are confirmed like a claim of the search: two replays of each, on branches of their own, that
+   agree on the result, the checks that failed, what was left out and what was observed. A repair with one that does not agree,
+   fails or is missing has no verdict, whatever its other tests showed. Without `--exact` each is one replay.
 9. **Isolation:** the source and the fork that was left alone have to be the same process in the same state as before.
 
 Every replay gets a fork of its own, which is removed before the next takes its place. A branch that cannot be removed ends
@@ -367,7 +373,7 @@ And what no claim covers:
   thousand times would most likely pass for clean. `--confirmations` asks for up to five, which finds more and proves no more.
   Replays that no claim rests on, such as a step of the reduction that led nowhere, are made once.
 - **Reports from before that say less.** Up to version 6, and so in every live run recorded above, one replay was enough for a
-  shorter trace, and one that fails now and then could have passed for clean. Such a report has no `confidence` in its
+  shorter trace and for each test of a repair, and one that fails now and then could have passed for clean. Such a report has no `confidence` in its
   settings. `verify` repeats it by the rules it was made with, and comes to its digest.
 - **It rests on the declared dependencies.** One that is missing shows up as `invalid`. One too many hides traces that
   could have happened.
@@ -385,7 +391,7 @@ left out, the result, the invariants broken, the seed, the branch's machine and 
 digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
 
 `verify` first counts the claim again from the replays in the report, by their results, observations and forks, and not by what
-its summary says. That runs nothing, so it holds for a report from a cluster too: a claim that does not follow is `DIFFERENT`.
+its summary says. Of a strict report it makes the verdict on every repair again in the same way. That runs nothing, so it holds for a report from a cluster too: a claim that does not follow is `DIFFERENT`.
 Then it runs a MOCK diagnosis again. An equal digest is `Reproduced`. When one of the two runs was cut short by the time, by
 Ctrl-C or by a replay without an answer, and nothing that both of them say is at odds, it is `NOT COMPARABLE`, with exit code
 3: neither a confirmation nor a difference. The same goes for a report from before budgets were charged like this, when its
@@ -1081,7 +1087,7 @@ candidates/                        repairs
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
 | **Additional live V5 checks** | Signed smoke and diagnosis, read-only reconciliation, prepared-disk content comparison on `ff3da42`; controlled crash recovery on `1035462` removed all seven resources, with a concurrent recovery refused while the lease was held. Independent inventory checks showed zero remaining machines, points, disks and networks. |
 | **Additional live V6 checks** | On `afd0b72`, the strict capture policy and process-identity checks ran throughout both smoke tests, PostgreSQL reproduction and diagnosis, and the prepared-disk benchmark. A controlled `kill -9` left seven journal-owned resources and one frozen disk managed by Virtax; the reaper dry-run removed nothing, the explicit removal closed the journal, the frozen disk disappeared with its point, and independent lists were empty. The repeat was a no-op. Late arrivals and a second journal copy were tested on the simulated cluster, not a live multi-host deployment. |
-| **Not yet verified live** | Everything new in version 7: the strict rule for shorter traces, `--confirmations`, and the incident `holds`. Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
+| **Not yet verified live** | Everything new in version 7: the strict rule for shorter traces, repairs and controls, `--confirmations`, and the incident `holds`. Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
 
 ## Limitations
 
@@ -1093,7 +1099,8 @@ candidates/                        repairs
 - **In the first three incidents the application and its host share a process,** and the gateway and the database are simulated
   in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are three users of the machine, and
   [SECURITY.md](SECURITY.md) says what that keeps out and what not.
-- **Repairs are replayed once each,** and `fixes` means that these four rehearsals passed.
+- **`fixes` means that four rehearsals passed,** and nothing about a fifth. With `--exact` each of them took at least two replays that agreed,
+  which is no probability. Without it, and in every live run recorded above, each was one replay.
 - **A cluster is for the incidents of this repository.** Your own data, application or image runs with mock or in containers here. To put one on a
   cluster takes a change to [`src/live/approved.ts`](src/live/approved.ts) by somebody who has read all of it.
 - **A cluster may not say which image it booted.** The one these runs were made on never named a digest. So an image has to be
