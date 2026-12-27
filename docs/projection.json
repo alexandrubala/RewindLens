@@ -1,5 +1,5 @@
 {
-  "schema": "rewind.public-projection/2",
+  "schema": "rewind.public-projection/3",
   "notice": "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof",
   "incidents": [
     {
@@ -2077,11 +2077,11 @@
       "title": "Two vases are delivered, and three are sold",
       "synthetic": true,
       "origin": {
-        "runId": "20261227T190936Z-05b6e118",
-        "startedAt": "2026-12-27T19:09:36.762Z",
-        "durationMs": 164561,
-        "sourceDigest": "ab3420173b5384b58451209e175d5a9ed9805a12a27c47da7e6e86695c6d5235",
-        "smokeRunId": "20261227T190639Z-026c151d"
+        "runId": "20261227T214221Z-f4881733",
+        "startedAt": "2026-12-27T21:42:21.915Z",
+        "durationMs": 210382,
+        "sourceDigest": "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43",
+        "smokeRunId": "20261227T213511Z-73c479ed"
       },
       "seed": 1,
       "failure": {
@@ -2254,6 +2254,12 @@
         "replayed": 70,
         "failed": 0
       },
+      "confirmations": 2,
+      "rehearsals": {
+        "asked": 22,
+        "shown": 22,
+        "replays": 44
+      },
       "steps": [
         {
           "id": "p06",
@@ -2286,7 +2292,7 @@
             "p01"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2294,7 +2300,7 @@
             "p02"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2302,7 +2308,7 @@
             "p03"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2310,7 +2316,7 @@
             "p05"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2318,7 +2324,7 @@
             "p06"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2326,7 +2332,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2334,7 +2340,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2342,7 +2348,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2358,7 +2364,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2366,7 +2372,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2375,7 +2381,7 @@
             "p02"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2384,7 +2390,7 @@
             "p03"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2393,7 +2399,7 @@
             "p05"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2402,7 +2408,7 @@
             "p06"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2411,7 +2417,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2420,7 +2426,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2429,7 +2435,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2438,7 +2444,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2447,7 +2453,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2456,7 +2462,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2465,7 +2471,7 @@
             "p03"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2474,7 +2480,7 @@
             "p05"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2483,7 +2489,7 @@
             "p06"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2492,7 +2498,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2501,7 +2507,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2510,7 +2516,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2519,7 +2525,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2528,7 +2534,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2537,7 +2543,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2546,7 +2552,7 @@
             "p04"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2555,7 +2561,7 @@
             "p05"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2564,7 +2570,7 @@
             "p06"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2573,7 +2579,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2582,7 +2588,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2591,7 +2597,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2600,7 +2606,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2609,7 +2615,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2618,7 +2624,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2627,7 +2633,7 @@
             "p06"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2636,7 +2642,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2645,7 +2651,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2654,7 +2660,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2663,7 +2669,7 @@
             "p11"
           ],
           "verdict": "other-failure",
-          "replays": 1,
+          "replays": 2,
           "reason": "stock-adds-up of MUG, found 10"
         },
         {
@@ -2672,7 +2678,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2681,7 +2687,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2690,7 +2696,7 @@
             "p07"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2708,7 +2714,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2717,7 +2723,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2735,7 +2741,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2744,7 +2750,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2753,7 +2759,7 @@
             "p09"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2762,7 +2768,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2771,7 +2777,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2780,7 +2786,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2789,7 +2795,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2798,7 +2804,7 @@
             "p10"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2807,7 +2813,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2816,7 +2822,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2825,7 +2831,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2834,7 +2840,7 @@
             "p11"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2843,7 +2849,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2852,7 +2858,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2861,7 +2867,7 @@
             "p12"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2870,7 +2876,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2879,7 +2885,7 @@
             "p13"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -2888,7 +2894,7 @@
             "p14"
           ],
           "verdict": "clean",
-          "replays": 1,
+          "replays": 2,
           "reason": null
         },
         {
@@ -3188,28 +3194,1083 @@
         }
       ],
       "replays": {
-        "total": 112,
+        "total": 200,
         "byPurpose": {
           "baseline": 2,
           "confirm": 2,
           "reduce": 21,
           "recheck": 4,
-          "exact": 61,
-          "reset": 3,
-          "control": 3,
-          "intervention": 16
+          "exact": 127,
+          "reset": 6,
+          "control": 6,
+          "intervention": 32
         },
         "byVerdict": {
-          "reproduces": 13,
-          "clean": 93,
-          "other-failure": 5,
-          "invalid": 1,
+          "reproduces": 18,
+          "clean": 170,
+          "other-failure": 10,
+          "invalid": 2,
           "inconclusive": 0
         },
         "mostAtOnce": 4
       },
       "cleanup": {
-        "removed": 343,
+        "removed": 607,
+        "left": 0
+      },
+      "isolation": {
+        "sourceUnchanged": true,
+        "bystanderUnchanged": true
+      }
+    },
+    {
+      "id": "holds",
+      "title": "There is one lamp, and two customers have paid for it",
+      "synthetic": true,
+      "origin": {
+        "runId": "20261227T214922Z-d3719b25",
+        "startedAt": "2026-12-27T21:49:22.413Z",
+        "durationMs": 199851,
+        "sourceDigest": "97ca416d409312975219198404d33da5383550b2899401d049818d00b9154d84",
+        "smokeRunId": "20261227T213511Z-73c479ed"
+      },
+      "seed": 1,
+      "failure": {
+        "invariant": "no-oversell",
+        "subject": "LAMP",
+        "found": 2
+      },
+      "events": [
+        {
+          "id": "h01",
+          "action": "health.checked",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "h02",
+          "action": "checkout.submitted",
+          "about": "H-202 DESK 2",
+          "needs": []
+        },
+        {
+          "id": "h03",
+          "action": "checkout.submitted",
+          "about": "H-203 LAMP 1",
+          "needs": []
+        },
+        {
+          "id": "h04",
+          "action": "card.approved",
+          "about": "H-202",
+          "needs": [
+            "h02"
+          ]
+        },
+        {
+          "id": "h05",
+          "action": "card.approved",
+          "about": "H-201",
+          "needs": []
+        },
+        {
+          "id": "h06",
+          "action": "stock.delivered",
+          "about": "SHELF 3",
+          "needs": []
+        },
+        {
+          "id": "h07",
+          "action": "checkout.submitted",
+          "about": "H-204 LAMP 1",
+          "needs": []
+        },
+        {
+          "id": "h08",
+          "action": "order.settles",
+          "about": "H-202",
+          "needs": [
+            "h04"
+          ]
+        },
+        {
+          "id": "h09",
+          "action": "catalog.viewed",
+          "about": "",
+          "needs": []
+        },
+        {
+          "id": "h10",
+          "action": "order.settles",
+          "about": "H-201",
+          "needs": [
+            "h05"
+          ]
+        },
+        {
+          "id": "h11",
+          "action": "card.approved",
+          "about": "H-204",
+          "needs": [
+            "h07"
+          ]
+        },
+        {
+          "id": "h12",
+          "action": "price.changed",
+          "about": "LAMP 5900",
+          "needs": []
+        },
+        {
+          "id": "h13",
+          "action": "order.settles",
+          "about": "H-204",
+          "needs": [
+            "h11"
+          ]
+        },
+        {
+          "id": "h14",
+          "action": "checkout.submitted",
+          "about": "H-205 LAMP 1",
+          "needs": []
+        }
+      ],
+      "suspended": [
+        "checkout H-201"
+      ],
+      "claim": "global-minimum",
+      "witness": [
+        "h05",
+        "h07",
+        "h11"
+      ],
+      "reductions": [
+        [
+          "h02",
+          "h04",
+          "h05",
+          "h07",
+          "h08",
+          "h09",
+          "h10",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ],
+        [
+          "h05",
+          "h07",
+          "h09",
+          "h10",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ],
+        [
+          "h05",
+          "h07",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ],
+        [
+          "h05",
+          "h07",
+          "h11",
+          "h12"
+        ],
+        [
+          "h05",
+          "h07",
+          "h11"
+        ]
+      ],
+      "deletions": [
+        {
+          "event": "h05",
+          "kept": [
+            "h07",
+            "h11"
+          ],
+          "verdict": "invalid",
+          "replays": 2
+        },
+        {
+          "event": "h07",
+          "kept": [
+            "h05"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        },
+        {
+          "event": "h11",
+          "kept": [
+            "h05",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2
+        }
+      ],
+      "shorter": {
+        "possible": 49,
+        "replayed": 49,
+        "failed": 0
+      },
+      "confirmations": 2,
+      "rehearsals": {
+        "asked": 26,
+        "shown": 26,
+        "replays": 52
+      },
+      "steps": [
+        {
+          "id": "h05",
+          "notes": [
+            "checkout H-201 waits at order:H-201:paid, having read {\"order\":\"H-201\",\"status\":\"paid\"}"
+          ]
+        },
+        {
+          "id": "h07",
+          "notes": [
+            "checkout H-204 waits at order:H-204:card, having read {\"order\":\"H-204\",\"status\":\"pending\"}"
+          ]
+        },
+        {
+          "id": "h11",
+          "notes": [
+            "checkout H-204 waits at order:H-204:paid, having read {\"order\":\"H-204\",\"status\":\"paid\"}"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "kept": [],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h02"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h03"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h05"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h03"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h04"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h05"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h05"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h03",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h06"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h10"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h06",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h06",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h06",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h06",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h09"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h11"
+          ],
+          "verdict": "invalid",
+          "replays": 2,
+          "reason": "h11 cannot happen: nothing was waiting at order:H-204:card"
+        },
+        {
+          "kept": [
+            "h07",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h09",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h09",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h12",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h11"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h12"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h09",
+            "h10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h11",
+            "h12"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "h11 cannot happen: nothing was waiting at order:H-204:card"
+        },
+        {
+          "kept": [
+            "h09",
+            "h12",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h09",
+            "h10"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h11",
+            "h12"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h11",
+            "h13",
+            "h14"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "h11 cannot happen: nothing was waiting at order:H-204:card"
+        },
+        {
+          "kept": [
+            "h02",
+            "h04",
+            "h05",
+            "h07",
+            "h08"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h09",
+            "h10",
+            "h14"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h07",
+            "h11",
+            "h12",
+            "h13",
+            "h14"
+          ],
+          "verdict": "invalid",
+          "replays": 1,
+          "reason": "h11 cannot happen: nothing was waiting at order:H-204:card"
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h09",
+            "h10",
+            "h11",
+            "h12"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h11",
+            "h12",
+            "h13",
+            "h14"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h02",
+            "h03",
+            "h04",
+            "h05",
+            "h06",
+            "h07"
+          ],
+          "verdict": "clean",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h05",
+            "h07",
+            "h09",
+            "h10",
+            "h11",
+            "h12",
+            "h13",
+            "h14"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h02",
+            "h04",
+            "h05",
+            "h07",
+            "h08",
+            "h09",
+            "h10",
+            "h11",
+            "h12",
+            "h13",
+            "h14"
+          ],
+          "verdict": "reproduces",
+          "replays": 1,
+          "reason": null
+        },
+        {
+          "kept": [
+            "h01",
+            "h02",
+            "h03",
+            "h04",
+            "h05",
+            "h06",
+            "h07",
+            "h08",
+            "h09",
+            "h10",
+            "h11",
+            "h12",
+            "h13",
+            "h14"
+          ],
+          "verdict": "reproduces",
+          "replays": 2,
+          "reason": null
+        }
+      ],
+      "freshStart": {
+        "strict": {
+          "verdict": "invalid",
+          "reason": "h05 cannot happen: nothing was waiting at order:H-201:card",
+          "skipped": []
+        },
+        "lenient": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "h05"
+          ]
+        },
+        "recorded": {
+          "verdict": "clean",
+          "reason": null,
+          "skipped": [
+            "h05",
+            "h10",
+            "h11",
+            "h13"
+          ]
+        }
+      },
+      "repairs": [
+        {
+          "id": "settle-with-the-payment",
+          "title": "Take the units off the stock in the transaction that marks the order as paid",
+          "hypothesis": "The units are counted by nobody between two transactions. With one there is no between.",
+          "verdict": "fixes",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "count-paid-holds",
+          "title": "Count the holds of paid orders as well, until their units are off the stock",
+          "hypothesis": "A hold ends when its units leave the stock, and not when the customer pays.",
+          "verdict": "fixes",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "wait-a-little",
+          "title": "Wait 50 milliseconds before looking at the stock",
+          "hypothesis": "The gap lasts some thirty milliseconds. Whoever looks a little later looks when it is over.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": true
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": false,
+              "reproduces": true
+            }
+          }
+        },
+        {
+          "id": "take-at-checkout",
+          "title": "Take the units off the stock at the checkout, and hold nothing",
+          "hypothesis": "Without holds there is none that somebody could forget to count.",
+          "verdict": "does-not-fix",
+          "checks": {
+            "witness": {
+              "pass": false,
+              "reproduces": true
+            },
+            "recorded": {
+              "pass": false,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": true,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        },
+        {
+          "id": "count-every-hold",
+          "title": "Count every hold there is, whatever became of its order",
+          "hypothesis": "The status of the order is what goes wrong, so it is better not to look at it at all.",
+          "verdict": "regression",
+          "checks": {
+            "witness": {
+              "pass": true,
+              "reproduces": false
+            },
+            "recorded": {
+              "pass": true,
+              "reproduces": false
+            },
+            "ordinary": {
+              "pass": false,
+              "reproduces": false
+            },
+            "cleanRoom": {
+              "pass": true,
+              "reproduces": false
+            }
+          }
+        }
+      ],
+      "replays": {
+        "total": 170,
+        "byPurpose": {
+          "baseline": 2,
+          "confirm": 2,
+          "reduce": 24,
+          "recheck": 4,
+          "exact": 86,
+          "reset": 6,
+          "control": 6,
+          "intervention": 40
+        },
+        "byVerdict": {
+          "reproduces": 21,
+          "clean": 142,
+          "other-failure": 0,
+          "invalid": 7,
+          "inconclusive": 0
+        },
+        "mostAtOnce": 4
+      },
+      "cleanup": {
+        "removed": 517,
         "left": 0
       },
       "isolation": {
@@ -3233,8 +4294,8 @@
     },
     "continuity": {
       "marks": 17,
-      "forks": 104,
-      "same": 104,
+      "forks": 184,
+      "same": 184,
       "of": {
         "application": 2,
         "postgres": 3,
@@ -3258,7 +4319,31 @@
         "reproduces": false
       }
     },
+    "again": {
+      "origin": {
+        "runId": "20261227T214553Z-c289b856",
+        "startedAt": "2026-12-27T21:45:53.109Z",
+        "durationMs": 208213,
+        "sourceDigest": "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43",
+        "smokeRunId": "20261227T213511Z-73c479ed"
+      },
+      "forks": 184,
+      "same": 184,
+      "replays": 200,
+      "cleanup": {
+        "removed": 607,
+        "left": 0
+      }
+    },
     "before": [
+      {
+        "version": "H",
+        "commit": "afd0b72",
+        "runId": "20261227T190936Z-05b6e118",
+        "startedAt": "2026-12-27T19:09:36.762Z",
+        "forks": 104,
+        "same": 104
+      },
       {
         "version": "C",
         "commit": "b1ebe39",
@@ -3277,13 +4362,66 @@
       }
     ]
   },
+  "holds": {
+    "moment": {
+      "order": "H-201",
+      "sku": "LAMP",
+      "held": 1,
+      "onHand": {
+        "DESK": 6,
+        "LAMP": 1,
+        "RUG": 1,
+        "SHELF": 4
+      },
+      "transactionsOpen": 0
+    },
+    "continuity": {
+      "marks": 17,
+      "forks": 152,
+      "same": 152,
+      "of": {
+        "application": 2,
+        "postgres": 3,
+        "connections": [
+          6,
+          6
+        ]
+      }
+    },
+    "unrepaired": {
+      "witness": {
+        "pass": false,
+        "reproduces": true
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false
+      },
+      "cleanRoom": {
+        "pass": false,
+        "reproduces": true
+      }
+    },
+    "upstream": {
+      "issue": "https://github.com/woocommerce/woocommerce/issues/70974",
+      "version": "11.3.0",
+      "before": {
+        "rounds": 6,
+        "secondRefused": 6
+      },
+      "after": {
+        "rounds": 6,
+        "soldTwice": 6
+      }
+    }
+  },
   "audited": {
     "origin": {
-      "runId": "20261227T190819Z-f0bedf56",
-      "startedAt": "2026-12-27T19:08:19.643Z",
-      "durationMs": 76218,
+      "runId": "20261227T214104Z-39f6dcc8",
+      "startedAt": "2026-12-27T21:41:04.489Z",
+      "durationMs": 76668,
       "sourceDigest": "c74ee93acf1922c7a20a72dcb9e3e09109986db0f215695d7f86117d388b6c5e",
-      "smokeRunId": "20261227T190639Z-026c151d"
+      "smokeRunId": "20261227T213511Z-73c479ed"
     },
     "clean": 2,
     "reproduces": 2,
@@ -3293,9 +4431,9 @@
       "same": 4
     },
     "smoke": {
-      "runId": "20261227T190639Z-026c151d",
-      "startedAt": "2026-12-27T19:06:40.001Z",
-      "sourceDigest": "51fd969d635037f75f239a02553dfba6f2a2ab50d3b9479c7f9cfc6020565306",
+      "runId": "20261227T213511Z-73c479ed",
+      "startedAt": "2026-12-27T21:35:12.361Z",
+      "sourceDigest": "5b29f11a6c7160d724379adb5746925c36a46ba7fe132120fa1d79eeea1865a8",
       "proofs": {
         "memory": "passed",
         "disk": "passed",
@@ -3355,11 +4493,11 @@
   },
   "prepared": {
     "origin": {
-      "runId": "20261227T191222Z-6e95671b",
-      "startedAt": "2026-12-27T19:12:22.083Z",
-      "durationMs": 515930,
-      "sourceDigest": "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4",
-      "smokeRunId": "20261227T190533Z-2e5c89e7"
+      "runId": "20261227T215524Z-1731eb51",
+      "startedAt": "2026-12-27T21:55:24.865Z",
+      "durationMs": 514658,
+      "sourceDigest": "22c8fd90bc4302d6c44bc2a265075f9baa29300aa36703e71fc59da7b65aa177",
+      "smokeRunId": "20261227T215328Z-6a5d4556"
     },
     "incident": "payouts",
     "workload": 1000000,
@@ -3368,54 +4506,82 @@
     "pairs": [
       {
         "first": "fork",
-        "forkMs": 19155.7,
-        "restartMs": 54555
+        "forkMs": 18656.8,
+        "restartMs": 55688
       },
       {
         "first": "restart",
-        "forkMs": 18631,
-        "restartMs": 54619.2
+        "forkMs": 18205.4,
+        "restartMs": 53918
       },
       {
         "first": "fork",
-        "forkMs": 17995.3,
-        "restartMs": 54986.7
+        "forkMs": 18649.3,
+        "restartMs": 53427.3
       },
       {
         "first": "restart",
-        "forkMs": 17743.1,
-        "restartMs": 53942.9
+        "forkMs": 18344.4,
+        "restartMs": 55077.5
       },
       {
         "first": "fork",
-        "forkMs": 19113,
-        "restartMs": 55241.4
+        "forkMs": 18120.3,
+        "restartMs": 55253.8
       },
       {
         "first": "restart",
-        "forkMs": 18288.2,
-        "restartMs": 55557.4
+        "forkMs": 18439.8,
+        "restartMs": 54746
       }
     ],
     "medianMs": {
-      "fork": 18459.6,
-      "restart": 54803
+      "fork": 18392.1,
+      "restart": 54911.8
     },
     "medianOfPairRatios": 2.98,
-    "ratioOfMedians": 2.97,
+    "ratioOfMedians": 2.99,
     "pairsWonByFork": 6,
     "preparing": {
-      "ms": 25991.5,
-      "removingMs": 23.8,
+      "ms": 25928.7,
+      "removingMs": 56.2,
       "eachReplayMs": {
-        "fork": 2536,
-        "restart": 6572.6
+        "fork": 2525.9,
+        "restart": 6557.3
       },
-      "ratio": 2.59
+      "ratio": 2.6
     },
     "replays": {
       "total": 108,
       "asInDiagnosis": 108
+    },
+    "smoke": {
+      "runId": "20261227T215328Z-6a5d4556",
+      "startedAt": "2026-12-27T21:53:29.214Z",
+      "sourceDigest": "7d54567c2a1720d47ddd7eab12e125712752c83f1aa0c856acdbbec0419e921e",
+      "proofs": {
+        "memory": "passed",
+        "disk": "passed",
+        "isolation": "passed",
+        "egress": "passed"
+      },
+      "checksPassed": 35,
+      "counters": {
+        "before": [
+          7,
+          7,
+          7
+        ],
+        "after": [
+          7,
+          12,
+          7
+        ]
+      },
+      "cleanup": {
+        "removed": 15,
+        "left": 0
+      }
     },
     "cleanup": {
       "removed": 455,
@@ -3499,10 +4665,10 @@
     "knownFindings": 0
   },
   "checks": {
-    "commit": "afd0b72",
+    "commit": "4de835e",
     "tests": {
-      "passed": 1149,
-      "of": 1149
+      "passed": 1230,
+      "of": 1230
     },
     "findingsFixed": 8,
     "refusedAttempts": 32
@@ -3511,14 +4677,34 @@
     "checkout": "0ccf295",
     "inventory": "0ccf295",
     "smoke": "2a8493e",
-    "orders": "afd0b72",
+    "orders": "4de835e",
+    "ordersAgain": "4de835e",
+    "holds": "4de835e",
+    "reproduction": "4de835e",
+    "ordersSmoke": "4de835e",
+    "ordersH": "afd0b72",
     "ordersC": "b1ebe39",
     "ordersA": "f8bc151",
-    "reproduction": "afd0b72",
-    "ordersSmoke": "afd0b72",
-    "prepared": "afd0b72",
-    "preparedSmoke": "afd0b72",
+    "prepared": "4de835e",
+    "preparedSmoke": "4de835e",
     "benchmark": "a64f117",
     "benchmarkSmoke": "a64f117"
+  },
+  "releases": {
+    "checkout": null,
+    "inventory": null,
+    "smoke": null,
+    "orders": 7,
+    "ordersAgain": 7,
+    "holds": 7,
+    "reproduction": 7,
+    "ordersSmoke": 7,
+    "ordersH": 6,
+    "ordersC": null,
+    "ordersA": null,
+    "prepared": 7,
+    "preparedSmoke": 7,
+    "benchmark": null,
+    "benchmarkSmoke": null
   }
 }

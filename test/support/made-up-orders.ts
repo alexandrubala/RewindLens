@@ -1,5 +1,5 @@
-// A report on `orders` as a cluster would give it, made from nothing but the published projection and values that are made up
-// here. No database and no cluster is needed for it. If the projection of such a report is the published one again, nothing
+// Reports on `orders` and `holds` as a cluster would give them, made from nothing but the published projection and values that are
+// made up here. No database and no cluster is needed for it. If the projection of such a report is the published one again, nothing
 // in what is published came from anywhere else than the named fields.
 import type { Projection } from "../../scripts/demo/projection.ts";
 import { GUEST } from "../../scripts/evidence/projection.ts";
@@ -34,15 +34,22 @@ export interface MadeUp {
   readonly guestSha256?: string;
 }
 
-const replayed = ({ ids }: MadeUp, rows: readonly { purpose: string; kept: readonly string[]; verdict: string; reason?: string | null; startedAsCaptured?: boolean }[]) =>
-  rows.map(({ purpose, kept, verdict, reason = null, startedAsCaptured = true }, index) => ({
-    run: index + 1, purpose, removed: [], kept, verdict, reason, broken: [], seed: 1, branch: { name: `fork-${index + 1}`, id: ids.machine, disk: ids.disk }, instance: ids.instance, startedAsCaptured,
-    continuity: digestOf(startedAsCaptured ? MARKS : { another: index }), fingerprint: digestOf([kept, verdict]), ms: { fork: 1, replay: 1, release: 1 }, cleanup: { removed: [ids.machine, ids.disk], left: [] },
-  }));
+type Rehearsal = { readonly repair: string | null; readonly test: string; readonly failedChecks: readonly object[] | null; readonly skipped: readonly string[] };
+type Row = { purpose: string; kept: readonly string[]; verdict: string; reason?: string | null; startedAsCaptured?: boolean; rehearsal?: Rehearsal };
+/** Each on a fork of its own. All of their names begin with the planted one, so a search for that finds any of them. */
+const replayed = ({ ids }: MadeUp, rows: readonly Row[]) =>
+  rows.map(({ purpose, kept, verdict, reason = null, startedAsCaptured = true, rehearsal }, index) => {
+    const [id, disk] = [ids.machine, ids.disk].map((planted) => (index === 0 ? planted : `${planted}${index.toString(16).padStart(4, "0")}`));
+    return {
+      run: index + 1, purpose, removed: [], kept, ...(rehearsal === undefined ? {} : { rehearsal }), verdict, reason, broken: [], seed: 1, branch: { name: `fork-${index + 1}`, id, disk }, instance: ids.instance, startedAsCaptured,
+      continuity: digestOf(startedAsCaptured ? MARKS : { another: index }), fingerprint: digestOf([kept, verdict]), ms: { fork: 1, replay: 1, release: 1 }, cleanup: { removed: [id, disk], left: [] },
+    };
+  });
 
-function base({ guestSha256 }: MadeUp) {
-  const incident = incidentOf("orders");
-  const { id, title, synthetic, app } = incident;
+type Case = "orders" | "holds";
+function base(id: Case, { guestSha256 }: MadeUp) {
+  const incident = incidentOf(id);
+  const { title, synthetic, app } = incident;
   return {
     incident,
     body: {
@@ -59,23 +66,21 @@ const seal = ({ run }: MadeUp, body: Any, evidence: Any, change: (report: Any) =
   return JSON.parse(JSON.stringify(sealDiagnosis(made.run, made.body, made.evidence)));
 };
 
-/** The whole diagnosis. */
-export function ordersFrom({ incidents, postgres }: Projection, given: MadeUp, change: (report: Any) => void = () => {}): DiagnosisReport {
-  const { incident, body } = base(given);
-  const shown = incidents.find(({ id }) => id === "orders")!;
-  const all = shown.events.map(({ id }) => id);
-  const { moment, unrepaired } = postgres;
-  const checks = Object.entries({
-    "request-under-way": [{ key: "order:O-101:stock-read", task: "order O-101" }],
-    "stock-it-has-read": [{ gate: "order:O-101:stock-read", task: "order O-101", seen: moment.read }],
-    "transaction-is-open": { [moment.open]: "idle in transaction", [moment.idle]: "idle" },
-    "its-last-statement": moment.statement,
-    "nothing-of-it-is-written": moment.written,
-    stock: { BOWL: 5, MUG: 12, PLATE: 8, VASE: 1 },
-  }).map(([id, value]) => ({ id, pass: true, expected: value, actual: value }));
-  const tested = ({ pass, reproduces }: { pass: boolean; reproduces: boolean }) => ({ pass, reproduces, failedChecks: [], skipped: [], error: null });
-  const testedAll = (each: Readonly<Record<string, { pass: boolean; reproduces: boolean }>>) => Object.fromEntries(Object.entries(each).map(([name, result]) => [name, tested(result)]));
-  const verdictOf = ({ pass, reproduces }: { pass: boolean; reproduces: boolean }) => (pass ? "clean" : reproduces ? "reproduces" : "other-failure");
+type Result = { readonly pass: boolean; readonly reproduces: boolean };
+type Results = Readonly<Record<string, Result>>;
+
+/** A whole diagnosis. `strict` is how version 7 writes it: two replays for each test, and how many there were beside every result. */
+function diagnosed(id: Case, { incidents }: Projection, given: MadeUp, { moment, unrepaired, unlike, strict }: { moment: object; unrepaired: Results; unlike: string; strict: boolean }, change: (report: Any) => void): DiagnosisReport {
+  const { incident, body } = base(id, given);
+  const shown = incidents.find((each) => each.id === id)!;
+  const all = shown.events.map((event) => event.id);
+  const checks = Object.entries(moment).map(([name, value]) => ({ id: name, pass: true, expected: structuredClone(value), actual: structuredClone(value) }));
+  const often = strict ? { runs: 2 } : {};
+  const wrong = ({ pass }: Result) => (pass ? [] : [{ id: "made-up", pass: false, expected: [], actual: ["something"] }]);
+  const testedAll = (each: Results) => Object.fromEntries(Object.entries(each).map(([name, result]) => [name, { ...result, failedChecks: wrong(result), skipped: [], error: null, ...often }]));
+  /** Where a test fails and it is not the failure of the incident, `unlike` is what the replay itself came to. */
+  const verdictOf = ({ pass, reproduces }: Result) => (pass ? "clean" : reproduces ? "reproduces" : unlike);
+  const twice = (rows: readonly Row[]): Row[] => (strict ? [...rows, ...rows] : rows.map(({ rehearsal: _rehearsal, ...row }) => row));
 
   // The search takes as many of each kind as it did, in some order. The rest is what the four tests of each repair showed.
   const { baseline, confirm, reduce, recheck } = shown.replays.byPurpose as Record<string, number>;
@@ -83,29 +88,31 @@ export function ordersFrom({ incidents, postgres }: Projection, given: MadeUp, c
   const search = shown.answers.flatMap(({ kept, verdict, replays, reason }) =>
     Array.from({ length: replays }, () => ({ purpose: kept.length === 0 && baseline! > 0 ? "baseline" : kept.length === all.length && confirm! > 0 ? "confirm" : (kinds.shift() ?? "exact"), kept, verdict, reason })));
   const where: Readonly<Record<string, readonly string[]>> = { witness: shown.witness, recorded: all, ordinary: ORDINARY, cleanRoom: RACE };
-  const rehearsed = (purpose: string, results: Readonly<Record<string, { pass: boolean; reproduces: boolean }>>) => Object.entries(results).map(([test, result]) => ({ purpose, kept: where[test]!, verdict: verdictOf(result), startedAsCaptured: test !== "cleanRoom" }));
-  const { strict, lenient, recorded } = shown.freshStart;
+  const rehearsed = (purpose: string, repair: string | null, results: Results): Row[] => Object.entries(results).map(([test, result]) =>
+    ({ purpose, kept: where[test]!, verdict: verdictOf(result), startedAsCaptured: test !== "cleanRoom", rehearsal: { repair, test, failedChecks: wrong(result), skipped: [] } }));
+  const { strict: exactly, lenient, recorded } = shown.freshStart;
+  const fresh = (test: string, kept: readonly string[], { verdict, reason, skipped }: typeof lenient): Row => ({ purpose: "reset", kept, verdict, reason, startedAsCaptured: false, rehearsal: { repair: null, test, failedChecks: null, skipped } });
   const counterfactuals = replayed(given, [
     ...search,
-    ...[strict, lenient].map(({ verdict, reason }) => ({ purpose: "reset", kept: shown.witness, verdict, reason, startedAsCaptured: false })),
-    { purpose: "reset", kept: all, verdict: recorded.verdict, startedAsCaptured: false },
-    ...rehearsed("control", unrepaired),
-    ...shown.repairs.flatMap(({ checks: results }) => rehearsed("intervention", results)),
+    ...twice([fresh("strict", shown.witness, { ...exactly, skipped: lenient.skipped }), fresh("lenient", shown.witness, lenient), fresh("recorded", all, recorded)]),
+    ...twice(rehearsed("control", null, unrepaired)),
+    ...shown.repairs.flatMap((repair) => twice(rehearsed("intervention", repair.id, repair.checks))),
   ]);
+  const lengths = shown.witness.map((_, events) => shown.answers.filter(({ kept }) => kept.length === events).length).map((admissible, events) => ({ events, admissible, ruledOut: admissible }));
   return seal(given, {
     ...body,
     captured: { fingerprint: "f".repeat(64), suspended: shown.suspended, checks, continuity: NAMES },
-    settings: { confirmRuns: 2, maxRuns: 400, maxMs: 600_000, exact: true },
+    settings: { confirmRuns: 2, maxRuns: strict ? 800 : 400, maxMs: 600_000, exact: true, ...(strict ? { confidence: "strict" } : {}) },
     search: {
-      confirmed: true, fullTrace: "reproduces", problem: null, stopped: null, witness: shown.witness, reductions: shown.reductions.map((to) => ({ by: "part", from: all.length, to })),
+      confirmed: true, fullTrace: "reproduces", problem: null, stopped: null, witness: shown.witness, reductions: shown.reductions.map((to, index) => ({ by: "subset", from: (shown.reductions[index - 1] ?? all).length, to })),
       oneMinimal: { proven: true, missing: [], deletions: shown.deletions.map(({ event, kept, verdict, replays }) => ({ event, removed: [event], kept, verdict, runs: replays, reason: null })) },
-      exact: { exhaustedThrough: 2, evaluated: shown.shorter.possible, inadmissible: 0, unresolved: [], globalMinimum: true },
+      exact: { exhaustedThrough: 2, evaluated: shown.shorter.possible, inadmissible: 0, unresolved: [], globalMinimum: true, ...(strict ? { missing: [], lengths } : {}) },
     },
     claim: shown.claim,
-    timeline: shown.steps.map(({ id, notes }) => ({ id, action: shown.events.find((event) => event.id === id)!.action, applied: true, why: null, resumed: [], notes })),
-    reset: { strict: { verdict: strict.verdict, reason: strict.reason }, lenient, recorded },
+    timeline: shown.steps.map(({ id: event, notes }) => ({ id: event, action: shown.events.find((each) => each.id === event)!.action, applied: true, why: null, resumed: [], notes })),
+    reset: { strict: { verdict: exactly.verdict, reason: exactly.reason, ...often }, lenient: { ...lenient, ...often }, recorded: { ...recorded, ...often } },
     unrepaired: { sound: true, ...testedAll(unrepaired) },
-    interventions: shown.repairs.map(({ id, title, hypothesis, verdict, checks: results }, index) => ({ id, title, hypothesis, provenance: "fixture", patchedSha256: sha256(patched(incident.app, incident.interventions[index]!)), verdict, ...testedAll(results) })),
+    interventions: shown.repairs.map(({ id: repair, title, hypothesis, verdict, checks: results }, index) => ({ id: repair, title, hypothesis, provenance: "fixture", patchedSha256: sha256(patched(incident.app, incident.interventions[index]!)), verdict, ...testedAll(results) })),
     isolation: shown.isolation, outcome: "diagnosed", problems: [], cleanedUp: true,
   }, {
     sourceInstance: given.ids.instance, sourceContinuity: MARKS, counterfactuals, remembered: 0, charged: counterfactuals.length, mostBranchesAtOnce: shown.replays.mostAtOnce,
@@ -113,10 +120,38 @@ export function ordersFrom({ incidents, postgres }: Projection, given: MadeUp, c
   }, change);
 }
 
+/** The vase. An earlier version wrote the same with one replay for each test, and without saying so. */
+export function ordersFrom(projection: Projection, given: MadeUp, change: (report: Any) => void = () => {}, { strict = true } = {}): DiagnosisReport {
+  const { moment: { open, idle, read, statement, written }, unrepaired } = projection.postgres;
+  const moment = {
+    "request-under-way": [{ key: "order:O-101:stock-read", task: "order O-101" }],
+    "stock-it-has-read": [{ gate: "order:O-101:stock-read", task: "order O-101", seen: read }],
+    "transaction-is-open": { [open]: "idle in transaction", [idle]: "idle" },
+    "its-last-statement": statement,
+    "nothing-of-it-is-written": written,
+    stock: { BOWL: 5, MUG: 12, PLATE: 8, VASE: 1 },
+  };
+  return diagnosed("orders", projection, given, { moment, unrepaired, unlike: "other-failure", strict }, change);
+}
+
+/** The held lamp. Only version 7 has it. */
+export function holdsFrom(projection: Projection, given: MadeUp, change: (report: Any) => void = () => {}): DiagnosisReport {
+  const { moment: { order, sku, held, onHand }, unrepaired } = projection.holds;
+  const moment = {
+    "request-under-way": [{ key: `order:${order}:card`, task: `checkout ${order}` }],
+    "card-is-being-checked": [{ gate: `order:${order}:card`, task: `checkout ${order}`, seen: { order, status: "pending" } }],
+    "the-last-one-is-held": [{ order_id: order, sku, quantity: held }],
+    "no-transaction-is-open": { "shop-1": "idle", "shop-2": "idle" },
+    "on-hand": onHand,
+    invariants: [],
+  };
+  return diagnosed("holds", projection, given, { moment, unrepaired, unlike: "clean", strict: true }, change);
+}
+
 /** The two ends of the recording, and nothing between them. */
 export function reproductionFrom({ incidents, audited }: Projection, given: MadeUp, change: (report: Any) => void = () => {}): DiagnosisReport {
   const all = incidents.find(({ id }) => id === "orders")!.events.map(({ id }) => id);
-  const { body } = base(given);
+  const { body } = base("orders", given);
   const counterfactuals = replayed(given, [
     ...Array.from({ length: audited.clean }, () => ({ purpose: "baseline", kept: [], verdict: "clean" })),
     ...Array.from({ length: audited.reproduces }, () => ({ purpose: "confirm", kept: all, verdict: "reproduces" })),

@@ -4,6 +4,8 @@
 // report counts only when its digests fit, when it was made on a live cluster with a smoke test behind it, and when its
 // claims can be counted again from its own replays. Titles and other prose come from this repository, after the report
 // was seen to be about the very same trace, application and repairs. What comes out is no signed proof of anything.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isIntactBenchmark, followsFromSamples, type BenchmarkReport } from "../../src/benchmark/report.ts";
 import type { Counterfactual } from "../../src/causal/diagnosis.ts";
 import type { RehearsalResult } from "../../src/causal/rehearsal.ts";
@@ -19,12 +21,12 @@ import type { RunInfo } from "../../src/experiment/report.ts";
 import { patched, readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
 import { isSmoke, outcomeOf, proofsFrom, type SmokeEvidence } from "../../src/live/smoke.ts";
-import { benchmarkOf, needGuest, needRead, RUNS, scanOf, type Report, type Scan, type Version } from "../evidence/projection.ts";
+import { benchmarkOf, needGuest, needRead, RELEASES, RUNS, scanOf, type Report, type Scan, type Version } from "../evidence/projection.ts";
 import { count, digest, instant, millis, need, raise, Refused, runId } from "./forms.ts";
 
 export { Refused };
 
-export const SCHEMA = "rewind.public-projection/2";
+export const SCHEMA = "rewind.public-projection/3";
 export const NOTICE =
   "Derived from recorded live Virtax runs; no microVM executing in browser; raw private report not embedded; projection is not original signed proof";
 
@@ -69,6 +71,8 @@ export interface PublicIncident {
   readonly shorter: { readonly possible: number; readonly replayed: number; readonly failed: number };
   /** Agreeing replays, each on a fork of its own, behind every selection in `shorter`. Absent for a report from before they were confirmed: one was enough there. */
   readonly confirmations?: number;
+  /** Every test of a repair, of the same without one and on a fresh start: how many there were, how many of them enough agreeing replays show, and those replays. Absent where one was enough too. */
+  readonly rehearsals?: { readonly asked: number; readonly shown: number; readonly replays: number };
   readonly steps: readonly { readonly id: string; readonly notes: readonly string[] }[];
   /** Every selection that was replayed on the captured moment of the unrepaired program, and nothing else. */
   readonly answers: readonly Answer[];
@@ -116,19 +120,49 @@ export interface PublicBenchmark {
   readonly cleanup: { readonly removed: number; readonly left: number };
 }
 
+/** By how many marks a fork shows that it is the captured programs going on, how many forks had all of them, and of what they are. No value of a mark. */
+export interface PublicContinuity {
+  readonly marks: number;
+  readonly forks: number;
+  readonly same: number;
+  readonly of: { readonly application: number; readonly postgres: number; readonly connections: readonly number[] };
+}
+/** The program as it is, in the same tests as its repairs. */
+export type PublicControls = Readonly<Record<"witness" | "ordinary" | "cleanRoom", RehearsalOutcome>>;
+
 /** What `orders` has beyond the other cases: a database whose transaction is open while the machine is captured. */
 export interface PublicPostgres {
   /** What PostgreSQL and the application said of themselves at the captured moment. Only made-up goods and orders. */
   readonly moment: { readonly open: string; readonly idle: string; readonly statement: string; readonly read: Readonly<Record<string, number>>; readonly written: readonly string[] };
-  /** By how many marks a fork shows that it is the captured programs going on, how many forks had all of them, and of what they are. No value of a mark. */
-  readonly continuity: { readonly marks: number; readonly forks: number; readonly same: number; readonly of: { readonly application: number; readonly postgres: number; readonly connections: readonly number[] } };
-  /** The program as it is, in the same tests as its repairs. */
-  readonly unrepaired: Readonly<Record<"witness" | "ordinary" | "cleanRoom", RehearsalOutcome>>;
-  /** Whole diagnoses by earlier versions that came to the very same conclusions. */
+  readonly continuity: PublicContinuity;
+  readonly unrepaired: PublicControls;
+  /** The whole diagnosis a second time, by the same code. Its conclusions have the same digest, and it is another run. */
+  readonly again: { readonly origin: Origin; readonly forks: number; readonly same: number; readonly replays: number; readonly cleanup: { readonly removed: number; readonly left: number } };
+  /** Whole diagnoses by earlier versions that came to the same conclusions. They asked for fewer replays, and that is not compared. */
   readonly before: readonly { readonly version: Version; readonly commit: string; readonly runId: string; readonly startedAt: string; readonly forks: number; readonly same: number }[];
 }
 
-/** The two ends of the recording, on a cluster, by the code after its audit: nothing, and everything. */
+/** What `holds` has beyond the other cases: a moment at which no transaction is open and the books are in order. */
+export interface PublicHolds {
+  readonly moment: { readonly order: string; readonly sku: string; readonly held: number; readonly onHand: Readonly<Record<string, number>>; readonly transactionsOpen: number };
+  readonly continuity: PublicContinuity;
+  readonly unrepaired: PublicControls;
+  readonly upstream: PublicUpstream;
+}
+
+/**
+ * The race that `holds` is modelled on, on the official WooCommerce. RewindLens did not run it and Virtax did not either: these are
+ * local containers and a gate, from scripts/upstream. It stands beside the live run and is no part of it.
+ */
+export interface PublicUpstream {
+  readonly issue: string;
+  readonly version: string;
+  /** While the first order waits right before its status is written, and right after. */
+  readonly before: { readonly rounds: number; readonly secondRefused: number };
+  readonly after: { readonly rounds: number; readonly soldTwice: number };
+}
+
+/** The two ends of the recording, on a cluster: nothing, and everything. */
 export interface PublicReproduction {
   readonly origin: Origin;
   readonly clean: number;
@@ -152,6 +186,8 @@ export interface PublicPrepared {
   readonly pairsWonByFork: number;
   readonly preparing: { readonly ms: number; readonly removingMs: number; readonly eachReplayMs: { readonly fork: number; readonly restart: number }; readonly ratio: number };
   readonly replays: { readonly total: number; readonly asInDiagnosis: number };
+  /** The smoke test that it rests on, in the image that it ran in. */
+  readonly smoke: PublicSmoke;
   readonly cleanup: { readonly removed: number; readonly left: number };
 }
 
@@ -163,17 +199,18 @@ export interface PublicChecks {
   readonly refusedAttempts: number;
 }
 /**
- * The tests are those of `afd0b72`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
- * private reports at hand, in a copy of the whole archive and apart from whoever wrote them. The attempts are those of
+ * The tests are those of `4de835e`, all of them one after the other in 1,014.98 s, with none failed, cancelled or skipped. They were
+ * run apart from whoever wrote them. What this repository gained after that commit is not in the count. The attempts are those of
  * test/support/intruder, in local containers.
  */
-export const CHECKS: PublicChecks = { commit: "afd0b72", tests: { passed: 1149, of: 1149 }, findingsFixed: 8, refusedAttempts: 32 };
+export const CHECKS: PublicChecks = { commit: "4de835e", tests: { passed: 1230, of: 1230 }, findingsFixed: 8, refusedAttempts: 32 };
 
 export interface Projection {
   readonly schema: typeof SCHEMA;
   readonly notice: typeof NOTICE;
   readonly incidents: readonly PublicIncident[];
   readonly postgres: PublicPostgres;
+  readonly holds: PublicHolds;
   readonly audited: PublicReproduction;
   readonly smoke: PublicSmoke;
   readonly prepared: PublicPrepared;
@@ -183,15 +220,21 @@ export interface Projection {
   readonly checks: PublicChecks;
   /** Which commit made which run. The reports do not say it. */
   readonly commits: Readonly<Record<string, string>>;
+  /** The number of the version as it was published, or null for one from before they had any. */
+  readonly releases: Readonly<Record<string, number | null>>;
 }
 
 export interface Sources {
   readonly checkout: DiagnosisReport;
   readonly inventory: DiagnosisReport;
   readonly orders: DiagnosisReport;
-  /** By the two versions before the one that is shown. */
+  /** The same once more, by the same code. */
+  readonly ordersAgain: DiagnosisReport;
+  /** By three versions before the one that is shown. */
+  readonly ordersH: DiagnosisReport;
   readonly ordersC: DiagnosisReport;
   readonly ordersA: DiagnosisReport;
+  readonly holds: DiagnosisReport;
   readonly reproduction: DiagnosisReport;
   readonly smoke: SmokeEvidence;
   readonly ordersSmoke: SmokeEvidence;
@@ -204,8 +247,9 @@ export interface Sources {
 /** The folder of each report under .forklab/evidence. Another file reads from it which commit made it, and what its digest is. */
 export const FOLDERS: Readonly<Record<keyof Sources, string>> = {
   checkout: "live-checkout", inventory: "live-inventory", smoke: "live-smoke",
-  orders: "live-v6-afd0b72-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v6-afd0b72-reproduce", ordersSmoke: "live-v6-afd0b72-smoke",
-  prepared: "live-v6-afd0b72-prepared-benchmark", preparedSmoke: "live-v6-afd0b72-node-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
+  orders: "live-v7-4de835e-orders-1", ordersAgain: "live-v7-4de835e-orders-2", holds: "live-v7-4de835e-holds", reproduction: "live-v7-4de835e-reproduce", ordersSmoke: "live-v7-4de835e-smoke",
+  ordersH: "live-v6-afd0b72-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders",
+  prepared: "live-v7-4de835e-prepared-benchmark", preparedSmoke: "live-v7-4de835e-node-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
 };
 const runOf = (name: string) => RUNS.find((each) => each.name === FOLDERS[name as keyof Sources]) ?? raise("a report is not one of those that are cited");
 
@@ -218,13 +262,14 @@ export function needAllRead(sources: Sources): void {
 }
 
 export function project(sources: Sources, scan: Scan): Projection {
-  const { checkout, inventory, orders, ordersC, ordersA, reproduction, smoke, ordersSmoke, benchmark, benchmarkSmoke, prepared, preparedSmoke } = sources;
+  const { checkout, inventory, orders, ordersAgain, ordersH, ordersC, ordersA, holds, reproduction, smoke, ordersSmoke, benchmark, benchmarkSmoke, prepared, preparedSmoke } = sources;
   const { image: _public, ...guest } = scanOf(scan);
   return {
     schema: SCHEMA,
     notice: NOTICE,
-    incidents: [projectIncident("checkout", checkout, smoke), projectIncident("inventory", inventory, smoke), projectIncident("orders", orders, ordersSmoke)],
-    postgres: projectPostgres(orders, [["ordersC", ordersC], ["ordersA", ordersA]]),
+    incidents: [projectIncident("checkout", checkout, smoke), projectIncident("inventory", inventory, smoke), projectIncident("orders", orders, ordersSmoke), projectIncident("holds", holds, ordersSmoke)],
+    postgres: projectPostgres(orders, projectAgain(orders, ordersAgain, ordersSmoke), [["ordersH", ordersH], ["ordersC", ordersC], ["ordersA", ordersA]]),
+    holds: projectHolds(holds, projectUpstream(JSON.parse(readFileSync(UPSTREAM, "utf8")))),
     audited: projectReproduction(reproduction, ordersSmoke),
     smoke: projectSmoke(smoke),
     prepared: projectPrepared(prepared, preparedSmoke),
@@ -232,6 +277,7 @@ export function project(sources: Sources, scan: Scan): Projection {
     guest,
     checks: CHECKS,
     commits: Object.fromEntries(Object.keys(FOLDERS).map((name) => [name, runOf(name).commit])),
+    releases: Object.fromEntries(Object.keys(FOLDERS).map((name) => [name, RELEASES[runOf(name).version] ?? null])),
   };
 }
 
@@ -272,7 +318,7 @@ function checkCode(what: string, { incident, trace }: Pick<DiagnosisReport["body
 const SEARCHES: readonly string[] = ["baseline", "confirm", "reduce", "recheck", "exact"];
 const PURPOSES: readonly string[] = [...SEARCHES, "reset", "control", "intervention"];
 
-export function projectIncident(id: "checkout" | "inventory" | "orders", report: DiagnosisReport, smoke: SmokeEvidence): PublicIncident {
+export function projectIncident(id: "checkout" | "inventory" | "orders" | "holds", report: DiagnosisReport, smoke: SmokeEvidence): PublicIncident {
   const { run, body, evidence } = report;
   const what = `the ${id} report`;
   need(body?.schema === "rewind.diagnosis/1" && body.incident?.id === id, `${what} is no diagnosis of that incident`);
@@ -336,7 +382,8 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
     return { id: repair.id, title: repair.title, hypothesis: repair.hypothesis, verdict, checks };
   });
   // That each replay had a fork of its own, and that enough of them agree on every repair as well, is counted by the same code that `verify` uses.
-  if (strict) need(recount(report).unfounded.length === 0, `${what} claims what its replays do not show, each on a fork of its own`);
+  const counted = strict ? recount(report) : null;
+  need(counted === null || (counted.rehearsals !== null && counted.unfounded.length === 0), `${what} claims what its replays do not show, each on a fork of its own`);
 
   const tally = (values: readonly string[], allowed: readonly string[]) => {
     need(values.every((value) => allowed.includes(value)), `${what} has a replay of an unknown kind`);
@@ -356,7 +403,10 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
     reductions: search.reductions.map(({ to }) => part(to)),
     deletions,
     shorter,
-    ...(strict ? { confirmations: count(confirmRuns, "how many replays had to agree") } : {}),
+    ...(counted === null ? {} : {
+      confirmations: count(confirmRuns, "how many replays had to agree"),
+      rehearsals: { asked: count(counted.rehearsals!.asked, "tests"), shown: count(counted.rehearsals!.shown, "tests"), replays: count(counted.rehearsals!.replays, "replays") },
+    }),
     steps: timeline.map(({ id: event, applied, notes }) => {
       need(witness.includes(event) && applied, `${what} has a step that is not of its witness`);
       return { id: event, notes: notes.map(said("note")) };
@@ -417,26 +467,37 @@ function countShorter(trace: Trace, length: number, answered: ReadonlyMap<string
   return found;
 }
 
-/** What the captured moment has to be, value for value. All of it is the fixture's own, and none of it is taken from a report. */
-const MOMENT = {
-  "request-under-way": [{ key: "order:O-101:stock-read", task: "order O-101" }],
-  "stock-it-has-read": [{ gate: "order:O-101:stock-read", task: "order O-101", seen: { MUG: 12, VASE: 1 } }],
-  "transaction-is-open": { "shop-1": "idle in transaction", "shop-2": "idle" },
-  "its-last-statement": "SELECT sku, available FROM stock WHERE sku = ANY ($1) ORDER BY sku",
-  "nothing-of-it-is-written": ["O-100"],
-  stock: { BOWL: 5, MUG: 12, PLATE: 8, VASE: 1 },
+/** What the captured moment has to be, value for value. All of it is the fixtures' own, and none of it is taken from a report. */
+const MOMENTS = {
+  orders: {
+    "request-under-way": [{ key: "order:O-101:stock-read", task: "order O-101" }],
+    "stock-it-has-read": [{ gate: "order:O-101:stock-read", task: "order O-101", seen: { MUG: 12, VASE: 1 } }],
+    "transaction-is-open": { "shop-1": "idle in transaction", "shop-2": "idle" },
+    "its-last-statement": "SELECT sku, available FROM stock WHERE sku = ANY ($1) ORDER BY sku",
+    "nothing-of-it-is-written": ["O-100"],
+    stock: { BOWL: 5, MUG: 12, PLATE: 8, VASE: 1 },
+  },
+  holds: {
+    "request-under-way": [{ key: "order:H-201:card", task: "checkout H-201" }],
+    "card-is-being-checked": [{ gate: "order:H-201:card", task: "checkout H-201", seen: { order: "H-201", status: "pending" } }],
+    "the-last-one-is-held": [{ order_id: "H-201", sku: "LAMP", quantity: 1 }],
+    "no-transaction-is-open": { "shop-1": "idle", "shop-2": "idle" },
+    "on-hand": { DESK: 6, LAMP: 1, RUG: 1, SHELF: 4 },
+    invariants: [],
+  },
 } as const;
 const MARKS = { application: /^application\./, postgres: /^postgres\./, first: /^shop-1\./, second: /^shop-2\./ };
 
-/** The part of `orders` that the other cases have not. `projectIncident` has checked the report before. */
-export function projectPostgres(report: DiagnosisReport, earlier: readonly (readonly [name: "ordersC" | "ordersA", report: DiagnosisReport])[]): PublicPostgres {
-  const what = "the orders report";
+/** What both cases on PostgreSQL have to show: the moment, that every fork went on from it, and tests that can tell. `projectIncident` has checked the report before. */
+function onPostgres(id: keyof typeof MOMENTS, report: DiagnosisReport): { continuity: PublicContinuity; unrepaired: PublicControls } {
+  const what = `the ${id} report`;
   const { captured, unrepaired } = report.body;
-  need(isIntact(report) && report.body.incident.id === "orders" && captured !== null && unrepaired !== null, `${what} is not complete`);
+  need(isIntact(report) && report.body.incident.id === id && captured !== null && unrepaired !== null, `${what} is not complete`);
   const { said } = checkCode(what, report.body);
-  need(captured.checks.map(({ id }) => id).join() === Object.keys(MOMENT).join(), `${what} was captured at another moment`);
-  for (const { id, pass, expected, actual } of captured.checks) {
-    const due = canonicalJson(MOMENT[id as keyof typeof MOMENT]);
+  const moment: Readonly<Record<string, unknown>> = MOMENTS[id];
+  need(captured.checks.map((each) => each.id).join() === Object.keys(moment).join(), `${what} was captured at another moment`);
+  for (const { id: name, pass, expected, actual } of captured.checks) {
+    const due = canonicalJson(moment[name]);
     need(pass && canonicalJson(expected) === due && canonicalJson(actual) === due, `${what} was captured at another moment`);
   }
   const names = (captured.continuity ?? []).map(said("continuity"));
@@ -450,9 +511,41 @@ export function projectPostgres(report: DiagnosisReport, earlier: readonly (read
     return { pass: pass === true, reproduces: reproduces === true };
   };
   const shown = { witness: passes(unrepaired.witness), ordinary: passes(unrepaired.ordinary), cleanRoom: passes(unrepaired.cleanRoom) };
-  need(unrepaired.sound && !shown.witness.pass && shown.witness.reproduces && shown.ordinary.pass, `${what} does not show that its tests tell the broken program from a good one`);
-  // Each version has an agent of its own beside the application. All else that a digest of conclusions covers has to be the same.
-  const conclusions = ({ body }: DiagnosisReport): string => canonicalJson({ ...body, incident: { ...body.incident, guestSha256: "" } });
+  need(unrepaired.sound && !shown.witness.pass && shown.witness.reproduces && shown.ordinary.pass && !shown.cleanRoom.pass, `${what} does not show that its tests tell the broken program from a good one`);
+  return { continuity: { marks: carried.marks, forks: carried.forks, same: carried.same, of: { application, postgres, connections: [first, second] } }, unrepaired: shown };
+}
+
+/**
+ * All that a digest of conclusions covers, without two things. Each version has an agent of its own beside the application. And from
+ * version 7 on a report says how often it asked for each answer, which the ones before had no words for. Everything else has to be the same.
+ */
+function conclusions({ body }: DiagnosisReport): string {
+  const { settings: _settings, incident, search, reset, unrepaired, interventions, ...rest } = body;
+  const often = new Set(["runs"]), counted = new Set(["missing", "lengths"]);
+  const without = (value: object, names: ReadonlySet<string>) => Object.fromEntries(Object.entries(value).filter(([name]) => !names.has(name)));
+  /** Each result in an object, and what is no result as it is. */
+  const once = (results: object) => Object.fromEntries(Object.entries(results).map(([name, each]) => [name, typeof each === "object" && each !== null && !Array.isArray(each) ? without(each, often) : each]));
+  return canonicalJson({
+    ...rest, incident: { ...incident, guestSha256: "" },
+    search: search === null ? null : { ...search, exact: search.exact === null ? null : without(search.exact, counted) },
+    reset: reset === null ? null : once(reset), unrepaired: unrepaired === null ? null : once(unrepaired), interventions: interventions.map(once),
+  });
+}
+
+/** The second whole diagnosis by the same code. It has to be another run, with nothing in its conclusions that differs. */
+export function projectAgain(report: DiagnosisReport, again: DiagnosisReport, smoke: SmokeEvidence): PublicPostgres["again"] {
+  const what = "the second orders report";
+  // All that is asked of the first is asked of it too.
+  const { origin, replays, cleanup } = projectIncident("orders", again, smoke);
+  const { continuity: { forks, same } } = onPostgres("orders", again);
+  need(again.digest === report.digest, `${what} came to other conclusions than the first`);
+  need(again.run.id !== report.run.id, `${what} is the first one again`);
+  return { origin, forks, same, replays: replays.total, cleanup };
+}
+
+/** The part of `orders` that the other cases have not. */
+export function projectPostgres(report: DiagnosisReport, again: PublicPostgres["again"], earlier: readonly (readonly [name: "ordersH" | "ordersC" | "ordersA", report: DiagnosisReport])[]): PublicPostgres {
+  const { continuity, unrepaired } = onPostgres("orders", report);
   const before = earlier.map(([name, each]) => {
     const { run, body } = each;
     const theirs = carriedOn(each);
@@ -460,12 +553,37 @@ export function projectPostgres(report: DiagnosisReport, earlier: readonly (read
     need(conclusions(each) === conclusions(report) && theirs !== null && theirs.same === theirs.forks, "an earlier diagnosis of orders came to other conclusions");
     return { version: runOf(name).version, commit: runOf(name).commit, runId: runId(run.id), startedAt: instant(run.startedAt), forks: theirs.forks, same: theirs.same };
   });
-  return {
-    moment: { open: "shop-1", idle: "shop-2", statement: MOMENT["its-last-statement"], read: MOMENT["stock-it-has-read"][0].seen, written: MOMENT["nothing-of-it-is-written"] },
-    continuity: { marks: carried.marks, forks: carried.forks, same: carried.same, of: { application, postgres, connections: [first, second] } },
-    unrepaired: shown,
-    before,
-  };
+  const moment = MOMENTS.orders;
+  return { moment: { open: "shop-1", idle: "shop-2", statement: moment["its-last-statement"], read: moment["stock-it-has-read"][0].seen, written: moment["nothing-of-it-is-written"] }, continuity, unrepaired, again, before };
+}
+
+/** The part of `holds` that the other cases have not. */
+export function projectHolds(report: DiagnosisReport, upstream: PublicUpstream): PublicHolds {
+  const shown = onPostgres("holds", report);
+  const { "the-last-one-is-held": [held], "on-hand": onHand, "no-transaction-is-open": sessions } = MOMENTS.holds;
+  return { moment: { order: held.order_id, sku: held.sku, held: held.quantity, onHand, transactionsOpen: Object.values(sessions).filter((state) => state !== "idle").length }, ...shown, upstream };
+}
+
+const UPSTREAM = join(import.meta.dirname, "../upstream/woocommerce-70974/result.json");
+export const ISSUE = "https://github.com/woocommerce/woocommerce/issues/70974";
+/** What scripts/upstream/woocommerce-70974/check.ts writes, as far as it is read here. It is a file of this repository and no report of RewindLens. */
+export interface UpstreamResult {
+  readonly schema: string;
+  readonly issue: string;
+  readonly versions: { readonly woocommerce: string };
+  readonly rounds: readonly { readonly gate: string; readonly reached: boolean; readonly second: { readonly http: number }; readonly orders: readonly string[]; readonly stock: number }[];
+}
+/** Counts the rounds itself. One that came out in any other way than the guide says is not shown as if it had. */
+export function projectUpstream({ schema, issue, versions, rounds }: UpstreamResult): PublicUpstream {
+  const what = "the check on WooCommerce";
+  need(schema === "rewindlens.upstream-check/1" && issue === ISSUE && /^\d+\.\d+\.\d+$/.test(versions.woocommerce), `${what} is another one`);
+  const at = (gate: string) => rounds.filter((round) => round.gate === gate);
+  const [before, after] = [at("before"), at("after")];
+  need(before.length > 0 && after.length > 0 && before.length + after.length === rounds.length && rounds.every(({ reached }) => reached === true), `${what} has a round that is none`);
+  const secondRefused = before.filter(({ second, orders, stock }) => second.http === 409 && orders.length === 1 && stock === 0).length;
+  const soldTwice = after.filter(({ second, orders, stock }) => second.http === 200 && orders.length === 2 && stock === -1).length;
+  need(secondRefused === before.length && soldTwice === after.length, `${what} did not come out as it is told`);
+  return { issue: ISSUE, version: versions.woocommerce, before: { rounds: before.length, secondRefused }, after: { rounds: after.length, soldTwice } };
 }
 
 /** A run of `reproduce`: it asks for nothing and for everything, and claims no more than what it saw. */
@@ -517,6 +635,7 @@ export function projectPrepared(report: PreparedBenchmarkReport, smoke: SmokeEvi
     pairsWonByFork: figures.pairsWonByFork,
     preparing: { ms: prepared.preparingMs, removingMs: prepared.removingMs, eachReplayMs: { fork, restart }, ratio: Math.round((restart / fork) * 100) / 100 },
     replays: { total: replays.made, asInDiagnosis: replays.asTheDiagnosis },
+    smoke: projectSmoke(smoke),
     cleanup,
   };
 }

@@ -209,7 +209,38 @@ main > .open { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0,
 .facts b { color: var(--ink); font-size: 23px; line-height: 1.18; letter-spacing: -.015em; }
 .facts .big { font-size: 48px; font-weight: 700; color: var(--ink); line-height: 1; letter-spacing: -.04em; }
 .facts .warned { box-shadow: inset 0 0 0 1.5px var(--warn); }
-.eyebrow { font-size: 17px; font-weight: 600; color: var(--teal); margin-bottom: 14px; }
+.eyebrow { font-size: 17px; font-weight: 600; color: var(--teal); margin-bottom: 14px; max-width: none; }
+
+/* The short way through, for whoever has little time. */
+.path { grid-column: 1 / -1; margin-top: 34px; }
+.path h2 { font-size: clamp(22px, 2.6vw, 29px); line-height: 1.2; letter-spacing: -.015em; max-width: none; }
+.path ol { margin-top: 16px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; counter-reset: stop; }
+.path li { display: grid; counter-increment: stop; }
+.path a { display: grid; gap: 6px; align-content: start; padding: 16px 18px 18px; border-radius: 16px; background: var(--panel); border: 1.5px solid var(--line); text-decoration: none; color: var(--muted); font-size: 15.5px; line-height: 1.38; transition: border-color .15s, background .15s; }
+.path a::before { content: counter(stop); font-size: 26px; font-weight: 700; line-height: 1; color: var(--teal); }
+.path a:hover { border-color: var(--edge); background: var(--raised); color: var(--muted); }
+.path b { color: var(--ink); font-size: 18px; line-height: 1.22; }
+
+/* A step between two that are right, and who comes in there. */
+.between { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 34px; border-radius: 20px; background: var(--panel); border: 1.5px solid var(--line); overflow: hidden; }
+.between li { padding: 22px 24px 24px; display: grid; gap: 7px; align-content: start; font-size: 16px; line-height: 1.42; color: var(--muted); border-top: 7px solid var(--teal); }
+.between li + li { border-left: 1px solid var(--line); }
+.between li.open { border-top-color: var(--hot); background: var(--hot-deep); color: var(--ink); }
+.between b { font-size: 20px; line-height: 1.22; color: var(--ink); }
+.between .open b { color: var(--hot); }
+.between small { font-size: 14.5px; font-weight: 600; }
+.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.controls li { align-content: start; padding: 18px 20px; border-radius: 16px; background: var(--panel); display: grid; grid-template-columns: 26px 1fr; gap: 4px 12px; font-size: 16px; line-height: 1.42; color: var(--muted); }
+.controls b { color: var(--ink); font-size: 18px; line-height: 1.35; }
+.controls span { grid-column: 2; }
+.board .seen.all { grid-template-columns: 1fr 1fr; gap: 9px 16px; }
+.board.wide li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 168px; }
+.elsewhere { margin-top: clamp(40px, 5vw, 64px); padding: 26px 28px; border-radius: 20px; border: 1.5px dashed var(--edge); }
+.elsewhere p { margin-top: 12px; }
+.elsewhere dl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
+.elsewhere dl > div { padding: 16px 20px; border-radius: 14px; background: var(--panel); }
+.elsewhere dt { font-size: 16px; line-height: 1.4; color: var(--muted); }
+.elsewhere dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; line-height: 1.25; }
 .older { margin-top: 34px; padding: 26px 28px; border-radius: 20px; border: 1.5px dashed var(--edge); display: grid; grid-template-columns: 210px 1fr; gap: 10px 34px; align-items: center; }
 .older .big { font-size: 66px; font-weight: 700; line-height: .95; letter-spacing: -.05em; color: var(--muted); }
 .older p + p { margin-top: 10px; }
@@ -381,6 +412,9 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .bar nav { order: 1; flex-basis: 100%; justify-content: space-between; gap: 0 12px; }
   .bar nav a { font-size: 15px; padding: 7px 0; }
   .choices { grid-template-columns: 1fr 1fr; }
+  .path ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board.wide li { grid-template-columns: minmax(0, 1fr) 168px; }
+  .board.wide .seen { grid-column: 1 / -1; grid-row: 2; }
   .timing { grid-template-columns: 1fr; gap: 34px; }
   .four { grid-template-columns: 1fr 1fr; }
   .moment { grid-template-columns: 260px 1fr; }
@@ -405,6 +439,10 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .moment .lamp { height: 250px; }
   .moment > div { padding: 24px 20px 26px; min-height: 0; }
   .claims, .repairs { grid-template-columns: 1fr; }
+  .between, .controls, .elsewhere dl { grid-template-columns: 1fr; }
+  .between li + li { border-left: 0; }
+  .board.wide li { grid-template-columns: 1fr; }
+  .board.wide .seen { grid-row: auto; }
   .tiles { grid-template-columns: repeat(5, 1fr); }
   .narrow span { gap: 3px; }
   .flow { grid-template-columns: 1fr; padding: 18px; gap: 0; }
@@ -435,7 +473,10 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   .bar .out span { display: none; }
   .bar nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 18px; }
   body { font-size: 17px; }
-  .choices, .trio { grid-template-columns: 1fr; }
+  .choices, .trio, .path ol, .board .seen.all { grid-template-columns: 1fr; }
+  .path a { grid-template-columns: 30px 1fr; padding: 13px 16px; }
+  .path a > * { grid-column: 2; } .path a::before { grid-row: 1 / 3; }
+  .elsewhere { padding: 20px 18px; }
   .choice { padding: 16px 18px; gap: 5px; }
   .four { grid-template-columns: 1fr; }
   .finding, .sheet, .claims > li { padding: 22px 20px; }
@@ -497,7 +538,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 
 <header class="bar"><div>
   <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>RewindLens</a>
-  <nav aria-label="Parts of this page"><a href="#postgres">PostgreSQL</a><a href="#try">Experiment</a><a href="#fixes">Repairs</a><a href="#suspects">More cases</a><a href="#speed">Speed</a><a href="#safety">Safety</a><a href="#evidence">Evidence</a></nav>
+  <nav aria-label="Parts of this page"><a href="#postgres">PostgreSQL</a><a href="#try">Experiment</a><a href="#fixes">Repairs</a><a href="#holds">Second race</a><a href="#suspects">More cases</a><a href="#speed">Speed</a><a href="#safety">Safety</a><a href="#evidence">Evidence</a></nav>
   <a class="out" href="https://github.com/alexandrubala/RewindLens"><span>Code on </span>GitHub</a>
   <button type="button" class="theme" id="theme"></button>
 </div></header>
@@ -516,10 +557,11 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
       <div class="slip second"><span><i>VASE</i><i>1 of 1</i></span><b>SOLD</b><span><i>O-101</i><i>confirmed</i></span></div>
     </div>
     <p class="notice"><i></i><span id="notice"></span></p>
+    <nav class="path" aria-labelledby="path-title"><h2 id="path-title">Judging? Five stops.</h2><ol id="path"></ol></nav>
   </section>
 
   <section id="postgres">
-    <p class="eyebrow">Real PostgreSQL, in real microVMs. A made-up shop.</p>
+    <p class="eyebrow" id="postgres-version">Real PostgreSQL, in real microVMs. A made-up shop.</p>
     <h2>The transaction was still open.</h2>
     <p>Two vases were delivered, and one is sold. Order O-101 has read that one is left, and has written nothing yet. That is the moment that was captured: the application, PostgreSQL and both of its connections, in one piece. Then 14 events followed, and three vases of two were sold.</p>
     <div class="stage" id="stage" role="group" aria-label="One captured moment, and what came of it"></div>
@@ -553,7 +595,35 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
     <div class="switch part" id="board-switch" role="group" aria-label="Which tests to look at"></div>
     <p class="sum" id="sum" role="status"></p>
     <ul class="board" id="board" aria-label="The four repairs"></ul>
+    <p class="soft part" id="board-sure"></p>
+    <div class="part"><h3>Can these tests tell a broken program from a good one?</h3><p class="soft">Asked first, without any repair. If they could not, no repair would be judged.</p><ul class="controls part" id="orders-controls"></ul></div>
     <details><summary>All four repairs and all four tests</summary><div class="scroll" id="orders-compare" tabindex="0" role="region" aria-label="All repairs of the PostgreSQL case and their tests"></div></details>
+  </section>
+
+  <section id="holds">
+    <p class="eyebrow" id="holds-version">A second race, between two transactions. Real PostgreSQL, in real microVMs. A made-up shop.</p>
+    <h2>Held for one. Sold to two.</h2>
+    <p>The last lamp is held for order H-201 while the bank checks the card. No transaction is open, and the books are in order. That is the moment that was captured. Every step after it is right, locked and committed. The fault lies between two of them.</p>
+    <ol class="between" aria-label="What becomes of the lamp of the first order">
+      <li><small>The card is being checked</small><b>Held</b>The order is pending, and everybody counts its hold.</li>
+      <li class="open"><small>The payment is written</small><b>Neither held nor sold</b>Only holds of pending orders count. The stock has not gone down yet. To the next customer the lamp looks free.</li>
+      <li><small>The order settles</small><b>Off the stock</b>In a transaction of its own. By now somebody else has paid too.</li>
+    </ol>
+    <p class="part soft" id="holds-says"></p>
+    <ol class="steps part" id="holds-steps"></ol>
+    <div class="part"><h3 id="holds-title"></h3><p class="soft" id="holds-sum"></p><ul class="board wide" id="holds-board" aria-labelledby="holds-title"></ul></div>
+    <div class="part"><h3>The same tests, without a repair</h3><p class="soft">Two have to fail and one has to pass, or no repair is judged.</p><ul class="controls part" id="holds-controls"></ul></div>
+    <div class="elsewhere"><h3>Where this race comes from</h3><p id="upstream-says"></p><dl id="upstream"></dl><p class="soft" id="upstream-limits"></p></div>
+    <details><summary>Take events away here too</summary><div id="lab-holds"></div></details>
+    <details><summary>Everything shorter, and how the search got there</summary>
+      <div class="leap" role="img" aria-label="From 14 events to 3"><span id="holds-from"></span><svg aria-hidden="true"><use href="#arrow"/></svg><span id="holds-to"></span></div>
+      <h3 class="part" id="holds-tiles-title"></h3>
+      <p class="soft" id="holds-tiles-says"></p>
+      <ul class="tiles" id="holds-tiles" aria-labelledby="holds-tiles-title"></ul>
+      <ul class="key"><li><i></i>Replayed, not sold twice</li><li><i class="not"></i>Replayed, and it could not happen</li></ul>
+      <p class="soft part" id="holds-tiles-sure"></p>
+      <ol class="narrow part" id="holds-narrow" aria-label="From all events to the fewest"></ol><p class="soft part" id="holds-spent"></p>
+    </details>
   </section>
 
   <section id="suspects">
@@ -598,6 +668,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
     <h2>Four repairs look right. One is.</h2>
     <p>Each was put into the program and tested four ways: three times on forks of the captured moment, and once the usual way, on a fresh start. All four were written by hand for this demo. Which would you ship?</p>
     <div class="part"><div class="repairs" id="repairs" role="group" aria-label="Repairs to choose from"></div><div class="sheet" id="sheet" role="status"></div></div>
+    <p class="soft part" id="repair-sure"></p>
     <details><summary>Compare all four</summary><div class="scroll" id="compare" tabindex="0" role="region" aria-label="All repairs and their tests"></div></details>
   </section>
 
@@ -612,6 +683,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
   </section>
 
   <section id="speed">
+    <p class="eyebrow" id="speed-version"></p>
     <h2>Warm up once, fork many times.</h2>
     <p id="speed-says"></p>
     <div class="timing"><div><div class="figure" id="ratio"></div><p id="ratio-says"></p></div><ol class="races" id="races"></ol></div>
@@ -804,6 +876,22 @@ const DemoModel = (() => {
         "send-what-is-left": "No vase is sold twice. But an order is confirmed without all that was ordered.",
       },
     },
+    holds: {
+      events: {
+        h01: "A health check passes", h02: "Order H-202 asks for two desks", h03: "Order H-203 asks for the lamp", h04: "The bank approves the card of H-202", h05: "The bank approves the card of H-201, the order that was captured", h06: "Three shelves are delivered", h07: "Order H-204 asks for the lamp",
+        h08: "The desks of H-202 leave the stock", h09: "Somebody looks around the shop", h10: "The lamp of H-201 leaves the stock", h11: "The bank approves the card of H-204", h12: "The lamp gets a new price", h13: "The lamp of H-204 leaves the stock", h14: "Order H-205 asks for the lamp",
+      },
+      bad: "Sold twice", good: "Not sold twice", still: "still sells the held lamp twice", failure: "the double sale",
+      slips: { reproduces: [["LAMP", "H-201", "PAID"], ["LAMP", "H-204", "PAID"]], clean: [] },
+      steps: { h05: "The order is marked as paid. Its hold is still there, and from here on nobody counts it.", h07: "The lamp has not left the stock, and no hold counts. So it looks free, and is held a second time.", h11: "The second order is paid too. Two customers have paid for one lamp." },
+      repairs: {
+        "settle-with-the-payment": "There is no between any more. Paid and off the stock are written together.",
+        "count-paid-holds": "The hold counts until the lamp has left the stock, and not only until the money is there.",
+        "wait-a-little": "The gap is as long as the first order takes. Waiting makes it less likely to be hit, and closes nothing.",
+        "take-at-checkout": "Right for every order that begins after it. The captured order was held the old way, and nobody takes its lamp off.",
+        "count-every-hold": "The lamp is safe. But a unit that a customer cancelled stays held for ever, and is never sold again.",
+      },
+    },
     checkout: {
       events: {
         e01: "Customer C looks around the shop", e02: "Customer B presses Pay for a mug", e03: "The wait for A’s payment answer times out", e04: "The risk check approves B",
@@ -832,7 +920,10 @@ const DemoModel = (() => {
     },
   };
   const incidents = new Map(data.incidents.map((incident) => [incident.id, M.open(incident)]));
-  const first = incidents.get("checkout"), second = incidents.get("inventory"), central = incidents.get("orders");
+  const first = incidents.get("checkout"), second = incidents.get("inventory"), central = incidents.get("orders"), between = incidents.get("holds");
+  const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+  /** Which version of the code made a run: by its number, where it had one, and by its commit. */
+  const versionOf = (name) => (data.releases[name] === null ? `version ${data.commits[name]}` : `version ${data.releases[name]} (${data.commits[name]})`);
   const slip = ([what, reference, amount], again) => h("div", { class: again ? "slip second" : "slip" }, h("span", {}, h("i", {}, what), h("i", {}, reference)), h("b", {}, amount));
 
   /** How a recorded answer is told. The words and the sign say it as well as the colour does. */
@@ -893,6 +984,17 @@ const DemoModel = (() => {
     unknown: ["Not tried", "Nobody replayed it. The page does not guess."],
   };
 
+  // The short way through.
+  $("path").append(...[
+    ["#stage", "Watch one captured transaction", `30 seconds. All ${data.postgres.continuity.same} forks carry it on.`],
+    ["#try", "Break it yourself", "Take events away until the vase is not sold twice."],
+    ["#fixes", "Catch a false fix", `${NUMBERS[central.incident.repairs.filter(({ checks }) => checks.cleanRoom.pass && checks.ordinary.pass).length]} of ${NUMBERS[central.incident.repairs.length].toLowerCase()} repairs pass the usual tests. ${NUMBERS[central.incident.repairs.filter(({ verdict }) => verdict === "fixes").length]} holds.`],
+    ["#holds", "See a second race", "Every step committed, and the lamp is still sold twice."],
+    ["#evidence", "Check us", "The runs, their versions, and what this page cannot show."],
+  ].map(([href, name, text]) => h("li", {}, h("a", { href }, h("b", {}, name), h("span", {}, text)))));
+  $("postgres-version").textContent += ` Recorded on ${versionOf("orders")}.`;
+  $("holds-version").textContent += ` Recorded on ${versionOf("holds")}.`;
+
   // The open transaction. The drawing is there as a whole from the start. The story only shows its parts one after another.
   (() => {
     const { incident } = central, { postgres } = data;
@@ -916,7 +1018,6 @@ const DemoModel = (() => {
       ...[witness, ...incident.deletions.map(({ kept }) => kept)].map(forked));
     const holds = incident.repairs.filter(({ verdict }) => verdict === "fixes").length;
     const fooled = incident.repairs.filter(({ verdict, checks }) => verdict !== "fixes" && checks.cleanRoom.pass && checks.ordinary.pass).length;
-    const NUMBERS = ["No", "One", "Two", "Three", "Four"];
 
     const STORY = [
       ["One captured moment, and all that came of it.", "Play it in 30 seconds, or go step by step. All of it was recorded. Nothing runs in your browser."],
@@ -925,7 +1026,7 @@ const DemoModel = (() => {
       ["Every fork goes on with that transaction.", `${same} of ${forks} forks had all ${marks} marks. Nothing connected again, and nothing began again.`],
       ["Same moment, different events.", "With all three, the last vase is sold twice. Leave any one out, and it is not."],
       ["A restart loses the bug.", `On a fresh start no order is waiting, so ${lenient.skipped.join(" and ")} cannot happen. Without it, all looks well.`],
-      ["Exact, with a repair that holds.", `All ${incident.shorter.replayed} shorter selections were replayed. ${NUMBERS[holds]} of ${NUMBERS[incident.repairs.length].toLowerCase()} repairs holds. ${NUMBERS[fooled]} others pass only the usual tests.`],
+      ["Exact, with a repair that holds.", `All ${incident.shorter.replayed} shorter selections were ruled out${incident.confirmations ? `, each by ${NUMBERS[incident.confirmations].toLowerCase()} replays that agree` : ""}. ${NUMBERS[holds]} of ${NUMBERS[incident.repairs.length].toLowerCase()} repairs holds. ${NUMBERS[fooled]} others pass only the usual tests.`],
     ];
     const last = STORY.length - 1, LONG = 5000;
     const title = h("h3"), text = h("p"), live = h("div", { "aria-live": "off" }, title, text);
@@ -1084,10 +1185,13 @@ const DemoModel = (() => {
   lab(central, $("lab-orders"));
   lab(first, $("lab-checkout"));
   lab(second, $("lab-inventory"));
+  lab(between, $("lab-holds"));
 
   // The proof.
   const { incident: checkout } = first, { incident: inventory } = second;
-  const steps = (incident) => incident.steps.map(({ id, notes }) => h("li", {}, h("code", {}, id), h("b", {}, WORDS[incident.id].events[id]), h("p", {}, WORDS[incident.id].steps[id]), h("p", { class: "mono" }, "“", ...notes.at(-1).split(" ").flatMap((word, at) => [at > 0 ? " " : "", /^[\w-]+-[\w-]+$/.test(word) ? h("span", { class: "whole" }, word) : word]), "”")));
+  /** An order's number stays on one line. */
+  const named = (text) => text.split(/([A-Z]-\d+)/).map((part, at) => (at % 2 === 1 ? h("span", { class: "whole" }, part) : part));
+  const steps = (incident) => incident.steps.map(({ id, notes }) => h("li", {}, h("code", {}, id), h("b", {}, ...named(WORDS[incident.id].events[id])), h("p", {}, ...named(WORDS[incident.id].steps[id])), h("p", { class: "mono" }, "“", ...notes.at(-1).split(" ").flatMap((word, at) => [at > 0 ? " " : "", /^[\w-]+-[\w-]+$/.test(word) ? h("span", { class: "whole" }, word) : word]), "”")));
   $("second-steps").append(...steps(inventory));
 
   /** From all events to the fewest, what these do, and everything shorter. `at` says where each part goes. */
@@ -1119,6 +1223,8 @@ const DemoModel = (() => {
   }
   proof(first, { from: $("leap-from"), to: $("leap-to"), steps: $("steps"), title: $("tiles-title"), says: $("tiles-says"), tiles: $("tiles"), sure: $("tiles-sure"), narrow: $("narrow"), spent: $("spent") },
     ({ possible, replayed, failed, never }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} charges A twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all." : `${never} could not happen at all.`}`);
+  proof(between, { from: $("holds-from"), to: $("holds-to"), steps: $("holds-steps"), title: $("holds-tiles-title"), says: $("holds-tiles-says"), tiles: $("holds-tiles"), sure: $("holds-tiles-sure"), narrow: $("holds-narrow"), spent: $("holds-spent") },
+    ({ possible, replayed, failed, never }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} sells the lamp twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all: with h07 and h11 the lamp is still held, and nobody waits for that card." : `${never} could not happen at all.`}`);
   proof(central, { from: $("orders-from"), to: $("orders-to"), steps: $("orders-steps"), title: $("orders-tiles-title"), says: $("orders-tiles-says"), tiles: $("orders-tiles"), sure: $("orders-tiles-sure"), narrow: $("orders-narrow"), spent: $("orders-spent") },
     ({ possible, replayed, failed, other }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} sells the vase twice. So three is exact, for this recording, in this order, with this seed. ${other === 1 ? "One broke something else: with p05 and p11, the mugs that were just delivered are gone from the count." : `${other} broke something else.`}`);
 
@@ -1163,6 +1269,40 @@ const DemoModel = (() => {
   $("compare").append(table(checkout));
   $("orders-compare").append(table(central.incident));
   $("second-repairs").append(table(inventory));
+  /** How sure the tests of the repairs are. Only what the report itself could show is said. */
+  const sureOf = ({ confirmations, rehearsals }) => (rehearsals === undefined
+    ? "Each of these tests was one replay. Since version 7 an exact run asks for two that agree."
+    : `None of this rests on a single replay. ${rehearsals.shown} of ${rehearsals.asked} tests, of the repairs, of the same without one and of fresh starts, were each replayed ${times(confirmations)} on machines of their own, and agreed in what was observed. A repair with one that had not would have no verdict. That is no probability.`);
+  $("board-sure").textContent = sureOf(central.incident);
+  $("repair-sure").textContent = sureOf(checkout);
+  /** The program as it is, in the tests that judge its repairs. */
+  const controls = ({ unrepaired }, words) => [["witness", "The three events", `Fail, as they must: ${words.bad.toLowerCase()}.`], ["ordinary", "Ordinary business", "Passes, as it must. The program is not broken everywhere."], ["cleanRoom", "A race on a fresh start", "Fails, as it must: the tests know where to look."]]
+    .map(([id, name, text]) => h("li", {}, icon(unrepaired[id].pass ? "yes" : "no"), h("b", {}, name), h("span", {}, text)));
+  $("orders-controls").append(...controls(data.postgres, WORDS.orders));
+  $("holds-controls").append(...controls(data.holds, WORDS.holds));
+
+  // The race between two transactions.
+  (() => {
+    const { incident } = between, { continuity: { marks, forks, same }, upstream } = data.holds, words = WORDS.holds;
+    const { repairs, shorter, confirmations } = incident;
+    const good = repairs.filter(({ verdict }) => verdict === "fixes");
+    $("holds-says").textContent = `Of ${incident.events.length} events, these ${NUMBERS[incident.witness.length].toLowerCase()} are enough. All ${shorter.replayed} shorter selections were ruled out, each by ${NUMBERS[confirmations].toLowerCase()} replays that agree. ${same} of ${forks} forks had all ${marks} marks of the captured machine.`;
+    $("holds-title").textContent = `${NUMBERS[repairs.length]} repairs. ${NUMBERS[good.length]} hold.`;
+    const clean = repairs.filter(({ verdict, checks }) => verdict !== "fixes" && checks.cleanRoom.pass);
+    $("holds-sum").textContent = `${NUMBERS[clean.length]} of the others pass the race on a fresh start, which is the test that one would write. ${sureOf(incident)}`;
+    const tests = [["witness", "The three events"], ["recorded", "The whole recording"], ["ordinary", "Ordinary business"], ["cleanRoom", "A race on a fresh start"]];
+    const says = { fixes: "Holds", "does-not-fix": "Does not fix it", regression: "Breaks something else" };
+    $("holds-board").append(...repairs.map((repair) => h("li", { class: repair.verdict === "fixes" ? null : "no" },
+      h("div", {}, h("b", {}, repair.title), h("small", {}, words.repairs[repair.id])),
+      h("div", { class: "seen all" }, ...tests.map(([test, name]) => h("span", {}, icon(repair.checks[test].pass ? "yes" : "no"), h("span", {}, `${name}: ${result(repair.checks[test], words)}`)))),
+      h("div", { class: "says" }, says[repair.verdict]))));
+    $("upstream-says").append("Others found it, in WooCommerce: ", h("a", { href: upstream.issue }, "issue 70974"), `. The shop above is a small model of our own with the same order of steps, and none of its code. It is what ran on Virtax. WooCommerce did not. Whether the order of steps is really there was looked at apart from that, on the official WooCommerce ${upstream.version}, in local containers and without RewindLens. The first order was made to wait at one of two places:`);
+    const outcome = (where, what) => h("div", {}, h("dt", {}, where), h("dd", {}, what));
+    $("upstream").append(
+      outcome(`Right before its status is written, ${upstream.before.rounds} rounds`, `The second customer was refused, ${upstream.before.secondRefused} of ${upstream.before.rounds}`),
+      outcome(`Right after, ${upstream.after.rounds} rounds`, `The last unit was sold twice, ${upstream.after.soldTwice} of ${upstream.after.rounds}`));
+    $("upstream-limits").textContent = "This shows that it can happen, and not how often it does in a real shop. Later versions were not looked at.";
+  })();
   const usual = checkout.repairs.filter(({ checks }) => checks.cleanRoom.pass).length;
   const sheet = $("sheet");
   sheet.append(h("p", {}, `Pick one to see its four recorded tests. ${usual} of the ${checkout.repairs.length} pass the usual one.`));
@@ -1209,7 +1349,7 @@ const DemoModel = (() => {
       : ` Take away any one of the four and it does not happen, each shown ${times(Math.min(...deletions.map((each) => each.replays)))}. A different, shorter set was not ruled out.`),
     h("div", { class: "meter", role: "img", "aria-label": `${replayed} of ${possible} shorter selections replayed` }, h("i", { css: { width: `${(100 * replayed) / possible}%` } })),
     h("p", {}, `${replayed} of ${possible} shorter selections replayed. ${replays.total} replays in all.`));
-  $("claims").append(claim(checkout, "The lamp"), claim(inventory, "The console"));
+  $("claims").append(claim(checkout, "The charged lamp"), claim(inventory, "The console"));
   const untried = inventory.shorter.possible - inventory.shorter.replayed;
   $("unsure").append(...[
     ...(untried > 0 ? [`For the console, ${untried} of ${inventory.shorter.possible} shorter selections were never tried. So nothing is said about them, and four is not called the smallest.`] : []),
@@ -1229,6 +1369,7 @@ const DemoModel = (() => {
   const { prepared: speed, benchmark: older, commits } = data;
   const units = speed.workload.toLocaleString("en-US");
   $("speed-says").textContent = `Another synthetic case, a payout service, warms up by reading ${units} ${speed.unit}. The same ${speed.replays.total / speed.pairs.length / 2} replays were done both ways on the live cluster: on forks of one warm machine, and with a machine started and warmed up for every replay. Both ways copy a disk that was prepared once, so nobody waits for an image.`;
+  $("speed-version").textContent = `Measured on ${versionOf("prepared")}.${commits.prepared === commits.orders ? "" : ` Not measured on ${versionOf("orders")}, which made the runs above.`}`;
   $("ratio").textContent = `${speed.medianOfPairRatios.toFixed(2)}×`;
   $("ratio-says").textContent = `as long with restarts, for the same work. Forks were faster in ${speed.pairsWonByFork} of ${speed.pairs.length} pairs.`;
   $("races").append(...pairsOf(speed.pairs));
@@ -1241,7 +1382,7 @@ const DemoModel = (() => {
     `This is one trace on one host, with ${units} ${speed.unit}, ${speed.parallel} replays at once and ${speed.pairs.length} pairs. It says nothing about other programs or clusters.`,
     "The fork way keeps its warm machine while the others replay, so it holds one machine more.",
     `All ${speed.replays.asInDiagnosis} of ${speed.replays.total} measured replays gave the answer they had given before. If one had not, there would be no comparison.`,
-    `Version ${commits.prepared} of the code was measured. The measurements apply to that version and this workload only.`,
+    `It was ${versionOf("prepared")} of the code that was measured. The measurements apply to that version and this workload only.`,
   ]));
   $("older-ratio").textContent = `${older.restartOverFork.toFixed(2)}×`;
   $("older-says").append(h("p", {}, h("strong", {}, "An older figure, and another question. "), "There, every restart also made its disk from the image. That is most of the difference, so do not read this one as the other."),
@@ -1262,7 +1403,7 @@ const DemoModel = (() => {
   $("facts").append(...[
     [null, "Three users, no way out", "PostgreSQL, the agent and the application run as three different users, and none of them is root. On the cluster they sit in a virtual machine that cannot call out."],
     [String(checks.refusedAttempts), "break-ins refused", "One application tries to log in as others, read the agent’s memory, change its own code and call out. This was tested in local containers, and not on the cluster."],
-    [`${checks.tests.passed} / ${checks.tests.of}`, "tests passed", `Counted on version ${checks.commit}, apart from whoever wrote them, after addressing all ${checks.findingsFixed} findings of the latest Virtax audit. The local tenant broker refuses real shared clusters. That is no certificate.`],
+    [`${checks.tests.passed} / ${checks.tests.of}`, "tests passed", `Counted on version ${checks.commit}${checks.commit === commits.orders ? `, which is version ${data.releases.orders}` : ""}, apart from whoever wrote them. All ${checks.findingsFixed} findings of the latest Virtax audit were addressed before that. The local tenant broker refuses real shared clusters. That is no certificate.`],
     [String(guest.knownFindings), "known findings in the image", `${guest.scanner} looked at ${packages} packages of the public x86-64 image on ${day(guest.scannedAt)}. It cannot judge Node and PostgreSQL, which are compiled in. So this is not “no holes”.`],
     [null, "Only named fields get out", "This page was built from private reports, field by field. A changed report, an unknown word or another digest stops the build. No address, host or machine id is in here."],
     [null, "Not a sandbox", "This keeps apart a program that is broken or careless. It is no defence against code made to attack the kernel, PostgreSQL or Node.", "warned"],
@@ -1270,7 +1411,7 @@ const DemoModel = (() => {
 
   // The evidence.
   const { smoke, audited, postgres } = data;
-  const { incident: orders } = central;
+  const { incident: orders } = central, { incident: held } = between;
   $("counters").append(...["Captured program", "First fork", "Second fork"].map((name, at) => h("li", { class: audited.smoke.counters.before[at] === audited.smoke.counters.after[at] ? null : "moved" }, h("span", { class: "soft" }, name), h("b", {}, String(audited.smoke.counters.before[at]), h("em", {}, "→"), String(audited.smoke.counters.after[at])))));
   $("smoke-says").textContent = `That smoke test passed all ${audited.smoke.checksPassed} checks of memory, disk, isolation and outgoing network, including network policy. No run may claim forked memory without one.`;
   const row = (name, commit, { runId, startedAt, sourceDigest }, took, replays, { removed, left }) => h("tr", {}, h("th", { scope: "row" }, name), h("td", { class: "id" }, commit), h("td", { class: "id" }, runId), h("td", {}, `${startedAt.slice(0, 10)} ${startedAt.slice(11, 16)} UTC`), h("td", {}, took), h("td", {}, replays), h("td", {}, `${removed} removed, ${left} left`), h("td", { class: "id" }, h("span", { title: sourceDigest }, `${sourceDigest.slice(0, 16)}…`)));
@@ -1278,17 +1419,22 @@ const DemoModel = (() => {
   $("runs").append(h("table", {}, h("thead", {}, h("tr", {}, ...["Run", "Code", "Id", "Started", "Took", "Replays", "Resources", "Digest of the private report"].map((name) => h("th", { scope: "col" }, name)))),
     h("tbody", {},
       ran("The vase, on PostgreSQL", commits.orders, orders, orders.replays.total),
+      ran("The vase, all of it again", commits.ordersAgain, postgres.again, postgres.again.replays),
+      ran("The held lamp, on PostgreSQL", commits.holds, held, held.replays.total),
       ran("The vase, only seen again", commits.reproduction, audited, audited.clean + audited.reproduces),
-      row("Smoke test, vase", commits.ordersSmoke, audited.smoke, "–", "–", audited.smoke.cleanup),
-      ran("The lamp", commits.checkout, checkout, checkout.replays.total),
+      row("Smoke test, vase and held lamp", commits.ordersSmoke, audited.smoke, "–", "–", audited.smoke.cleanup),
+      ran("The lamp, charged twice", commits.checkout, checkout, checkout.replays.total),
       ran("The console", commits.inventory, inventory, inventory.replays.total),
-      row("Smoke test, lamp and console", commits.smoke, smoke, "–", "–", smoke.cleanup),
+      row("Smoke test, charged lamp and console", commits.smoke, smoke, "–", "–", smoke.cleanup),
       ran("Speed, prepared disk", commits.prepared, speed, speed.replays.total),
+      row("Smoke test, speed", commits.preparedSmoke, speed.smoke, "–", "–", speed.smoke.cleanup),
       ran("Speed, the older one", commits.benchmark, older, older.replays.total))));
-  const made = [orders, audited, audited.smoke, checkout, inventory, smoke, speed, older].reduce((sum, { cleanup }) => sum + cleanup.removed, 0);
-  $("cleanup-says").textContent = `Together these runs made ${made.toLocaleString("en-US")} machines, disks, capture points and networks, and removed all of them. A run speaks for the version of the code that made it, and for no later one. Two earlier versions, ${listed(postgres.before.map(({ commit }) => commit))}, had come to the same conclusions about the vase. There too every fork went on with the open transaction, ${listed(postgres.before.map(({ same, forks }) => `${same} of ${forks}`))}.`;
+  const newest = [orders, postgres.again, held, audited, audited.smoke, speed, speed.smoke];
+  const removedBy = (runs) => runs.reduce((sum, { cleanup }) => sum + cleanup.removed, 0).toLocaleString("en-US");
+  $("cleanup-says").textContent = `Together these runs made ${removedBy([...newest, checkout, inventory, smoke, older])} machines, disks, capture points and networks, and removed all of them. The ${NUMBERS[newest.length].toLowerCase()} of version ${data.releases.orders} made ${removedBy(newest)} of them. A run speaks for the version of the code that made it, and for no later one. The vase was diagnosed twice by the same version: the conclusions have the same digest, and in both runs every fork went on with the open transaction, ${postgres.continuity.same} of ${postgres.continuity.forks} and ${postgres.again.same} of ${postgres.again.forks}. ${NUMBERS[postgres.before.length]} earlier versions, ${listed(postgres.before.map(({ commit }) => commit))}, had come to the same conclusions with one replay for most shorter selections and for each test of a repair. The README lists all of their runs.`;
   $("page-limits").append(...items([
     "All of these cases are synthetic, with a bug put there on purpose. The programs, PostgreSQL, the machines and the memory captures are real. The shops, their customers and their money are not. No incident in production was diagnosed.",
+    "The held lamp is our model of a race that others reported. WooCommerce ran in local containers only, and never on Virtax or under RewindLens. Nothing here is a finding about a real shop.",
     "Nothing runs on this page. It looks up what was recorded, and says so when nothing was.",
     "Your browser cannot check the original reports, since it does not have them. The digests only name them, and are no signature. The project’s own checks ran on the reports when this page was built.",
     "Left out on purpose: the cluster’s address and its hash, the ids of machines, disks and networks, the values of the marks, the logs, and the reports themselves.",
@@ -1306,6 +1452,7 @@ const DemoModel = (() => {
     ["See it decline to answer: with 60 replays it ends as inconclusive, with exit code 3", "node src/cli.ts diagnose --exact --budget 60 --parallel 4"],
     ["Try the console", "node src/cli.ts diagnose --incident inventory --parallel 4"],
     ["Try the PostgreSQL case in local containers. This one needs Docker", "npm run demo:postgres"],
+    ["The held lamp, in the same way, once the image of the step before is there", "node src/cli.ts diagnose --incident holds --provider container --exact --parallel 4"],
   ];
   $("commands").append(...COMMANDS.map(([what, command]) => {
     const code = h("code", {}, command);

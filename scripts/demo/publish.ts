@@ -13,6 +13,8 @@ export const LINKS: readonly string[] = [
   "https://github.com/alexandrubala/RewindLens",
   "https://github.com/alexandrubala/RewindLens.git",
   "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6",
+  // Where others reported the race that one of the cases is modelled on.
+  "https://github.com/woocommerce/woocommerce/issues/70974",
 ];
 /** Names that stand in the source of an SVG and are no address that anything goes to. */
 const NAMESPACES: readonly string[] = ["http://www.w3.org/2000/svg"];
@@ -58,7 +60,7 @@ export function refuseUnfit(name: string, text: string, { digests, secrets }: { 
 /** The same for the demo, whose projection names the digests of its sources. */
 export function assertPublic(name: string, text: string, projection: Projection, sources?: Sources): void {
   const { incidents, smoke, audited, prepared, benchmark } = projection;
-  const digests = new Set([...[...incidents, audited, prepared, benchmark].map(({ origin }) => origin.sourceDigest), smoke.sourceDigest, audited.smoke.sourceDigest]);
+  const digests = new Set([...[...incidents, audited, prepared, benchmark].map(({ origin }) => origin.sourceDigest), smoke.sourceDigest, audited.smoke.sourceDigest, prepared.smoke.sourceDigest]);
   refuseUnfit(name, text, { digests, secrets: sources === undefined ? new Set() : privateValues(Object.values(sources)) });
 }
 
