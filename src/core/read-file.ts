@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import { join } from "node:path";
 import { assertRelativePath } from "./paths.ts";
 import { UsageError } from "./usage-error.ts";
+import { isRawLog } from "../experiment/raw-log.ts";
 
 const KIB = 1024;
 /** How much of each kind of file is read at most. Asked before anything is read, and again while reading. */
@@ -93,11 +94,14 @@ export function textOf(bytes: Uint8Array, what: string): string {
  * can change what an object is.
  */
 export function parseJson(text: string, what: string): unknown {
+  if (isRawLog(text)) throw new UsageError(`${what} is a raw log. It has whatever an application printed, so it is shown to nobody and published nowhere`);
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (error) {
-    throw new UsageError(`${what} is not JSON: ${(error as Error).message}`);
+    // The rest of what Node says repeats a piece of the file, and that may be a key that was given by mistake.
+    const at = / at position \d+/.exec((error as Error).message)?.[0] ?? "";
+    throw new UsageError(`${what} is not JSON${at}`);
   }
   for (let level = [value], depth = 0; level.length > 0; depth++) {
     if (depth > DEEPEST_JSON) throw new UsageError(`${what} cannot be used: it is nested more than ${DEEPEST_JSON} deep`);

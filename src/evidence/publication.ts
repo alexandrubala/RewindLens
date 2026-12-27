@@ -1,6 +1,8 @@
 import type { RehearsalResult } from "../causal/diagnosis.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../causal/report.ts";
 import { sha256 } from "../core/canonical.ts";
+import { personalIn } from "../core/personal.ts";
+import { secretsIn } from "../core/secrets.ts";
 import { UsageError } from "../core/usage-error.ts";
 import { unreviewedIn, wordsReadOf } from "./known.ts";
 import { NOT_PUBLIC } from "./not-public.ts";
@@ -141,6 +143,9 @@ function readWhole(report: DiagnosisReport): Read {
 
   const text = JSON.stringify(publication);
   for (const [what, form] of NOT_PUBLIC) if (form.test(text)) return refuse(`it would hold ${what}`);
+  // The forms by which this program knows a secret, or data about somebody, wherever else it looks for them.
+  const more = secretsIn(text)[0] ?? personalIn(text);
+  if (more !== null) return refuse(`it would hold ${more}`);
   if (privateValues(report).some((value) => text.includes(value))) return refuse("it would hold the name of a machine, a process or a cluster of this run");
   return { publication, unknown: reading.unknown };
 }

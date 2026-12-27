@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digestOf } from "../core/canonical.ts";
+import { quoted } from "../core/foreign.ts";
 import type { Observation } from "../incidents/incident.ts";
 import { problemOf, type CleanupReceipt, type ExecResult, type ProviderInfo } from "../providers/provider.ts";
 import type { Adapter } from "./adapter.ts";
@@ -92,7 +93,7 @@ export async function replay(lab: Lab, branch: Branch, job: Omit<Job, "nonce">, 
   const ran = await lab.send(branch, { nonce, ...job }, timeoutMs);
   const problem = problemOf(ran, timeoutMs);
   if (ran.timedOut) throw new Error(`${branch.name} ${problem}`);
-  if (problem !== null) throw new Error(`the replay in ${branch.name} ${problem}: ${reasonIn(ran.stderr)}`);
+  if (problem !== null) throw new Error(`the replay in ${branch.name} ${problem}: ${quoted(reasonIn(ran.stderr))}`);
   const prefix = `REWIND-REPLAY ${nonce} `;
   const lines = ran.stdout.split("\n").filter((line) => line.startsWith(prefix));
   if (lines.length !== 1) throw new Error(`expected one answer from ${branch.name}, found ${lines.length}`);

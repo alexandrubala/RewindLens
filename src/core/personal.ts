@@ -49,3 +49,7 @@ export function personalIn(text: string): string | null {
   for (const [what, form, is] of FORMS) for (const [found] of text.matchAll(form)) if (is(found)) return what;
   return null;
 }
+
+/** The same text with a word in the place of each of them. */
+export const withoutPersonal = (text: string): string =>
+  FORMS.reduce((left, [, form, is]) => left.replaceAll(form, (found) => (is(found) ? "[personal]" : found)), text);

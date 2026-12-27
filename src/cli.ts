@@ -24,6 +24,7 @@ import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./co
 import { Deadline } from "./core/deadline.ts";
 import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
 import { redact, withoutAddress } from "./core/redact.ts";
+import { withoutForms } from "./core/secrets.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
 import { writeNew } from "./core/write-all.ts";
 import { newKeys, readPrivateKey, readTrustedKey } from "./core/signing.ts";
@@ -33,7 +34,9 @@ import { UsageError } from "./core/usage-error.ts";
 import { oneLine, visible } from "./core/visible.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
-import { eventStream, onTape, type Emit, type EventSink } from "./experiment/events.ts";
+import { eventView } from "./experiment/event-view.ts";
+import { eventStream, onTape, type Emit, type EventSink, type ForkLabEvent } from "./experiment/events.ts";
+import { RAW_NAME, rawLog } from "./experiment/raw-log.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
@@ -155,6 +158,8 @@ Options for all that run something
   --own-image           with a cluster: --image is not one of the two that are known here by their digest, and you know what its files
                         and its environment hold and may put them there. It is not scanned. This is apart from --own-data
   --json                write events to standard output as JSON lines, and the summary to standard error
+  --raw-log             also keep every event as it was, with whatever the application printed, in a file of its own that is for you
+                        alone and ends at 16 MiB. The log and --json leave such words out, and say only how much there was
 
 An option that would do nothing for a command is refused.
 
@@ -176,7 +181,7 @@ interface RunOptions {
   readonly parallel: number;
   readonly maxMs: number;
   readonly timeoutMs: number;
-  readonly json: boolean;
+  readonly shown: Shown;
 }
 
 interface Opened<Made> {
@@ -221,11 +226,38 @@ const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")
 /** Nothing leaves this process with the key or the cluster's address in it, whatever an error message or a cluster may repeat. */
 const clean = <Value>(value: Value): Value => withoutAddress(redact(value, process.env["VIRTAX_API_KEY"]), process.env["VIRTAX_API"]);
 
-/** All that is printed goes through these two. What comes from a report, a cluster or a file cannot steer the terminal. */
-const say = (text: string): void => console.log(visible(clean(text)));
-const warn = (text: string): void => console.error(visible(clean(text)));
+/** All that is printed goes through these two. What comes from a report, a cluster, a file or an argument cannot steer the terminal, and nothing that looks like a secret is repeated there. */
+const say = (text: string): void => console.log(visible(withoutForms(clean(text))));
+const warn = (text: string): void => console.error(visible(withoutForms(clean(text))));
 
-const toStdout: EventSink = (event) => void process.stdout.write(`${visible(JSON.stringify(clean(event)))}\n`);
+const toStdout: EventSink = (event) => void process.stdout.write(`${visible(JSON.stringify(event))}\n`);
+
+/** What a run shows of itself while it goes on. */
+interface Shown {
+  readonly json: boolean;
+  /** Also a file with every event as it was, whatever an application printed. */
+  readonly raw: boolean;
+}
+
+/** The log and the terminal get what `eventView` lets through. The raw log is another file, and is there only when it was asked for. */
+function sinksOf(log: EventSink, directory: string, { json, raw }: Shown): { readonly sinks: readonly EventSink[]; readonly close: () => void } {
+  const kept = raw ? rawLog(join(directory, RAW_NAME), { problem: (why) => warn(oneLine(`RAW LOG    not whole: ${why}`)) }) : null;
+  const all = [log, ...(json ? [toStdout] : [])];
+  const seen: EventSink = (event) => {
+    const view = clean(eventView(event));
+    // Each of them gets it, also when the one before could not take it.
+    const failed = all.flatMap((sink) => {
+      try {
+        sink(view);
+        return [];
+      } catch (error) {
+        return [error];
+      }
+    });
+    if (failed.length > 0) throw failed[0];
+  };
+  return { sinks: [...(kept === null ? [] : [(event: ForkLabEvent) => kept.write(clean(event))]), seen], close: () => kept?.close() };
+}
 
 /** What is under way when the time is up may be finished, and only so much longer. A diagnosis has no use for that, so it ends at once. */
 const withOvertime = (maxMs: number) => () => new Deadline(maxMs, { overtimeMs: overtimeOf(maxMs) });
@@ -234,7 +266,7 @@ const withOvertime = (maxMs: number) => () => new Deadline(maxMs, { overtimeMs: 
 async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
   kind: "runs" | "diagnoses" | "benchmarks",
   open: Open<Made>,
-  json: boolean,
+  shown: Shown,
   begin: () => Deadline,
   work: (opened: Opened<Made>, opening: Opening, directory: string) => Promise<Result>,
 ): Promise<{ report: Result; directory: string }> {
@@ -246,10 +278,15 @@ async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
       const opened = await open({ runId, signal, deadline, emit: (...event) => stream?.(...event) });
       const directory = join(DATA, kind, runId);
       return await inDirectory(directory, () => opened.close?.(), async (log) => {
-        stream = eventStream({ runId, provider: opened.provider.info }, [(event) => log.sink(clean(event)), ...(json ? [toStdout] : [])]);
-        if (opened.room !== undefined) stream("capacity.checked", opened.room);
-        if (opened.inventory !== undefined) stream("capture.inventory", opened.inventory);
-        return { report: await work(opened, { runId, signal, deadline, emit: stream }, directory), directory };
+        const { sinks, close } = sinksOf(log.sink, directory, shown);
+        try {
+          stream = eventStream({ runId, provider: opened.provider.info }, sinks);
+          if (opened.room !== undefined) stream("capacity.checked", opened.room);
+          if (opened.inventory !== undefined) stream("capture.inventory", opened.inventory);
+          return { report: await work(opened, { runId, signal, deadline, emit: stream }, directory), directory };
+        } finally {
+          close();
+        }
       });
     } finally {
       deadline.stop();
@@ -289,13 +326,13 @@ async function save(directory: string, files: readonly (Saved[number] & { readon
 }
 
 const jsonOf = (report: object): string => `${JSON.stringify(clean(report), null, 2)}\n`;
-const linesOf = (saved: Saved, directory: string): string[] => [...saved, { label: "Events", name: "events.jsonl" }].map(({ label, name }) => `${label.padEnd(12)} ${fromHere(directory, name)}`);
+const linesOf = (saved: Saved, directory: string): string[] => [...saved, { label: "Events", name: "events.jsonl" }, ...(existsSync(join(directory, RAW_NAME)) ? [{ label: "Raw log", name: RAW_NAME }] : [])].map(({ label, name }) => `${label.padEnd(12)} ${fromHere(directory, name)}`);
 
 async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{ report: Report; cleanup: CleanupReceipt; directory: string } & Awaited<ReturnType<typeof save>>> {
   const candidates = await loadCandidates(options.candidates);
   const subject = await checkoutSubject();
   const started = new Date();
-  const { report, directory } = await recorded("runs", open, options.json, withOvertime(options.maxMs), async ({ provider, live }, { runId, emit, signal, deadline }, into) => {
+  const { report, directory } = await recorded("runs", open, options.shown, withOvertime(options.maxMs), async ({ provider, live }, { runId, emit, signal, deadline }, into) => {
     const inTime = AbortSignal.any([signal, deadline.over]);
     const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal: inTime });
     const sealed = seal(clean(body), infoOf(runId, started, options.parallel, live));
@@ -461,11 +498,11 @@ async function run(args: string[]): Promise<number> {
   return report.body.accepted.length > 0 ? EXIT.ok : EXIT.nothingAccepted;
 }
 
-type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact"> & { readonly json: boolean };
+type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact"> & { readonly shown: Shown };
 
-async function executeDiagnosis(incident: Incident, trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
+async function executeDiagnosis(incident: Incident, trace: Trace, { shown, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
   const started = new Date();
-  const { report: made, directory } = await recorded("diagnoses", open, json, () => new Deadline(limits.maxMs), async ({ provider: lab, live, image }, { runId, emit, signal, deadline }, into) => {
+  const { report: made, directory } = await recorded("diagnoses", open, shown, () => new Deadline(limits.maxMs), async ({ provider: lab, live, image }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, within: deadline, ...limits });
     const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
     const files = await save(into, [{ label: "Report", name: "diagnosis.json", text: jsonOf(report) }, { label: "Replays", name: "counterfactuals.md", text: counterfactualTable(report) }]);
@@ -511,7 +548,7 @@ async function reproduceCommand(args: string[]): Promise<number> {
     maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
     execTimeoutMs: wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000),
     exact: false,
-    json: values.json,
+    shown: shownBy(values),
   };
   const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident, trace, settings.concurrency));
   print(values.json, [formatReproduction(report), ...linesOf(saved, directory)]);
@@ -531,7 +568,7 @@ async function diagnoseCommand(args: string[]): Promise<number> {
     maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
     execTimeoutMs: wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000),
     exact: values.exact,
-    json: values.json,
+    shown: shownBy(values),
   };
   const open = await openLab(values, incident, trace, settings.concurrency);
   const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, open);
@@ -566,7 +603,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     return { info, forks, open };
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, withOvertime(limits.maxMs), async ({ provider: source, live }, { runId, emit, signal, deadline }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, live }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, deadline, ...limits });
     const sealed = sealBenchmark(infoOf(runId, started, limits.parallel, live), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
@@ -584,7 +621,7 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
     return new live.PristineDisk({ lab: made, pin: values.pin, created: (resource) => emit("resource.created", { ...resource, label }) });
   }, limits.parallel + BESIDE);
   const started = new Date();
-  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, withOvertime(limits.maxMs), async ({ provider: source, live, image }, { runId, emit, signal, deadline }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, shownBy(values), withOvertime(limits.maxMs), async ({ provider: source, live, image }, { runId, emit, signal, deadline }, into) => {
     const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, deadline, ...limits });
     const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, live, image?.()), clean(body), clean(evidence));
     return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
@@ -682,7 +719,9 @@ async function smoke(args: string[]): Promise<number> {
     const connection = await live.openCluster(settings);
     const directory = join(DATA, "live", runId);
     let journal: Journal | undefined;
+    const closing: (() => void)[] = [];
     const close = async () => {
+      for (const each of closing) each();
       if (journal !== undefined) endJournal(journal, runId);
       await connection.client.close();
     };
@@ -696,7 +735,9 @@ async function smoke(args: string[]): Promise<number> {
       warn(formatInventory(inventory));
       warn(oneLine(live.formatHostBoundary(await live.hostServicesOn(connection.client, calls))));
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
-      const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
+      const { sinks, close: closeRaw } = sinksOf(log.sink, directory, shownBy(values));
+      closing.push(closeRaw);
+      const emit = eventStream({ runId, provider: info }, sinks);
       emit("capture.inventory", inventory);
       emit("capacity.checked", room);
       const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image, secrets: [settings.apiKey], expires: inventory.expires, emit, waitMs, execTimeoutMs, signal, journal, size })));
@@ -910,7 +951,7 @@ async function verify(args: string[]): Promise<number> {
     warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);
     return EXIT.inconclusive;
   }
-  const { report, directory, whole } = await execute({ ...runOptions(values), json: false }, openMock);
+  const { report, directory, whole } = await execute({ ...runOptions(values), shown: { json: false, raw: false } }, openMock);
   if (!whole) return EXIT.inconclusive;
   say(`Report     ${fromHere(directory, "report.json")}`);
   return compare(old, report);
@@ -1019,7 +1060,7 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   // Whether the data is synthetic was declared for that report, and running it again cannot tell.
   const incident = { ...incidentOf(trace.incident), synthetic: old.body.incident.synthetic === true };
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
-  const { report, directory, whole } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
+  const { report, directory, whole } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, shown: { json: false, raw: false } }, open);
   if (!whole) return EXIT.inconclusive;
   say(`Report     ${fromHere(directory, "diagnosis.json")}`);
   const compared = compareDiagnoses(old, report);
@@ -1042,13 +1083,15 @@ function compare<Body extends object>(old: { digest: string; body: Body }, now: 
   return EXIT.mismatch;
 }
 
+const shownBy = (values: Values): Shown => ({ json: values.json, raw: values["raw-log"] });
+
 function runOptions(values: Values): RunOptions {
   return {
     candidates: resolve(values.candidates ?? OWN_CANDIDATES),
     parallel: wholeNumber("--parallel", values.parallel ?? "2", 1, 16),
     maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
     timeoutMs: wholeNumber("--timeout", values.timeout ?? "10000", 100, 600_000),
-    json: values.json,
+    shown: shownBy(values),
   };
 }
 

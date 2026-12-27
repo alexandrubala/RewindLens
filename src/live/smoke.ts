@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { BlockState, NetState, OciMachine } from "virtax";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
+import { quoted } from "../core/foreign.ts";
 import { asLines } from "../core/visible.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
 import { USUAL_SIZE, type Size } from "../providers/virtax/capacity.ts";
@@ -269,7 +270,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     timed({ operation: `${name}.probe.${moment}`, ms: Math.round((performance.now() - started) * 10) / 10 });
     const problem = problemOf(ran, timeoutMs);
     if (ran.timedOut) throw new Error(`the probe in ${name} ${problem}`);
-    if (problem !== null) throw new Error(`the probe in ${name} ${problem}: ${ran.stderr.trim().slice(-500) || "no message"}`);
+    if (problem !== null) throw new Error(`the probe in ${name} ${problem}: ${quoted(ran.stderr.trim().slice(-500) || "no message")}`);
     const found = readProbe(ran.stdout, nonce);
     probes.push({ machine: machine.id, moment, found });
     return found;

@@ -37,6 +37,7 @@ const OPTIONS = {
   cpus: { type: "string" },
   memory: { type: "string" },
   live: { type: "boolean" },
+  "raw-log": { type: "boolean" },
   json: { type: "boolean" },
 } as const;
 
@@ -47,18 +48,18 @@ const SIZE = ["cpus", "memory"] as const;
 const CLUSTER = ["provider", "proof", "trust", "image", "own-image", "wait", "own-data", ...SIZE] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
-const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, "own-image": false, pin: false, live: false, json: false };
+const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, "own-image": false, pin: false, live: false, "raw-log": false, json: false };
 
 /** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
 const TAKES = {
-  diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "json"],
-  reproduce: [...RECORDED, ...CLUSTER, "timeout", "json"],
-  benchmark: [...RECORDED, "pairs", "boot", "pin", "workload", ...CLUSTER, "parallel", "timeout", "json"],
-  run: ["candidates", "time", ...CLUSTER, "parallel", "timeout", "json"],
+  diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
+  reproduce: [...RECORDED, ...CLUSTER, "timeout", "raw-log", "json"],
+  benchmark: [...RECORDED, "pairs", "boot", "pin", "workload", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
+  run: ["candidates", "time", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
   verify: ["parallel", "candidates", "timeout"],
   view: [],
   publish: ["reviewed"],
-  smoke: ["live", "image", "own-image", "wait", ...SIZE, "timeout", "json"],
+  smoke: ["live", "image", "own-image", "wait", ...SIZE, "timeout", "raw-log", "json"],
   leftovers: ["provider"],
   recover: ["confirm", "not-made", "hand-over", "take-over", "key", "trust"],
   reconcile: ["every", "times"],

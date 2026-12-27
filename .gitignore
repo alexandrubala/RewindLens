@@ -4,4 +4,5 @@ node_modules/
 .env
 .env.*
 *.log
+raw.jsonl
 .DS_Store

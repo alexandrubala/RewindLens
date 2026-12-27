@@ -237,8 +237,12 @@ const GIVEN = /(["']?)([A-Za-z][\w.-]*)\1(\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|
 export function withoutSecrets(text: string): string {
   const named = text.replaceAll(GIVEN, (all, quote: string, name: string, between: string) => (isNamed(name) ? `${quote}${name}${quote}${between}[redacted]` : all));
   const plain = named.replaceAll(/\bBearer\s+(?!\[redacted\])[\w.~+/=-]{8,}/gi, "Bearer [redacted]");
-  return FORMS.reduce((left, [, form]) => left.replaceAll(new RegExp(form, `${form.flags}g`), "[redacted]"), plain);
+  return withoutForms(plain);
 }
+
+const EVERY = FORMS.map(([, form]) => new RegExp(form, `${form.flags}g`));
+/** The same by form alone, for a text in which `token = x` can be a line of a program. */
+export const withoutForms = (text: string): string => EVERY.reduce((left, form) => left.replaceAll(form, "[redacted]"), text);
 
 /** Refuses a text, or the words of a command, with a secret in it. Says where and of what kind, and never repeats it. */
 export function assertNoSecret(where: string, content: string | readonly string[], known: readonly string[] = []): void {

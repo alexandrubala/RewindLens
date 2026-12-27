@@ -42,6 +42,10 @@ for (const [what, changes, why] of [
   ["an address in a problem", { body: { problems: ["no answer from 10.20.30.40"] } }, /an IPv4 address/],
   ["a path in one", { body: { problems: ["cannot read /Users/somebody/key"] } }, /a path on somebody's computer/],
   ["a token in one", { body: { problems: ["Bearer abcdefghijkl"] } }, /looks like a token/],
+  ["a token of the service in one", { body: { problems: [`rwl_${"0a".repeat(8)}_${"x".repeat(43)}`] } }, /a token of this program's service/],
+  ["a login in one", { body: { problems: ["machine shop.test login a password b"] } }, /a login of a \.netrc file/],
+  ["somebody's number in one", { body: { problems: ["it was for 2900101410011"] } }, /somebody's personal number/],
+  ["a card in one", { body: { problems: ["paid with 4539 1488 0343 6467"] } }, /the number of a payment card/],
   ["the id of the source in one", { body: { problems: [`lost ${evidence.sourceInstance!.slice(0, 36)}`] } }, /a UUID|name of a machine/],
   ["a value of its continuity in one", { body: { problems: [`began ${evidence.sourceContinuity!["born"]}`] } }, /name of a machine, a process or a cluster/],
 ] satisfies [string, object | null, RegExp][]) {

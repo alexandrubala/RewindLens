@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { tasksAdapter, type Adapter } from "../../causal/adapter.ts";
 import type { Branch, CapturedPoint, Job, Lab } from "../../causal/lab.ts";
+import { quoted } from "../../core/foreign.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
 
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -82,7 +83,7 @@ export abstract class RebuiltLab implements Lab {
     const branch = await this.start(name, recorded.app);
     for (const job of recorded.jobs) {
       const { code, stderr } = await this.send(branch, job, this.startMs);
-      if (code !== 0) throw new Error(`${name} could not be led to the recorded state: ${stderr.trim().slice(-300)}`);
+      if (code !== 0) throw new Error(`${name} could not be led to the recorded state: ${quoted(stderr.trim().slice(-300))}`);
     }
     return branch;
   }
@@ -154,7 +155,7 @@ async function listeningPort(child: ChildProcess, name: string, startMs: number)
       reject(new Error(`${name} did not start: ${why}`));
     };
     child.on("error", (error) => fail(error.message));
-    child.on("close", (code) => fail(`it ended with ${code === null ? "a signal" : `code ${code}`}: ${errors.trim().slice(-300)}`));
+    child.on("close", (code) => fail(`it ended with ${code === null ? "a signal" : `code ${code}`}: ${quoted(errors.trim().slice(-300))}`));
     child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (errors = (errors + chunk).slice(-4000)));
     const hear = (chunk: string) => {
       const lines = (output + chunk).split("\n");
