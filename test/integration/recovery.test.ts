@@ -5,11 +5,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { appendFile, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { fileJournal, Journal, OWNER_LABEL } from "../../src/providers/virtax/journal.ts";
 import { assertRecoverable, carryOut, digestOfPlan, planFor, readJournal, stillGoing, thisProcess, unfinishedIn } from "../../src/providers/virtax/recovery.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
+import { anotherPort } from "../support/another-port.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
 import { ROOT, temporary } from "../support/index.ts";
 import { inventory } from "../support/simulated-cluster.ts";
@@ -212,12 +212,8 @@ describe("on the command line", () => {
     // Another build than the vendor's fake gives, since the command line takes that one for no cluster, and rightly so.
     const cluster = await faultyCluster(t, { handlers: { "Cluster.Version": () => ({ build: "made-up-for-a-test" }) } });
     const data = await temporary(t);
-    const dialing = `data:text/javascript,${encodeURIComponent(`
-      import { dialWith } from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules/virtax/dist/internal/wire.js")).href)};
-      dialWith({ resolve: async (name) => [name], port: ${cluster.fake.server.port} });
-    `)}`;
     const start = (...args: string[]): { child: ChildProcess; ended: Promise<{ code: number | null; output: string }>; said: (what: RegExp) => Promise<void> } => {
-      const child = spawn(process.execPath, ["--import", dialing, join(ROOT, "src/cli.ts"), ...args], {
+      const child = spawn(process.execPath, ["--import", anotherPort(cluster.fake.server.port), join(ROOT, "src/cli.ts"), ...args], {
         cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, VIRTAX_API: "127.0.0.1", VIRTAX_PLAINTEXT: "loopback", VIRTAX_API_KEY: KEY, REWIND_DATA: data },
       });
       t.after(() => child.kill("SIGKILL"));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { redact } from "../../src/core/redact.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
-import { settingsFrom } from "../../src/live/settings.ts";
+import { mayBePlain, settingsFrom, warningOf } from "../../src/live/settings.ts";
 
 test("both variables are needed, and only the missing ones are named", () => {
   const key = "canary-key";
@@ -17,16 +17,16 @@ test("both variables are needed, and only the missing ones are named", () => {
   };
   assert.match(message({}), /VIRTAX_API and VIRTAX_API_KEY/);
   assert.match(message({ VIRTAX_API: "", VIRTAX_API_KEY: key }), /set VIRTAX_API in/);
-  assert.match(message({ VIRTAX_API: "203.0.113.10", VIRTAX_API_KEY: " " }), /set VIRTAX_API_KEY in/);
+  assert.match(message({ VIRTAX_API: "https://one.example", VIRTAX_API_KEY: " " }), /set VIRTAX_API_KEY in/);
   assert.ok(!message({ VIRTAX_API_KEY: key }).includes(key));
-  assert.equal(message({ VIRTAX_API: "203.0.113.10", VIRTAX_API_KEY: key }), "accepted");
+  assert.equal(message({ VIRTAX_API: "https://one.example", VIRTAX_API_KEY: key }), "accepted");
 });
 
 test("two clusters are told apart by a digest, without their address", () => {
   const digest = (api: string) => settingsFrom({ VIRTAX_API: api, VIRTAX_API_KEY: "k" }).apiSha256;
-  assert.match(digest("203.0.113.10"), /^[0-9a-f]{64}$/);
-  assert.equal(digest("203.0.113.10"), digest("203.0.113.10"));
-  assert.notEqual(digest("203.0.113.10"), digest("203.0.113.11"));
+  assert.match(digest("https://one.example"), /^[0-9a-f]{64}$/);
+  assert.equal(digest("https://one.example"), digest("https://one.example"));
+  assert.notEqual(digest("https://one.example"), digest("https://two.example"));
 });
 
 test("a secret is taken out of every string, and nothing else changes", () => {
@@ -37,11 +37,11 @@ test("a secret is taken out of every string, and nothing else changes", () => {
 });
 
 test("spaces around a setting are nobody's meaning, and one inside is refused", () => {
-  const { api, apiKey, apiSha256 } = settingsFrom({ VIRTAX_API: " 203.0.113.10\n", VIRTAX_API_KEY: "\tcanary-key \r\n" });
-  assert.deepEqual([api, apiKey], ["203.0.113.10", "canary-key"]);
-  assert.equal(apiSha256, settingsFrom({ VIRTAX_API: "203.0.113.10", VIRTAX_API_KEY: "k" }).apiSha256);
+  const { api, apiKey, apiSha256 } = settingsFrom({ VIRTAX_API: " https://one.example\n", VIRTAX_API_KEY: "\tcanary-key \r\n" });
+  assert.deepEqual([api, apiKey], ["https://one.example", "canary-key"]);
+  assert.equal(apiSha256, settingsFrom({ VIRTAX_API: "https://one.example", VIRTAX_API_KEY: "k" }).apiSha256);
   for (const odd of ["canary key", "canary\nkey", "canary\u0000key"]) {
-    assert.throws(() => settingsFrom({ VIRTAX_API: "203.0.113.10", VIRTAX_API_KEY: odd }), (error) => error instanceof UsageError && /VIRTAX_API_KEY must have no space/.test(error.message) && !error.message.includes("canary"));
+    assert.throws(() => settingsFrom({ VIRTAX_API: "https://one.example", VIRTAX_API_KEY: odd }), (error) => error instanceof UsageError && /VIRTAX_API_KEY must have no space/.test(error.message) && !error.message.includes("canary"));
   }
 });
 
@@ -79,4 +79,24 @@ test("a short secret is taken out as it is, and does not eat into other words", 
   assert.equal(redact("abc YWJj 616263 and more", "abc"), "[redacted] YWJj 616263 and more");
   const text = "nothing of it is in here, and nothing is changed: a+b/c==";
   assert.equal(redact(text, "canary-key-that-must-not-show"), text);
+});
+
+test("plain text goes to no address that could be the open internet's, whatever form it is written in", () => {
+  const rows: [address: string, loopback: boolean, inPrivate: boolean][] = [
+    ["127.0.0.1", true, true], ["127.9.9.9", true, true], ["::1", true, true], ["::ffff:127.0.0.1", true, true],
+    ["10.255.0.1", false, true], ["172.16.0.1", false, true], ["172.31.255.255", false, true], ["192.168.7.7", false, true], ["100.64.0.9", false, true], ["::ffff:10.0.0.1", false, true], ["fd00::7", false, true], ["fe80::dead:beef%en9", false, true],
+    ["172.32.0.1", false, false], ["100.128.0.1", false, false], ["192.169.0.1", false, false], ["203.0.113.10", false, false], ["8.8.8.8", false, false], ["::ffff:8.8.8.8", false, false], ["2001:db8::1", false, false], ["0.0.0.0", false, false],
+    ["", false, false], ["10.0.0.1.example.com", false, false], ["0x7f.1", false, false],
+  ];
+  for (const [address, loopback, inPrivate] of rows) assert.deepEqual([mayBePlain("loopback", address), mayBePlain("private", address)], [loopback, inPrivate], address);
+});
+
+test("an address is encrypted unless an exception is named, and the settings say which it is", () => {
+  const of = (env: Record<string, string>) => settingsFrom({ VIRTAX_API_KEY: "k", ...env }).transport;
+  assert.equal(of({ VIRTAX_API: "https://one.example" }), "tls");
+  assert.equal(of({ VIRTAX_API: "192.168.7.7", VIRTAX_PLAINTEXT: "private" }), "private");
+  // A name can stand for anything, so it is looked at when it is resolved.
+  assert.equal(of({ VIRTAX_API: "cluster.example", VIRTAX_PLAINTEXT: "loopback" }), "loopback");
+  for (const api of ["one.example", "192.168.7.7", "127.0.0.1"]) assert.throws(() => of({ VIRTAX_API: api }), UsageError);
+  assert.deepEqual([warningOf("tls"), /private network may read it/.test(warningOf("private")!)], [null, true]);
 });

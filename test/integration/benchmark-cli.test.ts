@@ -78,9 +78,9 @@ describe("benchmark command", { concurrency: 3 }, () => {
 
   test("refuses what it cannot do, and a cluster without a proof", async () => {
     for (const [args, reason, env] of [
-      [["--provider", "virtax"], /--proof <smoke\.json>/, { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary" }],
+      [["--provider", "virtax"], /--proof <smoke\.json>/, { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary", VIRTAX_PLAINTEXT: "loopback" }],
       [["--provider", "virtax", "--proof", "/nowhere.json"], /set VIRTAX_API and VIRTAX_API_KEY/],
-      [["--provider", "virtax", "--proof", "package.json"], /no evidence of a smoke test/, { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary" }],
+      [["--provider", "virtax", "--proof", "package.json"], /no evidence of a smoke test/, { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary", VIRTAX_PLAINTEXT: "loopback" }],
       [["--proof", "x.json"], /goes with --provider virtax/],
       [["--live"], /belongs to smoke/],
       [["--exact"], /--exact belongs to diagnose/],

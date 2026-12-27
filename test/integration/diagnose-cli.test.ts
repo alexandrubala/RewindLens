@@ -116,7 +116,7 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.equal(code, 1, output);
     assert.match(output, /NOT-REPRODUCED/);
     // The hook is at work: what needs the SDK does not find it.
-    const live = await start({ ...env, VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: KEY }, ["smoke", "--live"]);
+    const live = await start({ ...env, VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: KEY, VIRTAX_PLAINTEXT: "loopback" }, ["smoke", "--live"]);
     assert.deepEqual([live.code, /SDK is not installed/.test(live.output)], [2, true], live.output);
   });
 
@@ -156,7 +156,7 @@ describe("diagnose", { concurrency: 3 }, () => {
   test("the gate of the smoke test holds here too, up to a cluster that has to answer", async (t) => {
     // Evidence that would be accepted, made up from a SIMULATED run and kept in a temporary file.
     const { body } = await smokeOn(await simulatedCluster(t));
-    const env = { VIRTAX_API: "127.0.0.2", VIRTAX_API_KEY: KEY };
+    const env = { VIRTAX_API: "127.0.0.2", VIRTAX_API_KEY: KEY, VIRTAX_PLAINTEXT: "loopback" };
     const { apiSha256 } = settingsFrom(env);
     const madeUp = { ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256 } };
     const directory = await temporary(t);

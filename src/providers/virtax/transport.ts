@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { lookup } from "node:dns/promises";
 import { createRequire } from "node:module";
 import { sdkVersion } from "virtax";
 
@@ -10,7 +11,8 @@ import { sdkVersion } from "virtax";
  * every call that it begins (`watchWith` in `dist/internal/wire.js`: "Called as any call begins, quiet ones too; it refuses the
  * call by throwing, and may give options for it"). That function is not among what the package exports, so it can go away with any
  * release. Hence the version it was read in is written down here, its shape is looked at before it is used, and nothing in
- * `node_modules` is changed. Where it is not there, `DEADLINES.enforced` is false and no real cluster is opened.
+ * `node_modules` is changed. Where it is not there, `DEADLINES.enforced` is false and no real cluster is opened. `dialWith` is
+ * taken from the same file, to keep plain text away from addresses that nobody allowed.
  *
  * The deadline is gRPC's own: the call ends here, and the server is told. It does not undo what the cluster has done by then.
  */
@@ -24,6 +26,9 @@ interface CallOptions {
   interceptors?: unknown[];
 }
 interface Wire {
+  readonly apiPort: number;
+  /** Says which addresses the names of control nodes stand for, where the SDK talks plain text. */
+  dialWith(dialer: { resolve(name: string): Promise<string[]>; port: number }): void;
   watchWith(watcher: { opening(): CallOptions; started(): void; answered(): void; failed(): void }): void;
 }
 interface Listener {
@@ -38,14 +43,26 @@ interface Grpc {
 
 const until = new AsyncLocalStorage<number>();
 
+let wire: Pick<Wire, "apiPort" | "dialWith"> | undefined;
+
+/**
+ * Lets the SDK talk plain text to no address but those that `allowed` says yes to. It asks the first control node who leads, and
+ * then sends the key to whatever address that one names, so looking at `VIRTAX_API` alone is not enough.
+ */
+export function dialOnly(allowed: (address: string) => boolean): void {
+  if (wire === undefined) throw new Error("the SDK does not say which addresses it calls");
+  wire.dialWith({ resolve: async (name) => (await lookup(name, { all: true })).map(({ address }) => address).filter(allowed), port: wire.apiPort });
+}
+
 export const DEADLINES: { readonly enforced: boolean; readonly why: string | null } = await install();
 
 async function install(): Promise<typeof DEADLINES> {
   if (sdkVersion !== READ_IN) return { enforced: false, why: `the installed SDK is ${sdkVersion}, and its deadlines were only tried with ${READ_IN}` };
   try {
     const sdk = import.meta.resolve("virtax");
-    const { watchWith } = (await import(new URL("./internal/wire.js", sdk).href)) as Partial<Wire>;
-    if (typeof watchWith !== "function") throw new Error("it has no watchWith");
+    const { watchWith, dialWith, apiPort } = (await import(new URL("./internal/wire.js", sdk).href)) as Partial<Wire>;
+    if (typeof watchWith !== "function" || typeof dialWith !== "function" || typeof apiPort !== "number") throw new Error("it has no watchWith or no dialWith");
+    wire = { dialWith, apiPort };
     const heldBack = holdingBack(createRequire(sdk)("@grpc/grpc-js") as Grpc);
     watchWith({
       opening() {

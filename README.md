@@ -478,8 +478,7 @@ address bits, the live smoke tests and the diagnoses above passed. The original 
 
 ### 2. Install RewindLens there
 
-Run it on the server itself, or on a machine in the cluster's own network: a bare address in `VIRTAX_API` is reached on
-port 7400 without TLS. Copy this repository there, then in its folder, with Node 22.24.0 or later:
+Run it on the server itself, or anywhere that reaches the cluster's API with TLS. Copy this repository there, then in its folder, with Node 22.24.0 or later:
 
 ```bash
 npm ci --omit=dev
@@ -489,20 +488,25 @@ npm ci --omit=dev
 
 | Variable | Value |
 | - | - |
-| `VIRTAX_API` | The server's address, bare: no port, no path. Or `https://` and a name, if the API is behind an ingress |
-| `VIRTAX_API_KEY` | An API key. `virtax-install` leaves one in `.virtax-state/api-key`, in the folder it was run from |
+| `VIRTAX_API` | `https://` and a name, if the API is behind an ingress: no port, no path. Or the server's address, bare, with the next variable |
+| `VIRTAX_PLAINTEXT` | For a bare address only, which the SDK reaches on port 7400 **without encryption, the key included**. `loopback`: the address is this computer's own, as on the server itself or at the near end of an SSH tunnel. `private`: it is in a private network, and everybody who can listen there may have the key |
+| `VIRTAX_API_KEY` | An API key. `virtax-install` leaves one in `.virtax-state/api-key`, in the folder it was run from. Better one that was made for this alone and that ends soon: see [SECURITY.md](SECURITY.md#the-key-of-a-cluster) |
 
 Read the key from its file, so that it is not in the shell's history:
 
 ```bash
-export VIRTAX_API=<server address>
+export VIRTAX_API=<server address> VIRTAX_PLAINTEXT=loopback
 ```
 
 ```bash
 export VIRTAX_API_KEY="$(cat <install folder>/.virtax-state/api-key)"
 ```
 
-RewindLens reads these two variables and nothing else: no file, no default, no `vx` session. It never writes or prints the
+Without `https://` and without `VIRTAX_PLAINTEXT` nothing is sent. With it, a line that begins with `NOT ENCRYPTED` says so
+each time, a report says it under `run.live.transport`, and plain text goes to no address that the exception does not cover,
+also not when a control node names another one as its leader.
+
+RewindLens reads these variables and nothing else: no file, no default, no `vx` session. It never writes or prints the
 key, and takes it out of any message that repeats it. Evidence holds the address only as a SHA-256, but **an error message
 from the cluster may name an address**, so read the evidence of a failed run before you share it.
 
@@ -564,7 +568,19 @@ It takes the same proof.
 Everything RewindLens makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
 only what carries the label of its own run, then asks the cluster again and reports what is still there. It runs after
 Ctrl-C, after `kill`, and when the terminal or the SSH connection goes away. If RewindLens itself was killed with `kill -9`,
-or the computer went down, look for yourself:
+or the computer went down, its journal knows what it had asked for:
+
+```bash
+node src/cli.ts recover
+```
+
+```bash
+node src/cli.ts recover <run>
+```
+
+The first lists the runs of this computer that ended without seeing everything removed, and asks no cluster. The second shows
+what is still there of one, and removes nothing. It ends with the command that removes exactly that. See
+[SECURITY.md](SECURITY.md#what-a-killed-run-leaves). What runs of other computers left is only listed:
 
 ```bash
 node src/cli.ts leftovers --provider virtax
@@ -800,8 +816,8 @@ candidates/                        repairs
 - **The outside world is not forked.** Whatever a captured program talks to has to be simulated or blocked.
 - **The digest is no signature.** It finds a changed report. It does not prove who made it.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
-- **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster go by
-  the label as above. `leftovers` lists what is there.
+- **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster use
+  `recover` as above.
 - One subject, one capture per run, whole-file patches. The mock provider was tested on macOS, and the smoke and diagnosis commands on Linux x86-64.
 
 ## Next steps

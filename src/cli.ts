@@ -33,7 +33,7 @@ import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./e
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, withTrace, type Incident } from "./incidents/incident.ts";
-import { DEFAULT_IMAGE, settingsFrom } from "./live/settings.ts";
+import { apiSha256Of, DEFAULT_IMAGE, settingsFrom, warningOf, type Settings } from "./live/settings.ts";
 import { CONTAINER_LABEL, ContainerLab, containersOf, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
 import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers.ts";
 import { MockLab } from "./providers/mock/mock-lab.ts";
@@ -113,7 +113,9 @@ Options for all that run something
 
 An option that would do nothing for a command is refused.
 
-A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment, and in no other way. Reports and logs are
+A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment, and in no other way. VIRTAX_API is https:// and
+a name. A bare address is plain text, and takes VIRTAX_PLAINTEXT=loopback (this computer, or a tunnel's near end) or
+VIRTAX_PLAINTEXT=private (a private network whose listeners may have the key). Reports and logs are
 stored in .forklab beside this program, or in the directory that REWIND_DATA names, for you alone to read.
 
 Exit codes
@@ -153,6 +155,14 @@ const WAIT_MS = "120000";
 
 /** Said before anything is made, so that a run that is killed can still be cleaned up by hand. */
 const announce = (build: string, runId: string) => warn(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}\nShould it be killed: node src/cli.ts recover ${runId}`);
+
+/** Everything that needs a cluster gets its settings here, so that nobody sends a key as plain text without having read that. */
+function clusterSettings(): Settings {
+  const settings = settingsFrom(process.env);
+  const warning = warningOf(settings.transport);
+  if (warning !== null) warn(warning);
+  return settings;
+}
 
 const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")}-${randomUUID().slice(0, 8)}`;
 
@@ -261,7 +271,7 @@ async function openVirtax<Made>(
         "memory there: run `node src/cli.ts smoke --live`, then give the file it writes with --proof <smoke.json>.",
     );
   }
-  const settings = settingsFrom(process.env);
+  const settings = clusterSettings();
   const live = await loadLive();
   const evidence = readReport(proofPath);
   const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
@@ -295,7 +305,7 @@ async function openVirtax<Made>(
       }, { emit });
       return {
         provider,
-        live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
+        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
         image: () => ({ reference: image, digest }),
         close: async () => {
           endJournal(kept, runId);
@@ -512,7 +522,7 @@ async function smoke(args: string[]): Promise<number> {
   if (!values.live) throw new UsageError("this makes three microVMs on the cluster at VIRTAX_API, and removes them. Add --live to do so");
   const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   const execTimeoutMs = wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000);
-  const settings = settingsFrom(process.env);
+  const settings = clusterSettings();
   const live = await loadLive();
   const runId = newRunId();
   return await interruptible(async (signal) => {
@@ -546,7 +556,7 @@ async function leftovers(args: string[]): Promise<number> {
   const list = async (): Promise<[found: Labelled[], where: string, label: string]> => {
     if (provider === "container") return [await containersOf(), "this computer", CONTAINER_LABEL];
     if (provider !== "virtax") throw new UsageError(`leftovers takes --provider container or virtax, not ${provider}`);
-    const settings = settingsFrom(process.env);
+    const settings = clusterSettings();
     const live = await loadLive();
     const { client } = await live.openCluster(settings);
     try {
@@ -569,12 +579,12 @@ async function recover(args: string[]): Promise<number> {
   const found = live.unfinishedIn(JOURNALS);
   if (run === undefined) {
     if (values.confirm !== undefined) throw new UsageError("--confirm goes with the run that the plan is of");
-    say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? settingsFrom({ VIRTAX_API_KEY: "-", ...process.env }).apiSha256 : null));
+    say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? apiSha256Of(process.env["VIRTAX_API"]) : null));
     return found.unfinished.length + found.unreadable.length === 0 ? EXIT.ok : EXIT.leftovers;
   }
   const journal = found.unfinished.find(({ header }) => header.run === run);
   if (journal === undefined) throw new UsageError(`there is no unfinished run ${run} here. The list of them: node src/cli.ts recover`);
-  const settings = settingsFrom(process.env);
+  const settings = clusterSettings();
   live.assertRecoverable(journal, settings.apiSha256);
   const { client } = await live.openCluster(settings);
   try {

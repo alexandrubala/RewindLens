@@ -71,11 +71,43 @@ still works and can still be repaired. It runs in local containers.
 - **An adapter's configuration is no secret in its machine,** and must hold none. It is part of the machine's command, and
   on this computer every user can see that in the list of processes for as long as a container runs.
 - **Whoever may use Docker or the cluster's key can do anything to a run.** So can root in the machine, which is what `exec` is.
-- **An address without `https` is not encrypted.** `VIRTAX_API` with a bare address goes to port 7400 as plain text, the key
-  included. Use it from the server itself or a private network, and keep that port closed to everybody else.
+- **An address without `https` is not encrypted.** It is refused unless `VIRTAX_PLAINTEXT` names one of two exceptions, and then
+  [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.
-- **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax go by the run's label:
-  `node src/cli.ts leftovers --provider virtax` lists what has one, and removes nothing.
+- **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax nothing ends by itself, and no time
+  limit can be set there. `node src/cli.ts recover` lists the runs of this computer that ended early, and
+  [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan.
+- **A call that got no answer may still be carried out.** It is ended at its deadline, and the server is told. What Virtax does
+  with it then is not documented. So such a thing is looked for, and reported as unknown when it does not show up.
+
+## The key of a cluster
+
+- **Encrypted unless you say otherwise.** With `https://` the SDK checks the certificate against the authorities that this
+  computer trusts, before it sends the key. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused. For an authority of your own, name its
+  certificate in `NODE_EXTRA_CA_CERTS`.
+- **`VIRTAX_PLAINTEXT=loopback`** lets the key go to an address of this computer only. That is how it runs on the server itself,
+  and through a tunnel, as with `ssh -N -L 127.0.0.1:7400:127.0.0.1:7400 <server>`, if the API listens there.
+- **`VIRTAX_PLAINTEXT=private`** also lets it go to private addresses: those of RFC 1918 and RFC 6598, link-local ones, and unique local ones of
+  IPv6. Use it for a network that only its administrators are in. A public address is refused in both cases.
+- The addresses are looked at each time that the SDK is about to call one. It asks a control node who leads and follows the
+  answer, so a cluster that names a public address as its leader is talked to through the address you gave.
+- **Use a key of its own,** with an end: the SDK documents `access.createKey({ name, expires })` and `access.revokeKey`. It
+  documents no key that is limited to a label or to some calls, so none is assumed here: such a key can do what its person can. Port 7400 should be closed to everybody who has no business there.
+- RewindLens changes no key and no firewall.
+
+## What a killed run leaves
+
+A run on a cluster writes each thing into `.forklab/journals/<run>.jsonl` before it asks for it, and the answer after it. When
+it cannot write there, it makes nothing more. All that it makes carries two labels: the run's, and a random one that stands in
+that journal alone.
+
+`recover <run>` compares the journal with the cluster and prints a plan. It removes nothing. With `--confirm` and the digest of
+that very plan it removes the things named in it, by their ids, and nothing else: not what merely has the run's label, not what
+the journal does not know, nothing of a run whose process may still be going, and nothing on another cluster. If anything has
+changed since, the digest does not fit and you get the new plan.
+
+A journal stays open while a call from the last hour has had no answer. After that hour it is taken for one that will do nothing
+any more. That is a guess, since Virtax does not document how long a call may take effect.
 
 ## Before a report gets out
 

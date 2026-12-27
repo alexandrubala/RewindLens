@@ -56,6 +56,8 @@ export interface RunInfo {
     /** What the cluster said it runs. */
     readonly build: string;
     readonly apiSha256: string;
+    /** How the key got there. Reports from before 28 December 2026 do not say. */
+    readonly transport?: "tls" | "loopback" | "private";
     /** The separate smoke test that showed RAM carried into forks here. This experiment does not show it itself. */
     readonly memoryProof: { readonly runId: string; readonly digest: string; readonly finishedAt: string };
   };

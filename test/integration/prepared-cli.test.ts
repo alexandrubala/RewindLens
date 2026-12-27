@@ -11,7 +11,7 @@ import { sealSmoke } from "../../src/live/smoke.ts";
 import { ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
-const CLUSTER = { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary-key-that-must-not-show" };
+const CLUSTER = { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: "canary-key-that-must-not-show", VIRTAX_PLAINTEXT: "loopback" };
 
 const cli = (args: readonly string[], env: Record<string, string> = {}, before: readonly string[] = []) => {
   const { VIRTAX_API: _api, VIRTAX_API_KEY: _key, ...rest } = process.env;

@@ -66,7 +66,7 @@ describe("refused, with nothing made", { concurrency: 4 }, () => {
 
   test("a proof that was made with another image vouches for nothing here", async (t) => {
     // Evidence that would be accepted for the image it was made with, made up from a SIMULATED run.
-    const env = { VIRTAX_API: "127.0.0.2", VIRTAX_API_KEY: "not-a-key" };
+    const env = { VIRTAX_API: "127.0.0.2", VIRTAX_API_KEY: "not-a-key", VIRTAX_PLAINTEXT: "loopback" };
     const { body } = await smokeOn(await simulatedCluster(t));
     const proof = join(await temporary(t), "smoke.json");
     await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256: settingsFrom(env).apiSha256 } })));
