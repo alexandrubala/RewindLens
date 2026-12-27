@@ -19,6 +19,7 @@ const OPTIONS = {
   image: { type: "string" },
   candidates: { type: "string" },
   reviewed: { type: "string" },
+  confirm: { type: "string" },
   live: { type: "boolean" },
   json: { type: "boolean" },
 } as const;
@@ -41,6 +42,7 @@ const TAKES = {
   publish: ["reviewed"],
   smoke: ["live", "image", "wait", "timeout", "json"],
   leftovers: ["provider"],
+  recover: ["confirm"],
   stored: [],
 } as const satisfies Record<string, readonly Option[]>;
 
@@ -68,7 +70,7 @@ export function parseOptions(command: Command, args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   onlyThese(parsed.values, TAKES[command], command);
-  if (parsed.positionals.length > 0 && !["verify", "view", "publish"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
   const { values: given, positionals } = parsed;
   return { given, values: { ...DEFAULTS, ...given }, positionals };
 }

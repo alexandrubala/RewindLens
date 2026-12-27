@@ -20,6 +20,8 @@ export interface SweepOptions {
   readonly labels: Readonly<Record<string, string>>;
   /** Longest wait for one machine to stop. */
   readonly waitMs: number;
+  /** Told of everything of the run that the cluster lists, before any of it is removed. */
+  readonly seen?: (kind: Kind, thing: Labelled) => void;
 }
 
 /** What is asked of the cluster for one kind of thing. */
@@ -35,7 +37,7 @@ const way = <Thing extends Labelled>(list: () => Promise<Thing[]>, remove: (thin
  * server that ignored the filter must not cost anyone a machine. At the end the cluster is asked once more, and what it still
  * lists is reported as left. A list that could not be had is reported as well: nothing is called gone because nobody could look.
  */
-export async function sweep({ client, calls, labels, waitMs }: SweepOptions, wanted: (kind: Kind, thing: Labelled) => boolean): Promise<CleanupReceipt> {
+export async function sweep({ client, calls, labels, waitMs, seen }: SweepOptions, wanted: (kind: Kind, thing: Labelled) => boolean): Promise<CleanupReceipt> {
   const removed: string[] = [];
   const left = new Map<string, string>();
   const stop = async (machine: Machine) => {
@@ -61,7 +63,9 @@ export async function sweep({ client, calls, labels, waitMs }: SweepOptions, wan
   const own = async (kind: Kind): Promise<Labelled[]> => {
     try {
       const listed = await calls.ask(`${kind}.list`, ways[kind].list);
-      return listed.filter((thing) => Object.entries(labels).every(([label, value]) => thing.labels?.[label] === value) && wanted(kind, thing));
+      const labelled = listed.filter((thing) => Object.entries(labels).every(([label, value]) => thing.labels?.[label] === value));
+      for (const thing of labelled) if (thing.frozen !== true) seen?.(kind, thing);
+      return labelled.filter((thing) => wanted(kind, thing));
     } catch (error) {
       left.set(`any ${kind} labelled ${Object.entries(labels).map((each) => each.join("=")).join(" and ")}`, whyOf(error));
       return [];

@@ -39,6 +39,7 @@ import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers
 import { MockLab } from "./providers/mock/mock-lab.ts";
 import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
+import type { Journal } from "./providers/virtax/journal.ts";
 import type { VirtaxLabOptions } from "./providers/virtax/virtax-lab.ts";
 import { checkoutSubject } from "./subjects/checkout.ts";
 import { readViewer, withReports } from "./viewer/viewer.ts";
@@ -67,6 +68,9 @@ and finds out which events the failure needs.
                                            Words of your own in it have to be read first: --reviewed <digest of the draft>
   node src/cli.ts smoke --live [options]   on a real Virtax cluster: show that forks carry RAM and disk
   node src/cli.ts leftovers [options]      list what carries the label of any run, here in Docker or on a cluster. It removes nothing
+  node src/cli.ts recover [<run>]          list the runs of this computer that ended without seeing all of theirs removed from a
+                                           cluster, or show what is still there of one. It removes only what its plan names, and
+                                           only for: --confirm <digest of that plan>
   node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
@@ -115,7 +119,8 @@ stored in .forklab beside this program, or in the directory that REWIND_DATA nam
 Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
-  2  refused, and nothing was done          4  something could not be removed, or leftovers found something
+  2  refused, and nothing was done          4  something could not be removed or may be there, or
+                                             leftovers or recover found something
   3  inconclusive, or ended early, or       5  verify found a difference
      verify could not compare the two`;
 
@@ -147,7 +152,7 @@ type Open<Made> = (opening: Opening) => Promise<Opened<Made>>;
 const WAIT_MS = "120000";
 
 /** Said before anything is made, so that a run that is killed can still be cleaned up by hand. */
-const announce = (build: string, runId: string) => warn(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}`);
+const announce = (build: string, runId: string) => warn(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}\nShould it be killed: node src/cli.ts recover ${runId}`);
 
 const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")}-${randomUUID().slice(0, 8)}`;
 
@@ -210,20 +215,34 @@ const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await M
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
   try {
-    const [connection, proof, smoke, provider, lab, pristine] = await Promise.all([
+    const [connection, proof, smoke, provider, lab, pristine, journal, recovery] = await Promise.all([
       import("./live/connection.ts"),
       import("./live/proof.ts"),
       import("./live/smoke.ts"),
       import("./providers/virtax/virtax-provider.ts"),
       import("./providers/virtax/virtax-lab.ts"),
       import("./providers/virtax/pristine-disk.ts"),
+      import("./providers/virtax/journal.ts"),
+      import("./providers/virtax/recovery.ts"),
     ]);
     const { RUN_LABEL } = await import("./providers/virtax/virtax-run.ts");
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, RUN_LABEL };
+    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, RUN_LABEL };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
   }
+}
+
+/** Where runs write down what they ask a cluster for. Apart from their reports, since it has to be there before anything else is. */
+const JOURNALS = join(DATA, "journals");
+
+/** Opens the journal of a run. It has to be there before the first machine is. */
+const openJournal = async ({ fileJournal, thisProcess }: Awaited<ReturnType<typeof loadLive>>, runId: string, { apiSha256, build }: { apiSha256: string; build: string }): Promise<Journal> =>
+  fileJournal(join(await privateDirectory(JOURNALS), `${runId}.jsonl`), { run: runId, apiSha256, build, process: thisProcess() });
+
+function endJournal(journal: Journal, runId: string): void {
+  const open = journal.end();
+  if (open.length > 0) warn(`NOT FINISHED  ${open.length} of what this run asked for may still be on the cluster. To see it: node src/cli.ts recover ${runId}`);
 }
 
 /**
@@ -249,8 +268,10 @@ async function openVirtax<Made>(
   return async ({ runId, signal, emit }) => {
     const { client, build } = await live.openCluster(settings);
     let digest: string | null = null;
+    let journal: Journal | undefined;
     try {
       live.sameBuild(proof, build);
+      const kept = (journal = await openJournal(live, runId, { apiSha256: settings.apiSha256, build }));
       announce(build, runId);
       const provider = make(live, {
         client,
@@ -261,6 +282,7 @@ async function openVirtax<Made>(
         runId,
         waitMs,
         signal,
+        journal,
         observe: {
           created: (resource) => emit("resource.created", { ...resource, label: `forklab-run=${runId}` }),
           timed: (timing) => emit("operation.timed", timing),
@@ -275,9 +297,13 @@ async function openVirtax<Made>(
         provider,
         live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
         image: () => ({ reference: image, digest }),
-        close: () => client.close(),
+        close: async () => {
+          endJournal(kept, runId);
+          await client.close();
+        },
       };
     } catch (error) {
+      journal?.end();
       await client.close();
       throw error;
     }
@@ -492,11 +518,17 @@ async function smoke(args: string[]): Promise<number> {
   return await interruptible(async (signal) => {
     const connection = await live.openCluster(settings);
     const directory = join(DATA, "live", runId);
-    return await inDirectory(directory, () => connection.client.close(), async (log) => {
+    let journal: Journal | undefined;
+    const close = async () => {
+      if (journal !== undefined) endJournal(journal, runId);
+      await connection.client.close();
+    };
+    return await inDirectory(directory, close, async (log) => {
+      journal = await openJournal(live, runId, connection);
       announce(connection.build, runId);
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
-      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal })));
+      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal, journal })));
       emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
       await save(directory, "smoke.json", evidence);
       print(values.json, [live.formatSmoke(evidence), `Evidence   ${fromHere(directory, "smoke.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
@@ -526,6 +558,38 @@ async function leftovers(args: string[]): Promise<number> {
   const [found, where, label] = await list();
   say(formatLabelled(found, where, label));
   return found.length === 0 ? EXIT.ok : EXIT.leftovers;
+}
+
+/** Runs that were killed, or that could not see everything removed. The cluster is asked only about one that is named. */
+async function recover(args: string[]): Promise<number> {
+  const { values, positionals } = parseOptions("recover", args);
+  const [run, ...extra] = positionals;
+  if (extra.length > 0) throw new UsageError("recover takes one run");
+  const live = await loadLive();
+  const found = live.unfinishedIn(JOURNALS);
+  if (run === undefined) {
+    if (values.confirm !== undefined) throw new UsageError("--confirm goes with the run that the plan is of");
+    say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? settingsFrom({ VIRTAX_API_KEY: "-", ...process.env }).apiSha256 : null));
+    return found.unfinished.length + found.unreadable.length === 0 ? EXIT.ok : EXIT.leftovers;
+  }
+  const journal = found.unfinished.find(({ header }) => header.run === run);
+  if (journal === undefined) throw new UsageError(`there is no unfinished run ${run} here. The list of them: node src/cli.ts recover`);
+  const settings = settingsFrom(process.env);
+  live.assertRecoverable(journal, settings.apiSha256);
+  const { client } = await live.openCluster(settings);
+  try {
+    const plan = await live.planFor(journal, client);
+    if (values.confirm === undefined) {
+      say(live.formatPlan(plan));
+      return plan.remove.length + plan.unseen.length === 0 ? EXIT.ok : EXIT.leftovers;
+    }
+    if (values.confirm !== live.digestOfPlan(plan)) throw new UsageError(`nothing was removed, since this is not the plan that was confirmed. As it is now:\n${live.formatPlan(plan)}`);
+    const { removed, left, closed } = await live.carryOut(plan, journal, client);
+    say(`Removed    ${removed.length} of ${plan.remove.length}\n${closed ? "Finished   nothing of this run is left, or expected any more" : "NOT FINISHED  ask again: node src/cli.ts recover " + run}`);
+    return reportLeftovers({ removed, left }) || !closed ? EXIT.leftovers : EXIT.ok;
+  } finally {
+    await client.close();
+  }
 }
 
 /** What earlier runs have stored here. It is a list to read as well. */
@@ -718,7 +782,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, stored,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, stored,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

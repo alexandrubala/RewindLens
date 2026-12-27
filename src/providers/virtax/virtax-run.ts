@@ -1,6 +1,8 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } from "virtax";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
-import { CALL_MS, Calls, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
+import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
+import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
 import { sweep, type Kind, type Labelled } from "./sweep.ts";
 
@@ -50,6 +52,10 @@ export interface VirtaxRunOptions {
   readonly callMs?: number;
   /** For removing everything at the end, and nothing of it is taken from the time that the run has. */
   readonly teardownMs?: number;
+  /** How long the cluster is asked again for something that was asked for and gave no answer, before it is reported as unknown. */
+  readonly settleMs?: number;
+  /** One for all that has the same label, also where several of these make it one after another. Kept in memory unless given. */
+  readonly journal?: Journal;
   readonly observe?: Observer;
   /** Gives up waiting. Cleanup does not listen to it. */
   readonly signal?: AbortSignal;
@@ -70,6 +76,9 @@ export class VirtaxRun {
   readonly #calls: Calls;
   readonly #waitMs: number;
   readonly #teardownMs: number;
+  readonly #settleMs: number;
+  readonly #runId: string;
+  readonly #journal: Journal;
   readonly #observe: Observer;
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
@@ -78,9 +87,13 @@ export class VirtaxRun {
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
-    this.labels = { [RUN_LABEL]: options.runId };
+    this.#runId = options.runId;
+    this.#journal = options.journal ?? new Journal();
+    const { owner } = this.#journal;
+    this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }) };
     this.#waitMs = options.waitMs ?? 120_000;
     this.#teardownMs = options.teardownMs ?? TEARDOWN_MS;
+    this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
     this.#observe = options.observe ?? {};
     this.#signal = options.signal;
     this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#observe.call?.(record) });
@@ -159,25 +172,59 @@ export class VirtaxRun {
 
   /** Removes everything that carries the run's label, and nothing else. Safe to call twice. */
   async cleanup(): Promise<CleanupReceipt> {
-    return await this.#sweep(() => true);
+    return await this.#remove(() => true, () => true);
   }
 
   /** Removes what was made for the machine of this name, also when making it failed halfway or gave no answer. */
   async release(name: string): Promise<CleanupReceipt> {
     const made: Partial<Record<Kind, string>> = { machine: named(name), disk: named(`${name}-boot`) };
     // The disk that a point froze may have the name of the one it was made from.
-    return await this.#sweep((kind, thing) => made[kind] !== undefined && thing.name === made[kind] && thing.frozen !== true);
+    const about = (kind: Kind, name: string | undefined) => made[kind] !== undefined && name === made[kind];
+    return await this.#remove((kind, thing) => about(kind, thing.name) && thing.frozen !== true, ({ kind, name }) => about(kind, name));
   }
 
-  async #sweep(wanted: (kind: Kind, thing: Labelled) => boolean): Promise<CleanupReceipt> {
-    return await sweep({ client: this.#client, calls: this.#calls.forTeardown(this.#teardownMs), labels: this.labels, waitMs: this.#waitMs }, wanted);
+  /**
+   * What was asked for without an answer may come late. The cluster is asked again for it for a while, and when it has not come
+   * by then, that is said: it is reported as left, since nobody can say that it is not there.
+   */
+  async #remove(wanted: (kind: Kind, thing: Labelled) => boolean, concerned: (entry: Entry) => boolean): Promise<CleanupReceipt> {
+    const calls = this.#calls.forTeardown(this.#teardownMs);
+    const seen = (kind: Kind, { id, name }: Labelled) => this.#journal.seen(this.#runId, kind, id, name ?? "");
+    const once = async () => {
+      const receipt = await sweep({ client: this.#client, calls, labels: this.labels, waitMs: this.#waitMs, seen }, wanted);
+      for (const id of receipt.removed) this.#journal.gone(this.#runId, id);
+      return receipt;
+    };
+    const awaited = () => this.#journal.open(this.#runId).filter((entry) => entry.id === null && concerned(entry));
+    let { removed, left } = await once();
+    const until = performance.now() + this.#settleMs;
+    for (let pause = 250; awaited().length > 0 && performance.now() + pause <= until; pause = Math.min(pause * 2, 2000)) {
+      await sleep(pause);
+      const again = await once();
+      removed = [...removed, ...again.removed];
+      left = again.left;
+    }
+    const unknown = awaited().map(({ kind, name }) => ({ id: `${kind} ${name}`, why: `it was asked for without an answer. The cluster has not listed it for ${this.#settleMs} ms, and it may still come` }));
+    return { removed: [...new Set(removed)], left: [...left, ...unknown] };
   }
 
-  /** The one way to make something. Never asked for twice unless the first surely made nothing. */
+  /** The one way to make something. It is written down first, and never asked for twice unless the first call surely made nothing. */
   async #make<Thing extends Labelled>(type: Kind, name: string, stage: string, ask: (described: Described) => Promise<Thing>): Promise<Thing> {
-    const thing = await this.#calls.once(stage, () => ask({ name: named(name), labels: this.labels }));
-    this.#observe.created?.({ type, id: thing.id, name: thing.name ?? "" });
-    return thing;
+    this.#signal?.throwIfAborted();
+    const begun = this.#journal.begin({ run: this.#runId, kind: type, name: named(name) });
+    const made = (thing: Thing) => {
+      begun.made(thing.id);
+      this.#observe.created?.({ type, id: thing.id, name: thing.name ?? "" });
+    };
+    try {
+      const thing = await this.#calls.once(stage, () => ask({ name: named(name), labels: this.labels }), (late) => void late.then(made, () => {}));
+      made(thing);
+      return thing;
+    } catch (error) {
+      if (outcomeOf(error) === "unknown") begun.unanswered();
+      else begun.refused();
+      throw error;
+    }
   }
 
   async #disk(name: string, operation: string, stage: string, ask: (described: Described) => Promise<Disk>): Promise<Disk> {

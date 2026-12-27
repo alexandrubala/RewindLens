@@ -7,6 +7,7 @@ import { asLines } from "../core/visible.ts";
 import type { Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
+import type { Journal } from "../providers/virtax/journal.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
 import { sdkVersion, type Connection } from "./connection.ts";
 
@@ -21,7 +22,7 @@ const OUTSIDE = { host: "1.1.1.1", port: 443 };
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  [...["virtax-run", "calls", "transport", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  [...["virtax-run", "calls", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -100,6 +101,7 @@ export interface SmokeOptions {
   readonly retryMs?: number;
   readonly execTimeoutMs?: number;
   readonly signal?: AbortSignal;
+  readonly journal?: Journal;
 }
 
 /** The status of each area, worked out from the checks alone. */
@@ -144,6 +146,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.journal === undefined ? {} : { journal: options.journal }),
     observe: {
       timed,
       image: (resolved) => {

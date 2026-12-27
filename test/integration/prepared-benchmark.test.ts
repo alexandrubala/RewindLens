@@ -213,7 +213,7 @@ test("a refusal that passes by itself is asked again, and one that does not cost
     let restarts = 0;
     const { cluster, source } = await prepared(t, {
       beforeCopy: (name) => {
-        if (name === "forklab-restart-1-boot" && ++restarts === 2) throw new Error("the pool is full");
+        if (name === "forklab-restart-1-boot" && ++restarts === 2) throw new VirtaxError({ class: "exhausted", code: "no-room", message: "the pool is full" });
       },
     });
     const { body, evidence, report } = await run(source, { pairs: 3 });

@@ -1,7 +1,7 @@
 // What `VirtaxRun` makes on a cluster, and from which image. The cluster is the vendor's fake, and nothing here is live.
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import type { Client } from "virtax";
+import { VirtaxError, type Client } from "virtax";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
@@ -23,7 +23,7 @@ async function cluster(t: TestContext, { digest, refuse = 0 }: { digest?: string
       asked++;
       // Long enough for a second boot to come by while the first is still waiting.
       await new Promise((done) => setTimeout(done, 20));
-      if (asked <= refuse) throw new Error("no address is left");
+      if (asked <= refuse) throw new VirtaxError({ class: "exhausted", code: "no-address-free", block: "10.0.0.0/16", message: "no address is left" });
       return await client.network.create(described);
     },
   });
