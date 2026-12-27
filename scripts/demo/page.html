@@ -542,6 +542,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
       <p class="soft" id="orders-tiles-says"></p>
       <ul class="tiles" id="orders-tiles" aria-labelledby="orders-tiles-title"></ul>
       <ul class="key"><li><i></i>Replayed, not sold twice</li><li><i class="not"></i>Replayed, and something else broke</li></ul>
+      <p class="soft part" id="orders-tiles-sure"></p>
     </div>
     <div class="part"><h3>How the search got there</h3><ol class="narrow" id="orders-narrow"></ol><p class="soft part" id="orders-spent"></p></div>
   </section>
@@ -582,6 +583,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
       <p class="soft" id="tiles-says"></p>
       <ul class="tiles" id="tiles" aria-labelledby="tiles-title"></ul>
       <ul class="key"><li><i></i>Replayed, no double charge</li><li><i class="not"></i>Replayed, and it could not happen</li></ul>
+      <p class="soft part" id="tiles-sure"></p>
     </div>
     <div class="part"><h3>How the search got there</h3><ol class="narrow" id="narrow"></ol><p class="soft part" id="spent"></p></div>
   </section>
@@ -603,6 +605,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 26px; }
     <h2>The console gets a smaller claim.</h2>
     <p>A warehouse has one console left, and sells it twice. The search took 12 events down to 4, then stopped at what it could show.</p>
     <ul class="claims" id="claims"></ul>
+    <div class="part"><h3>When it does not know, it says so</h3><ul class="limits" id="unsure"></ul></div>
     <div class="part"><h3>What the four events do</h3><ol class="steps" id="second-steps"></ol></div>
     <details id="second-lab"><summary>Experiment with the console</summary><div id="lab-inventory"></div></details>
     <details><summary>Its three repairs</summary><div class="scroll" id="second-repairs" tabindex="0" role="region" aria-label="Repairs of the console case and their tests"></div></details>
@@ -719,10 +722,16 @@ const DemoModel = (() => {
     return found.sort((a, b) => a.kept.length - b.kept.length);
   }
 
+  /** How often the shorter selections were replayed: once, or often enough to agree with themselves. Counted here, and not taken over. */
+  function confirmed(index) {
+    const answers = shorter(index, index.incident.witness.length).flatMap(({ answer }) => (answer === null ? [] : [answer.replays]));
+    return { once: answers.filter((replays) => replays === 1).length, more: answers.filter((replays) => replays > 1).length, least: Math.min(...answers), asked: index.incident.confirmations ?? null };
+  }
+
   /** How many selections can happen at all. */
   const possible = (index) => shorter(index, index.incident.events.length + 1).length;
 
-  return { open, look, nearest, without, shorter, possible };
+  return { open, look, nearest, without, shorter, confirmed, possible };
 })();
 </script>
 <script id="app">
@@ -1099,14 +1108,18 @@ const DemoModel = (() => {
       const watch = new IntersectionObserver((seen) => { if (seen.some(({ isIntersecting }) => isIntersecting)) { at.tiles.classList.replace("wait", "go"); watch.disconnect(); } }, { threshold: 0.15 });
       watch.observe(at.tiles);
     }
+    const { once, more, least, asked } = M.confirmed(index);
+    at.sure.textContent = asked === null
+      ? `${once} of them were replayed once, and ${more} more than once. One replay was enough for a shorter selection in the version that made this run, so one that fails only now and then could have been missed. Since version 7, each needs at least two replays that agree, or nothing is claimed.`
+      : `Each was replayed at least ${times(least)}, on a fork of its own every time, and its replays agreed. Two that disagree would have left the question open.`;
     const all = incident.events.map(({ id }) => id);
     at.narrow.append(...[all, ...incident.reductions].map((ids) => h("li", {}, h("b", {}, String(ids.length)), h("span", { role: "img", "aria-label": `Kept ${ids.join(" ")}` }, ...all.map((id) => h("i", { class: ids.includes(id) ? null : "gone" }, id))))));
     const { byPurpose: spent } = incident.replays;
     at.spent.textContent = `${incident.replays.total} replays in ${seconds(incident.origin.durationMs, 0)} seconds, up to ${incident.replays.mostAtOnce} at once: ${spent.confirm} to see the failure again, ${spent.baseline} to see that it does not come by itself, ${spent.reduce} to cut the recording down, ${spent.recheck} to check the result again, ${spent.exact} more to try everything shorter, ${spent.reset} on a fresh start, ${spent.control} as controls and ${spent.intervention} for the repairs.`;
   }
-  proof(first, { from: $("leap-from"), to: $("leap-to"), steps: $("steps"), title: $("tiles-title"), says: $("tiles-says"), tiles: $("tiles"), narrow: $("narrow"), spent: $("spent") },
+  proof(first, { from: $("leap-from"), to: $("leap-to"), steps: $("steps"), title: $("tiles-title"), says: $("tiles-says"), tiles: $("tiles"), sure: $("tiles-sure"), narrow: $("narrow"), spent: $("spent") },
     ({ possible, replayed, failed, never }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} charges A twice. So three is exact, for this recording, in this order, with this seed. ${never === 1 ? "One could not happen at all." : `${never} could not happen at all.`}`);
-  proof(central, { from: $("orders-from"), to: $("orders-to"), steps: $("orders-steps"), title: $("orders-tiles-title"), says: $("orders-tiles-says"), tiles: $("orders-tiles"), narrow: $("orders-narrow"), spent: $("orders-spent") },
+  proof(central, { from: $("orders-from"), to: $("orders-to"), steps: $("orders-steps"), title: $("orders-tiles-title"), says: $("orders-tiles-says"), tiles: $("orders-tiles"), sure: $("orders-tiles-sure"), narrow: $("orders-narrow"), spent: $("orders-spent") },
     ({ possible, replayed, failed, other }) => `Your browser just counted them again: ${replayed} of ${possible} have a recorded replay, and ${failed === 0 ? "none" : failed} sells the vase twice. So three is exact, for this recording, in this order, with this seed. ${other === 1 ? "One broke something else: with p05 and p11, the mugs that were just delivered are gone from the count." : `${other} broke something else.`}`);
 
   // Restart or rewind.
@@ -1197,6 +1210,13 @@ const DemoModel = (() => {
     h("div", { class: "meter", role: "img", "aria-label": `${replayed} of ${possible} shorter selections replayed` }, h("i", { css: { width: `${(100 * replayed) / possible}%` } })),
     h("p", {}, `${replayed} of ${possible} shorter selections replayed. ${replays.total} replays in all.`));
   $("claims").append(claim(checkout, "The lamp"), claim(inventory, "The console"));
+  const untried = inventory.shorter.possible - inventory.shorter.replayed;
+  $("unsure").append(...[
+    ...(untried > 0 ? [`For the console, ${untried} of ${inventory.shorter.possible} shorter selections were never tried. So nothing is said about them, and four is not called the smallest.`] : []),
+    "Two replays of the same events that disagree are no answer. The same goes for a replay that fails, and for a fork that is not the captured moment.",
+    "A search that runs out of time or replays before its question is settled ends as inconclusive, with an exit code of its own. What it did show is still in the report.",
+    "Since version 7, an exact search also names every shorter selection that it could not settle, and then claims no smallest set. Replays that agree are no probability: a failure that comes once in a thousand times can still be missed.",
+  ].map((text) => h("li", {}, text)));
 
   // The measurement, and the older one that asked something else.
   const pairsOf = (pairs) => {
@@ -1281,7 +1301,8 @@ const DemoModel = (() => {
     ["Get the code", "git clone https://github.com/alexandrubala/RewindLens.git && cd RewindLens"],
     ["Find the three events, and try everything shorter", "node src/cli.ts diagnose --exact --parallel 4"],
     ["Open the report it wrote. Put the folder it printed in place of <run>", "node src/cli.ts view .forklab/diagnoses/<run>"],
-    ["Check the report: its digests, and the whole diagnosis again", "node src/cli.ts verify .forklab/diagnoses/<run>"],
+    ["Check the report: its digests, its claim from its own replays, and the whole diagnosis again", "node src/cli.ts verify .forklab/diagnoses/<run>"],
+    ["See it decline to answer: with 60 replays it ends as inconclusive, with exit code 3", "node src/cli.ts diagnose --exact --budget 60 --parallel 4"],
     ["Try the console", "node src/cli.ts diagnose --incident inventory --parallel 4"],
     ["Try the PostgreSQL case in local containers. This one needs Docker", "npm run demo:postgres"],
   ];

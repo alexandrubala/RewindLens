@@ -398,6 +398,18 @@ describe("what the page answers", () => {
     const near = model.nearest(lamp, ["e03", "e06", "e09", "e11"]);
     assert.deepEqual([near.apart, near.answer.kept], [1, ["e03", "e06", "e09"]]);
   });
+
+  test("how often the shorter selections were replayed is counted from the replays, and nothing older is passed off as confirmed twice", () => {
+    // Up to version 6 one replay was enough for most of them, and the page has to say that.
+    assert.deepEqual([lamp, vase].map((index) => ({ ...model.confirmed(index) })), [{ once: 36, more: 4, least: 1, asked: null }, { once: 66, more: 4, least: 1, asked: null }]);
+    const strict = copy(PUBLISHED.incidents[0]);
+    strict.confirmations = 2;
+    for (const answer of strict.answers) if (answer.kept.length < 3) answer.replays = Math.max(2, answer.replays);
+    assert.deepEqual({ ...model.confirmed(model.open(strict)) }, { once: 0, more: 40, least: 2, asked: 2 });
+    // What a file says of itself does not hide a selection that was replayed once.
+    strict.answers.find(({ kept }: Any) => kept.length === 1).replays = 1;
+    assert.deepEqual({ ...model.confirmed(model.open(strict)) }, { once: 1, more: 39, least: 1, asked: 2 });
+  });
 });
 
 describe("what is published", () => {
