@@ -75,7 +75,7 @@ diagnosis find a known witness and judge known repairs. Give it your incident:
 keepsTheContract({ name, incident, trace, witness: ["r2", "r5", "r7"], impossible, verdicts: ["fixes", "does-not-fix"], lab: () => new MockLab(adapter) });
 ```
 
-It runs on four applications today. `test/support/tally` shares nothing with the others: another protocol, no HTTP, no
+It runs on five applications today. `test/support/tally` shares nothing with the others: another protocol, no HTTP, no
 tasks. `test/support/vouchers` is a second application on `http-postgres`. Neither took a change to `src/`.
 
 ## HTTP on PostgreSQL
@@ -85,7 +85,8 @@ sends the recorded HTTP requests, holds those that have no answer yet, and reads
 own that can write nothing.
 
 A directory holds the application's files and an `adapter.json`.
-[`fixtures/incidents/orders`](../fixtures/incidents/orders) is the demo. A smaller one, with no helper of ours in it, is
+[`fixtures/incidents/orders`](../fixtures/incidents/orders) is the demo, and [`fixtures/incidents/holds`](../fixtures/incidents/holds) a second shop, with
+two gates in every checkout and no transaction open at either. A smaller one, with no helper of ours in it, is
 [`test/support/vouchers`](../test/support/vouchers).
 
 ### 1. Say what there is

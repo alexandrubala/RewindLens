@@ -477,6 +477,24 @@ Whether a branch is that moment is not taken on trust. PostgreSQL is asked for t
 the open transaction of the source, 17 marks in all, and a fork of memory that lacks one makes the diagnosis inconclusive.
 The invariants are SQL, asked by a role that can write nothing over a connection of its own.
 
+### A race between two commits
+
+The fifth incident, **holds**, is a second shop on the same adapter. Its bug is modelled on one that others found:
+[WooCommerce issue 70974](https://github.com/woocommerce/woocommerce/issues/70974), where a stock hold stops counting once an order is
+"processing", a little before its units leave the stock. Here no number is read too early and no transaction is open. Each step is locked,
+right and committed, and the fault is between two of them.
+
+```bash
+node src/cli.ts diagnose --incident holds --provider container --exact --parallel 4
+```
+
+14 events become 3, and each of the 49 shorter traces that can happen is ruled out twice. Two of five repairs hold. *Wait a little longer* does not, since a
+gate stays shut for as long as it takes. *Take the units off at the checkout* passes a clean test and fails for the order that is under way.
+
+**It is a model, and says nothing about WooCommerce.** Whether WooCommerce itself does what is modelled was checked apart from it, without RewindLens: with the official 11.3.0
+in local containers and a gate at either side of the status, the second customer got the last unit in 6 of 6 rounds, and in 0 of 6 with the
+gate a step earlier. [guides/woocommerce-70974.md](guides/woocommerce-70974.md) has both, and what neither shows. **Neither has run on Virtax.**
+
 - [guides/adapters.md](guides/adapters.md): how to connect **your own HTTP service on PostgreSQL**. It takes a configuration, gates
   where work can come between, and no change to the engine. It says too what it cannot do.
 - [guides/postgres-guest.md](guides/postgres-guest.md): the machine image, and how to show all this on a Virtax cluster.
@@ -909,7 +927,7 @@ src/benchmark/report.ts            digests, summary, and the figures worked out 
 src/benchmark/prepared*.ts         the same on copies of one prepared disk: its report, its figures and what each arm keeps
 src/viewer/viewer.ts               puts reports into the viewer, and seals it
 viewer/index.html                  the evidence viewer, one file
-src/incidents/                     the four incidents: warm-up, invariants, repairs, rehearsals
+src/incidents/                     the five incidents: warm-up, invariants, repairs, rehearsals
 src/providers/mock/rebuilt-lab.ts  forks rebuilt by replay, whatever runs them
 src/providers/mock/mock-lab.ts     MOCK for diagnoses, as local processes
 src/providers/container/           the machine image in local containers
@@ -917,7 +935,7 @@ src/providers/virtax/virtax-lab.ts microVMs for diagnoses, validated on a real c
 src/providers/virtax/pristine-disk.ts  one disk from the image, and labs whose machines boot copies of it
 fixtures/rewind/                   what runs inside a machine: the application's host and scheduler, and the replayer
 fixtures/http-postgres/            the same for HTTP on PostgreSQL: the agent, and the gate given to applications
-fixtures/incidents/                the four applications and their traces
+fixtures/incidents/                the five applications and their traces
 guest/postgres/                    the machine image with PostgreSQL
 SECURITY.md                        what is kept apart, what is not, and how to report a hole
 src/experiment/run.ts              the experiment, knows no provider and no shop

@@ -145,7 +145,7 @@ still works and can still be repaired. It runs in local containers.
 
 ## What to put on a cluster
 
-**Nothing but what this repository holds.** A run on a cluster takes its four incidents, their warm-ups, rehearsals and repairs, the shop of `run`
+**Nothing but what this repository holds.** A run on a cluster takes its five incidents, their warm-ups, rehearsals and repairs, the shop of `run`
 with its three candidates, the smoke test, and two images. All of it was read, and stands with its digest in
 [`src/live/approved.ts`](src/live/approved.ts). Anything else is refused before the cluster is called, and once more by the code that starts a machine, runs a
 command or writes a file. There is no option for it. A changed fixture is unknown by that alone.

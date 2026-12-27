@@ -1,0 +1,292 @@
+{
+  "schema": "rewindlens.upstream-check/1",
+  "issue": "https://github.com/woocommerce/woocommerce/issues/70974",
+  "notice": "The official WooCommerce in local containers, with a gate plugin of our own. No RewindLens run, and no captured memory.",
+  "package": {
+    "url": "https://downloads.wordpress.org/plugin/woocommerce.11.3.0.zip",
+    "sha256": "d9eb1e46df8309eb37b6f7f3fba51480f2a9a00e7feb10b1487592fde39accc6"
+  },
+  "images": {
+    "wordpress": "wordpress:7.1.1-php8.3-apache@sha256:51464c8fdb100c5cd2ebfaec1834cf111d993bc4929ef2330c1cc721eda0fc30",
+    "mariadb": "mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
+  },
+  "versions": {
+    "woocommerce": "11.3.0",
+    "wordpress": "7.1.1",
+    "php": "8.3.33",
+    "database": "11.8.10-MariaDB-ubu2404"
+  },
+  "asReported": true,
+  "rounds": [
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    },
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    },
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "posts",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    },
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    },
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    },
+    {
+      "gate": "before",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-pending",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 409,
+        "says": "woocommerce_rest_product_partially_out_of_stock"
+      },
+      "orders": [
+        "wc-processing"
+      ],
+      "stock": 0
+    },
+    {
+      "gate": "after",
+      "reached": true,
+      "ordersIn": "wc_orders",
+      "whileTheFirstWaits": {
+        "status": "wc-processing",
+        "held": 1,
+        "stock": 1
+      },
+      "first": {
+        "http": 200,
+        "says": "processing"
+      },
+      "second": {
+        "http": 200,
+        "says": "processing"
+      },
+      "orders": [
+        "wc-processing",
+        "wc-processing"
+      ],
+      "stock": -1
+    }
+  ]
+}
