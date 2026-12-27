@@ -31,6 +31,7 @@ then that branch. Older commits, and images made from them, get none. This page 
 | PostgreSQL's files, its server's role and the role that judges | The application | The kernel's word for who connects (`peer`), one role for each user, no passwords, no TCP |
 | What the invariants say | An application that hides rows or shadows tables and functions | A role that no row policy binds, PostgreSQL's own schema first, its functions named in full |
 | This computer | A machine or a container | No network but loopback, no published port, no mounted directory, limits on memory, processors and processes. On Virtax a virtual machine without egress |
+| The source, and every other fork | A fork on Virtax | A network of its own for each machine. The smoke test tries it, with a control |
 | This computer's files | An adapter, a trace, a candidate or a report that somebody else wrote | Nothing outside its directory, no links, a size asked before reading, a limit on depth |
 | Other containers | A run's cleanup | The run's own label, and removal by id |
 | Private words in a report | Publishing them by accident | Named fields only, and [only words that were read](#before-a-report-gets-out) |
@@ -71,6 +72,12 @@ still works and can still be repaired. It runs in local containers.
 - **An adapter's configuration is no secret in its machine,** and must hold none. It is part of the machine's command, and
   on this computer every user can see that in the list of processes for as long as a container runs.
 - **Whoever may use Docker or the cluster's key can do anything to a run.** So can root in the machine, which is what `exec` is.
+- **How machines are kept apart on Virtax is the vendor's work.** RewindLens asks for a network for each machine and for no
+  egress, and looks at what the cluster says it made. Whether that holds, only the smoke test on your cluster shows, and for one
+  TCP port. The vendor's documents say that a machine on such a network still gets answers from the gateway for DNS, DHCP and
+  ARP, that names other than its own network's are refused, and that it can reach the host services an operator has added. They
+  name no metadata service and say nothing of IPv6, so neither is claimed here: what a machine takes for its addresses and name
+  servers is in the evidence, under `probes`.
 - **An address without `https` is not encrypted.** It is refused unless `VIRTAX_PLAINTEXT` names one of two exceptions, and then
   [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.

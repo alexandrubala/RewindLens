@@ -5,10 +5,13 @@
 //   increment  how often to increment the counter
 //   marker     the path of the marker file
 //   mark       what to write into the marker, or null to leave it alone
-//   outbound   { host, port } outside to try to reach, or null
+//   outside    what to try to get out to, or null: { ipv4: { host, port }, ipv6: { host, port }, name }
+//   reach      [{ name, host, port }], the machines whose inert service to try to reach. May be empty
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { request } from "node:http";
 import { connect } from "node:net";
+import { Resolver } from "node:dns/promises";
+import { networkInterfaces } from "node:os";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -60,17 +63,48 @@ function dropPageCache() {
   }
 }
 
+/** Connects, and says what it was told there, if anything. One connection, and not a byte is sent. */
 function reach({ host, port }) {
   return new Promise((resolve) => {
     const socket = connect({ host, port });
-    const end = (answer) => {
+    let said = "";
+    let connected = false;
+    const end = (why) => {
       socket.destroy();
-      resolve(answer);
+      resolve({ connected, why, said: /^FORKLAB-INERT (\S{1,64})\n$/.exec(said)?.[1] ?? null });
     };
-    socket.setTimeout(3000, () => end({ connected: false, why: "no answer within 3000 ms" }));
-    socket.on("connect", () => end({ connected: true, why: "connected" }));
-    socket.on("error", (error) => end({ connected: false, why: error.code ?? "error" }));
+    socket.setTimeout(3000, () => end("no answer within 3000 ms"));
+    socket.on("connect", () => {
+      connected = true;
+      // Whoever is outside is not listened to. To get there is all that is asked.
+      if (job.reach.every((each) => each.host !== host)) end("connected");
+    });
+    socket.on("data", (chunk) => {
+      said = (said + chunk).slice(0, 200);
+    });
+    socket.on("end", () => end("connected"));
+    socket.on("error", (error) => end(error.code ?? "error"));
   });
+}
+
+/** A name of nobody's machine, reserved for such things. A question for it that is answered went out. */
+async function ask(name) {
+  try {
+    await new Resolver({ timeout: 2000, tries: 1 }).resolve4(name);
+    return { answered: true, why: "answered" };
+  } catch (error) {
+    return { answered: false, why: error.code ?? "error" };
+  }
+}
+
+/** What this machine takes itself for: shown, and never judged. */
+function network() {
+  const addresses = Object.entries(networkInterfaces()).flatMap(([name, all]) => all.filter(({ internal }) => !internal).map(({ family, address, scopeid }) => ({ name, family, address, linkLocal: Boolean(scopeid) })));
+  let nameServers = null;
+  try {
+    nameServers = readFileSync("/etc/resolv.conf", "utf8").split("\n").filter((line) => line.startsWith("nameserver ")).map((line) => line.slice(11).trim()).slice(0, 8);
+  } catch {}
+  return { addresses: addresses.slice(0, 16), nameServers };
 }
 
 const first = await untilReady();
@@ -79,6 +113,7 @@ for (let done = 0; done < job.increment; done++) increments.push((await call("PO
 if (job.mark !== null) writeMarker(job.marker, job.mark);
 const pageCacheDropped = dropPageCache();
 const marker = existsSync(job.marker) ? readFileSync(job.marker, "utf8") : null;
-const outbound = job.outbound === null ? null : await reach(job.outbound);
+const outside = job.outside === null ? null : await Promise.all([reach(job.outside.ipv4), reach(job.outside.ipv6), ask(job.outside.name)]).then(([ipv4, ipv6, name]) => ({ ipv4, ipv6, name }));
+const reached = await Promise.all(job.reach.map(async (each) => ({ name: each.name, ...(await reach(each)) })));
 const service = await call("GET");
-process.stdout.write(`\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify({ first, increments, service, marker, pageCacheDropped, outbound })}\n`);
+process.stdout.write(`\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify({ first, increments, service, marker, pageCacheDropped, outside, reached, network: network() })}\n`);

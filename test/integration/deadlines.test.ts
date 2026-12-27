@@ -21,7 +21,7 @@ function runOn({ client }: FaultyCluster, options: Partial<VirtaxRunOptions> = {
 
 describe("a call that is never answered", () => {
   for (const [method, stage] of [
-    ["Network.Create", "network.create"],
+    ["Network.Create", "source.network.create"],
     ["Disk.FromImage", "source.disk.fromImage"],
     ["Machine.Create", "source.machine.create"],
   ] as const) {

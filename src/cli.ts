@@ -98,7 +98,7 @@ Options for diagnose, reproduce, benchmark and run
   --candidates <dir>    for run: where the candidates are (default candidates/)
 
 Options for smoke
-  --live                required. The test makes three microVMs on the cluster, and removes them
+  --live                required. The test makes five microVMs on the cluster, and removes them
 
 Options for leftovers
   --provider <name>     container (default) or virtax
@@ -534,7 +534,7 @@ async function opener<Made>(
 
 async function smoke(args: string[]): Promise<number> {
   const { values } = parseOptions("smoke", args);
-  if (!values.live) throw new UsageError("this makes three microVMs on the cluster at VIRTAX_API, and removes them. Add --live to do so");
+  if (!values.live) throw new UsageError("this makes five microVMs on the cluster at VIRTAX_API, and removes them. Add --live to do so");
   const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   const execTimeoutMs = wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000);
   const settings = clusterSettings();

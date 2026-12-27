@@ -14,17 +14,18 @@ const [A, B] = [`sha256:${"a".repeat(64)}`, `sha256:${"b".repeat(64)}`];
 const TAG = "registry.example/guest:22";
 const PINNED = `registry.example/guest@${A}`;
 
-/** A cluster that counts the networks it is asked for, and says what an image stands for. */
-async function cluster(t: TestContext, { digest, refuse = 0 }: { digest?: string; refuse?: number } = {}) {
+/** A cluster that counts the networks it is asked for, can change what it answers, and says what an image stands for. */
+async function cluster(t: TestContext, { digest, refuse = 0, answers }: { digest?: string; refuse?: number; answers?: (network: object) => object } = {}) {
   const { client } = await simulatedCluster(t);
   let asked = 0;
   const network = altered(client.network, {
     create: async (described: object) => {
-      asked++;
+      const mine = ++asked;
       // Long enough for a second boot to come by while the first is still waiting.
       await new Promise((done) => setTimeout(done, 20));
-      if (asked <= refuse) throw new VirtaxError({ class: "exhausted", code: "no-address-free", block: "10.0.0.0/16", message: "no address is left" });
-      return await client.network.create(described);
+      if (mine <= refuse) throw new VirtaxError({ class: "exhausted", code: "no-address-free", block: "10.0.0.0/16", message: "no address is left" });
+      const made = await client.network.create(described);
+      return answers?.(made) ?? made;
     },
   });
   const image = digest === undefined ? client.image : altered(client.image, { oci: async (from: `dsk_${string}`, options: object) => ({ ...(await client.image.oci(from, options)), digest }) });
@@ -33,24 +34,50 @@ async function cluster(t: TestContext, { digest, refuse = 0 }: { digest?: string
 }
 const kinds = async (client: Client) => (await inventory(client)).map((id) => String(id).slice(0, 3)).sort();
 
-test("machines that boot at the same time share one network, and all of it is removed", async (t) => {
+test("machines that boot at the same time get a network each, with nobody else on it, and all of it is removed", async (t) => {
   const { client, asked, run } = await cluster(t);
   const made = run();
   const machines = await Promise.all(["one", "two", "three"].map((name) => made.boot(name, DEFAULT_IMAGE, COMMAND)));
-  assert.equal(asked(), 1);
-  assert.equal((await client.network.list()).length, 1);
+  assert.equal(asked(), 3);
+  const networks = await client.network.list();
+  assert.deepEqual(networks.map(({ name }) => name).sort(), ["forklab-one-net", "forklab-three-net", "forklab-two-net"]);
+  assert.deepEqual((await Promise.all(networks.map((each) => client.network.members(each)))).map(({ length }) => length), [1, 1, 1]);
   assert.equal(new Set(machines.map(({ id }) => id)).size, 3);
   const { left, removed } = await made.cleanup();
-  assert.deepEqual([left, removed.length, await inventory(client)], [[], 7, []]);
+  assert.deepEqual([left, removed.length, await inventory(client)], [[], 9, []]);
 });
 
-test("a network that could not be made fails the boots that waited for it, and the next one asks again", async (t) => {
+test("a fork is on another network than its source, and takes it along when it is released", async (t) => {
+  const { client, run } = await cluster(t);
+  const made = run();
+  const netOf = ({ devices }: { devices: readonly { kind: string }[] }) => (devices.find(({ kind }) => kind === "net") as unknown as { network: string }).network;
+  const source = await made.boot("source", DEFAULT_IMAGE, COMMAND);
+  const point = await made.capture(source, "p");
+  const [one, two] = await Promise.all([made.fork(point, "one"), made.fork(point, "two")]);
+  assert.equal(new Set([source, one, two].map(netOf)).size, 3);
+  const { removed, left } = await made.release("one");
+  assert.deepEqual([removed.includes(netOf(one)), removed.length, left], [true, 3, []]);
+  assert.deepEqual((await client.network.list()).map(({ id }) => id as string).sort(), [source, two].map(netOf).sort());
+  await made.cleanup();
+  assert.deepEqual(await inventory(client), []);
+});
+
+test("a network that could not be made fails its machine alone, whose disk is removed all the same", async (t) => {
   const { client, asked, run } = await cluster(t, { refuse: 1 });
   const made = run();
   const both = await Promise.allSettled([made.boot("one", DEFAULT_IMAGE, COMMAND), made.boot("two", DEFAULT_IMAGE, COMMAND)]);
-  assert.deepEqual([both.map(({ status }) => status), asked()], [["rejected", "rejected"], 1]);
+  assert.deepEqual([both.map(({ status }) => status).sort(), asked()], [["fulfilled", "rejected"], 2]);
   await made.boot("three", DEFAULT_IMAGE, COMMAND);
-  assert.equal(asked(), 2);
+  assert.equal(asked(), 3);
+  // The boot that failed had waited for its disk, so nothing comes after this.
+  await made.cleanup();
+  assert.deepEqual(await inventory(client), []);
+});
+
+test("no machine is used on a network that leads out of the cluster", async (t) => {
+  const { client, run } = await cluster(t, { answers: (network) => ({ ...network, extern: { kind: "unknown" } }) });
+  const made = run();
+  await assert.rejects(made.boot("one", DEFAULT_IMAGE, COMMAND), /machine one \(mch_\w+\) is not cut off as it should be: its network is connected to something outside the cluster/);
   await made.cleanup();
   assert.deepEqual(await inventory(client), []);
 });

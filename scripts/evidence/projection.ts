@@ -9,7 +9,7 @@ import { brokenPairs, countingOf } from "../../src/benchmark/summary.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
 import { digestOf } from "../../src/core/canonical.ts";
 import { incidentIds } from "../../src/incidents/index.ts";
-import { outcomeOf, type SmokeEvidence } from "../../src/live/smoke.ts";
+import { areasOf, isSmoke, outcomeOf, type SmokeEvidence } from "../../src/live/smoke.ts";
 import type { CleanupReceipt } from "../../src/providers/provider.ts";
 import { instant, need, Refused, runId } from "../demo/forms.ts";
 
@@ -83,9 +83,9 @@ const verdict = oneOf(["fixes", "does-not-fix", "regression"]);
 const removedBy = (receipts: readonly CleanupReceipt[]): { removed: number; left: number } => ({ removed: new Set(receipts.flatMap(({ removed }) => removed)).size, left: new Set(receipts.flatMap(({ left }) => left.map(({ id }) => id))).size });
 
 function smokeOf({ digest, body }: SmokeEvidence) {
-  need(body.schema === "forklab.smoke/1" && digestOf(body) === digest && body.cluster.live, "a smoke test is not intact, or not live");
-  const proofs = (["memory", "disk", "isolation", "egress"] as const).filter((each) => body.proofs[each] === "passed");
-  need(outcomeOf(body) === "passed" && body.outcome === "passed" && proofs.length === 4, "a smoke test did not pass");
+  need(isSmoke(body.schema) && digestOf(body) === digest && body.cluster.live, "a smoke test is not intact, or not live");
+  const proofs = areasOf(body.schema);
+  need(outcomeOf(body) === "passed" && body.outcome === "passed" && proofs.every((each) => body.proofs[each] === "passed"), "a smoke test did not pass");
   return { kind: "smoke" as const, runId: runId(body.run.id), startedAt: instant(body.run.startedAt), proofs, checksPassed: body.checks.length, cleanup: removedBy([body.cleanup]) };
 }
 

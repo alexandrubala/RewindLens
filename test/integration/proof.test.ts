@@ -36,6 +36,8 @@ test("evidence vouches only when it is whole, passed, recent, and made here by t
   const refused: [string, unknown, RegExp, object?][] = [
     ["nothing", null, /no evidence/],
     ["another file", { digest: "x", body: { schema: "forklab.report/1" } }, /no evidence/],
+    ["a smoke test of the earlier kind", sealSmoke({ ...body, schema: "forklab.smoke/1" }), /did not try whether machines reach each other/],
+    ["a check of the network that failed", sealSmoke({ ...body, checks: body.checks.map((each) => (each.id === "fork-a-reaches-nobody" ? { ...each, pass: false } : each)) }), /did not pass/],
     ["an edited file", { ...good, body: { ...body, image: "other" } }, /changed after it was written/],
     ["a failed test", sealSmoke({ ...body, outcome: "failed" }), /did not pass/],
     ["a file that only says it passed", sealSmoke({ ...body, checks: [] }), /did not pass/],

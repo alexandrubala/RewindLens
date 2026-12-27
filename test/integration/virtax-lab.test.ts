@@ -41,12 +41,12 @@ test("a diagnosis over the SDK's protocol: forks go on as the captured process, 
   assert.ok(evidence.counterfactuals.every(({ branch }) => branch.id!.startsWith("mch_") && branch.disk!.startsWith("dsk_")));
 });
 
-test("each branch is gone, disk included, before the next takes its place, and at the end so is everything", async (t) => {
+test("each branch is gone, disk and network included, before the next takes its place, and at the end so is everything", async (t) => {
   const cluster = await simulatedApplications(t);
   const { evidence } = await run(cluster, { concurrency: 2 });
   // The source, the branch that is left alone, and two at work.
   assert.ok(cluster.most() <= 4, `${cluster.most()} machines at once`);
-  assert.ok(evidence.counterfactuals.every(({ cleanup, branch }) => cleanup.left.length === 0 && cleanup.removed.length === 2 && cleanup.removed.includes(branch.id!) && cleanup.removed.includes(branch.disk!)));
+  assert.ok(evidence.counterfactuals.every(({ cleanup, branch }) => cleanup.left.length === 0 && cleanup.removed.length === 3 && cleanup.removed.includes(branch.id!) && cleanup.removed.includes(branch.disk!)));
   assert.deepEqual(evidence.cleanup.left, []);
   assert.deepEqual(await inventory(cluster.client), []);
 });
@@ -55,6 +55,8 @@ test("every machine has the run's label and no way out", async (t) => {
   const cluster = await simulatedApplications(t);
   await run(cluster);
   assert.ok(cluster.created.length > 20);
+  const nets = cluster.created.flatMap(({ devices }) => devices.filter((device) => device.kind === "net"));
+  assert.equal(new Set(nets.map(({ network }) => network)).size, cluster.created.length, "two machines were on one network");
   for (const { labels, devices } of cluster.created) {
     assert.equal(labels?.["forklab-run"], "diagnosis-1");
     assert.deepEqual(devices.filter((device) => device.kind === "net").map(({ name, egress }) => ({ name, egress })), [{ name: "eth0", egress: false }]);
@@ -83,7 +85,7 @@ test("a branch whose machine never starts is removed too, and its replay says wh
   assert.equal(body.outcome, "inconclusive");
   const failed = evidence.counterfactuals.filter(({ purpose }) => purpose === "confirm");
   assert.equal(failed.length, 2);
-  assert.ok(failed.every(({ verdict, reason, cleanup }) => verdict === "inconclusive" && /the cluster says: no worker has room/.test(reason!) && cleanup.removed.length === 2 && cleanup.left.length === 0));
+  assert.ok(failed.every(({ verdict, reason, cleanup }) => verdict === "inconclusive" && /the cluster says: no worker has room/.test(reason!) && cleanup.removed.length === 3 && cleanup.left.length === 0));
   assert.deepEqual(await inventory(cluster.client), []);
 });
 
@@ -109,7 +111,8 @@ test("removing one branch spares its namesakes in other runs, its siblings and t
   const [one] = [await ours.fork(point, "one"), await ours.fork(point, "one-more")];
   const before = await inventory(cluster.client);
   const receipt = await ours.release("one");
-  assert.deepEqual([...receipt.removed].sort(), [one.id, one.disk!].sort());
+  const network = made.find(({ name }) => name === "forklab-one-net")!;
+  assert.deepEqual([...receipt.removed].sort(), [one.id, one.disk!, network.id].sort());
   assert.deepEqual(receipt.left, []);
   assert.deepEqual(await inventory(cluster.client), before.filter((id) => !receipt.removed.includes(id)));
   assert.deepEqual(await ours.release("one"), { removed: [], left: [] });

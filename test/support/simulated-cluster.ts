@@ -21,8 +21,12 @@ export interface Faults {
   /** Forks and source go on sharing one memory, or one disk. */
   readonly sharedMemory?: boolean;
   readonly sharedDisks?: boolean;
-  /** The network lets connections out, whatever the cluster says of its egress. */
-  readonly leakyNetwork?: boolean;
+  /** The network lets something out, whatever the cluster says of its egress. */
+  readonly leaks?: "ipv4" | "ipv6" | "name";
+  /** Machines reach each other over all networks, or not even on one. */
+  readonly reach?: "everybody" | "nobody";
+  /** Machines are put on this one's network, whatever network was asked for. Goes by the name. */
+  readonly allBeside?: string;
   /** The machine of this name never runs, for this reason. */
   readonly neverRuns?: { readonly name: string; readonly why: string };
   /** The first captures are refused, as while a disk is still being let go. */
@@ -74,7 +78,19 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
     return memories.get(machine)!;
   };
 
-  const exec = (asked: FakeExec, files: Map<string, FakeEntry>): FakeRan => {
+  /** Who has this address, and whether that one is on the asker's network. */
+  const at = async (asker: string, host: string) => {
+    const all = (await real.machine.list()).map(({ id, devices }) => ({ id: id as string, net: devices.find((device) => device.kind === "net") }));
+    const [from, to] = [all.find(({ id }) => id === asker), all.find(({ net }) => net?.ip === host)];
+    return { id: to?.id, together: from?.net?.network === to?.net?.network };
+  };
+  const reached = async (asker: string, host: string) => {
+    const { id, together } = host === "127.0.0.1" ? { id: asker, together: true } : await at(asker, host);
+    const connected = id !== undefined && (id === asker || (faults.reach === undefined ? together : faults.reach === "everybody"));
+    return { connected, why: connected ? "connected" : "no answer within 3000 ms", said: connected ? memoryOf(id).instance : null };
+  };
+
+  const exec = async (asked: FakeExec, files: Map<string, FakeEntry>): Promise<FakeRan> => {
     ran.push(asked);
     assert.deepEqual(asked.command.slice(0, 3), ["node", "--input-type=module", "-e"]);
     const job = JSON.parse(Buffer.from(asked.input).toString("utf8"));
@@ -93,7 +109,13 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
       service: { ...memory },
       marker: stored === undefined ? null : Buffer.from(stored).toString("utf8"),
       pageCacheDropped: true,
-      outbound: job.outbound === null ? null : { connected: faults.leakyNetwork === true, why: "simulated" },
+      outside: job.outside === null ? null : {
+        ipv4: { connected: faults.leaks === "ipv4", why: "simulated", said: null },
+        ipv6: { connected: faults.leaks === "ipv6", why: "simulated", said: null },
+        name: { answered: faults.leaks === "name", why: "simulated" },
+      },
+      reached: await Promise.all(job.reach.map(async ({ name, host }: { name: string; host: string }) => ({ name, ...(await reached(asked.machine, host)) }))),
+      network: { addresses: [], nameServers: null },
     };
     const output = `\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify(found)}\n`;
     return { output: faults.answer?.(output, job) ?? output, code: 0 };
@@ -109,7 +131,9 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
   let refusals = faults.refusedCaptures ?? 0;
   const machine = altered(real.machine, {
     create: async (options: Parameters<Client["machine"]["create"]>[0]) => {
-      const made = await (real.machine.create as (options: unknown) => Promise<{ id: string }>)(options);
+      const beside = faults.allBeside === undefined ? undefined : (await real.machine.list({ name: faults.allBeside }))[0];
+      const network = beside?.devices.find((device) => device.kind === "net")?.network;
+      const made = await (real.machine.create as (options: unknown) => Promise<{ id: string }>)(network === undefined ? options : { ...options, devices: options.devices!.map((device) => ({ ...device, network })) });
       if ("point" in options.from) {
         const from = points.get(options.from.point)!;
         if (faults.sharedMemory) memories.set(made.id, memoryOf(from.of));

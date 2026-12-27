@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
-import { inventory, simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
+import { inventory, simulatedCluster, smokeOn, type Faults } from "../support/simulated-cluster.ts";
 
 const failedChecks = (body: SmokeBody) => body.checks.filter(({ pass }) => !pass).map(({ id }) => id);
 
@@ -11,7 +11,8 @@ test("a cluster that does everything right passes every proof, and is still not 
   const { body, events } = await smokeOn(cluster);
   assert.equal(body.error, null);
   assert.deepEqual(failedChecks(body), []);
-  assert.deepEqual(body.proofs, { memory: "passed", disk: "passed", isolation: "passed", egress: "passed" });
+  assert.deepEqual(body.proofs, { memory: "passed", disk: "passed", isolation: "passed", egress: "passed", network: "passed" });
+  assert.equal(body.schema, "forklab.smoke/2");
   assert.equal(body.outcome, "passed");
   assert.deepEqual(body.cluster, { build: "fake", live: false });
   assert.match(formatSmoke(sealSmoke(body)), /NOT LIVE/);
@@ -22,8 +23,9 @@ test("evidence holds the ids, the label and a timing of every step, and nothing 
   const cluster = await simulatedCluster(t);
   const { body, events } = await smokeOn(cluster, { runId: "smoke-7" });
   const count = (type: string) => body.resources.filter((resource) => resource.type === type).length;
-  assert.deepEqual([count("network"), count("disk"), count("machine"), count("point")], [1, 3, 3, 1]);
+  assert.deepEqual([count("network"), count("disk"), count("machine"), count("point")], [4, 5, 5, 1]);
   assert.equal(body.run.label, "forklab-run=smoke-7");
+  assert.deepEqual([...new Set(events.flatMap((event) => (event.type === "resource.created" ? [event.data.label] : [])))], ["forklab-run=smoke-7", "forklab-run=smoke-7-stranger"]);
   assert.deepEqual(body.resources.map(({ id }) => id).sort(), [...body.cleanup.removed].sort());
   assert.deepEqual(body.cleanup.left, []);
   assert.deepEqual(await inventory(cluster.client), []);
@@ -42,11 +44,12 @@ test("evidence holds the ids, the label and a timing of every step, and nothing 
   assert.ok(at("resource.created", (data) => data.type === "point") < at("operation.timed", (data) => data.operation === "incident.ready"));
 });
 
-test("every machine is made on the run's own network with egress off, and asked as root", async (t) => {
+test("every machine is made with egress off, each but the neighbour on a network of its own, and asked as root", async (t) => {
   const cluster = await simulatedCluster(t);
   const { body } = await smokeOn(cluster);
   const egress = body.checks.filter(({ id }) => id.endsWith("egress-off"));
-  assert.equal(egress.length, 3);
+  assert.equal(egress.length, 5);
+  assert.deepEqual(body.checks.find(({ id }) => id === "networks-are-their-own")!.actual, [["fork-a"], ["fork-b"], ["neighbour", "source"], ["stranger"]].map((members) => ({ extern: false, members })));
   assert.ok(egress.every(({ actual }) => JSON.stringify(actual) === '[{"egress":false,"name":"eth0"}]' || JSON.stringify(actual) === '[{"name":"eth0","egress":false}]'));
   assert.ok(cluster.ran.length >= 7 && cluster.ran.every(({ user }) => user === "root"));
 });
@@ -55,40 +58,65 @@ for (const { fault, faults, proofs, checks } of [
   {
     fault: "forks that boot again and lose the counter",
     faults: { coldForks: true },
-    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed" },
+    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed", network: "passed" },
     checks: ["fork-a-inherits-memory", "fork-b-inherits-memory", "fork-a-changes", "fork-b-unchanged"],
   },
   {
     fault: "a counter restored to 7 in another process",
     faults: { restoredCounter: true },
-    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed" },
+    proofs: { memory: "failed", disk: "passed", isolation: "failed", egress: "passed", network: "passed" },
     checks: ["fork-a-inherits-memory", "fork-b-inherits-memory", "fork-a-changes", "fork-b-unchanged"],
   },
   {
     fault: "forks without the source's disk",
     faults: { emptyForkDisks: true },
-    proofs: { memory: "passed", disk: "failed", isolation: "failed", egress: "passed" },
+    proofs: { memory: "passed", disk: "failed", isolation: "failed", egress: "passed", network: "passed" },
     checks: ["fork-a-inherits-disk", "fork-b-inherits-disk", "fork-b-unchanged"],
   },
   {
     fault: "forks that share the source's memory",
     faults: { sharedMemory: true },
-    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed" },
+    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed", network: "passed" },
     checks: ["source-unchanged", "fork-b-unchanged"],
   },
   {
     fault: "forks that share the source's disk",
     faults: { sharedDisks: true },
-    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed" },
+    proofs: { memory: "passed", disk: "passed", isolation: "failed", egress: "passed", network: "passed" },
     checks: ["source-unchanged", "fork-b-unchanged"],
   },
   {
     fault: "a fork that reaches the outside",
-    faults: { leakyNetwork: true },
-    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "failed" },
+    faults: { leaks: "ipv4" },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "failed", network: "passed" },
     checks: ["fork-a-cannot-connect-out", "fork-b-cannot-connect-out"],
   },
-]) {
+  {
+    fault: "a fork that reaches the outside over IPv6",
+    faults: { leaks: "ipv6" },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "failed", network: "passed" },
+    checks: ["fork-a-cannot-connect-out-ipv6", "fork-b-cannot-connect-out-ipv6"],
+  },
+  {
+    fault: "a fork whose questions for names go out",
+    faults: { leaks: "name" },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "failed", network: "passed" },
+    checks: ["fork-a-cannot-ask-for-names", "fork-b-cannot-ask-for-names"],
+  },
+  {
+    fault: "networks that do not keep machines apart",
+    faults: { reach: "everybody" },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "passed", network: "failed" },
+    checks: ["neighbour-reaches-source-alone", "source-reaches-its-neighbour-alone", "fork-a-reaches-nobody", "fork-b-reaches-nobody", "stranger-reaches-nobody"],
+  },
+  {
+    // Where nobody gets anywhere, that the forks do not either shows nothing.
+    fault: "machines that cannot be reached at all",
+    faults: { reach: "nobody" },
+    proofs: { memory: "passed", disk: "passed", isolation: "passed", egress: "passed", network: "failed" },
+    checks: ["neighbour-reaches-source-alone", "source-reaches-its-neighbour-alone", "neighbour-still-reaches-source"],
+  },
+] satisfies { fault: string; faults: Faults; proofs: object; checks: string[] }[]) {
   test(`found out: ${fault}`, async (t) => {
     const cluster = await simulatedCluster(t, faults);
     const { body } = await smokeOn(cluster);
@@ -99,13 +127,22 @@ for (const { fault, faults, proofs, checks } of [
   });
 }
 
+test("a fork that the cluster puts on the source's network is not used, and removed", async (t) => {
+  const cluster = await simulatedCluster(t, { allBeside: "forklab-source" });
+  const { body } = await smokeOn(cluster);
+  assert.match(body.error!, /machine fork-a \(mch_\w+\) is not cut off as it should be: it is on the network net_\w+ and not on net_\w+, which was made for it/);
+  assert.equal(body.outcome, "failed");
+  assert.deepEqual(cluster.ran.length, 2);
+  assert.deepEqual(await inventory(cluster.client), []);
+});
+
 test("a source its worker cannot start fails with the cluster's reason, proves nothing, and is removed", async (t) => {
   // The words are made up after the shape the Virtax docs give. No cluster said them here.
   const why = "its worker could not start it, 3 times since 21:02 UTC: cannot map guest memory";
   const cluster = await simulatedCluster(t, { neverRuns: { name: "forklab-source", why } });
   const { body, events } = await smokeOn(cluster, { waitMs: 400 });
   assert.match(body.error!, /did not run within 400 ms; the cluster says: its worker could not start it/);
-  assert.deepEqual(body.proofs, { memory: "not-reached", disk: "not-reached", isolation: "not-reached", egress: "not-reached" });
+  assert.deepEqual(body.proofs, { memory: "not-reached", disk: "not-reached", isolation: "not-reached", egress: "not-reached", network: "not-reached" });
   assert.deepEqual(body.checks, []);
   assert.equal(body.outcome, "failed");
   assert.ok(events.some((event) => event.type === "machine.waiting" && event.data.why === why));

@@ -19,7 +19,7 @@ export interface VirtaxLabOptions extends VirtaxRunOptions {
 
 /**
  * Applications as microVMs. Starting, capturing and forking is `VirtaxRun`'s work, unchanged from the live smoke test, so
- * that test's proof covers it: own network, no way out, everything labelled. New here is only that a single branch can be
+ * that test's proof covers it: each machine on a network of its own, no way out, everything labelled. New here is only that a single branch can be
  * removed as soon as it has answered. Validated on a real Virtax cluster with checkout and inventory fixtures at 0ccf295.
  */
 export class VirtaxLab implements Lab {

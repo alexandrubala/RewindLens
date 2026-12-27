@@ -16,7 +16,7 @@ import type { Kind } from "../../src/evidence/reading.ts";
 import type { RunInfo } from "../../src/experiment/report.ts";
 import { patched, readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
-import { outcomeOf, proofsFrom, type SmokeEvidence } from "../../src/live/smoke.ts";
+import { isSmoke, outcomeOf, proofsFrom, type SmokeEvidence } from "../../src/live/smoke.ts";
 import { benchmarkOf, needGuest, needRead, RUNS, scanOf, type Report, type Scan, type Version } from "../evidence/projection.ts";
 import { count, digest, instant, millis, need, raise, Refused, runId } from "./forms.ts";
 
@@ -510,9 +510,9 @@ export function projectPrepared(report: PreparedBenchmarkReport, smoke: SmokeEvi
 }
 
 export function projectSmoke({ body, digest: sealed }: SmokeEvidence): PublicSmoke {
-  need(body?.schema === "forklab.smoke/1" && digestOf(body) === sealed, "the smoke test's evidence was changed after it was written, or is none");
+  need(isSmoke(body?.schema) && digestOf(body) === sealed, "the smoke test's evidence was changed after it was written, or is none");
   need(body.cluster.live === true, "the smoke test was not made on a live cluster");
-  need(body.outcome === "passed" && outcomeOf(body) === "passed" && Object.values(proofsFrom(body.checks)).every((status) => status === "passed"), "the smoke test did not pass");
+  need(body.outcome === "passed" && outcomeOf(body) === "passed" && Object.values(proofsFrom(body)).every((status) => status === "passed"), "the smoke test did not pass");
   // Which machine is which follows from the moments, so that no machine has to be named.
   const source = body.probes.find(({ moment }) => moment === "counted")?.machine;
   const changed = body.probes.find(({ moment }) => moment === "changed")?.machine;

@@ -2,7 +2,7 @@ import { digestOf } from "../core/canonical.ts";
 import { UsageError } from "../core/usage-error.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import { sdkVersion } from "./connection.ts";
-import { CODE_SHA256, outcomeOf, type SmokeEvidence } from "./smoke.ts";
+import { CODE_SHA256, isSmoke, outcomeOf, type SmokeEvidence } from "./smoke.ts";
 
 /** A cluster can be changed or installed anew under the same address, so a proof does not last. */
 export const PROOF_LASTS_MS = 24 * 60 * 60 * 1000;
@@ -31,8 +31,10 @@ export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
     throw new UsageError(`the smoke test's evidence does not vouch for this run: ${why}.\nRun it again: node src/cli.ts smoke --live`);
   };
   const { body, digest } = (evidence ?? {}) as Partial<SmokeEvidence>;
-  if (body?.schema !== "forklab.smoke/1") return refuse("it is no evidence of a smoke test");
+  if (!isSmoke(body?.schema)) return refuse("it is no evidence of a smoke test");
   if (digestOf(body) !== digest) return refuse("it was changed after it was written");
+  // Of what the older kind shows, nothing was taken back. It does not say whether machines reach each other.
+  if (body.schema !== "forklab.smoke/2") return refuse("it was made by an earlier smoke test, which did not try whether machines reach each other");
   if (!body.cluster.live) return refuse("it was not made on a live cluster");
   if (body.outcome !== "passed" || outcomeOf(body) !== "passed") return refuse("the smoke test did not pass");
   if (body.client.apiSha256 !== wanted.apiSha256) return refuse("it was made through another VIRTAX_API");

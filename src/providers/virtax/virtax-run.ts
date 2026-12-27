@@ -67,7 +67,7 @@ export interface VirtaxRunOptions {
 }
 
 /**
- * The machines, disks, points and network of one run on Virtax. The live smoke test and the checkout experiment both go
+ * The machines, disks, points and networks of one run on Virtax. The live smoke test and the checkout experiment both go
  * through here, so what the first proves about capture and fork holds for the code the second uses.
  */
 export class VirtaxRun {
@@ -83,8 +83,8 @@ export class VirtaxRun {
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
   #unheard: { readonly error: unknown } | undefined;
-  /** Being made or made. Machines that boot at the same time wait for the same one. */
-  #network: Promise<Network> | undefined;
+  /** The network of each machine, by the machine's name. */
+  readonly #networks = new Map<string, Network>();
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -101,17 +101,20 @@ export class VirtaxRun {
     this.#provenDigest = options.provenDigest;
   }
 
-  /** Boots a machine from an OCI image, on the run's own network and with no way out. */
-  async boot(name: string, image: string, command: readonly string[]): Promise<OciMachine> {
+  /**
+   * Boots a machine from an OCI image, on a network that is its own and with no way out. With `beside` it goes on the network of
+   * that machine instead. That is for the smoke test alone, which has to show that two machines on one network do reach each other.
+   */
+  async boot(name: string, image: string, command: readonly string[], { beside }: { readonly beside?: string } = {}): Promise<OciMachine> {
     const client = this.#client;
-    await this.#ownNetwork();
-    // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
-    const disk = await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described));
-    const from = await this.#imageOn(disk, image);
     const [program, ...args] = command;
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
-    const devices = [await this.#net()];
-    return await this.#start(name, (described) => client.machine.create({ ...described, from, command: [program], args, devices }));
+    const shared = beside === undefined ? undefined : this.#networks.get(beside);
+    if (beside !== undefined && shared === undefined) throw new Error(`there is no machine ${beside} to put ${name} beside`);
+    // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
+    const onDisk = async () => await this.#imageOn(await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described)), image);
+    const [from, network] = await both(onDisk(), shared ?? this.#ownNetwork(name));
+    return await this.#start(name, network, (described) => client.machine.create({ ...described, from, command: [program], args, devices: [this.#net(network)] }));
   }
 
   /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
@@ -144,10 +147,12 @@ export class VirtaxRun {
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
-    const disk = await this.#disk(`${name}-boot`, `${name}.disk-copy`, `${name}.disk.copy`, (described) => client.disk.copy(frozen, described));
-    const from = await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
-    const devices = [await this.#net()];
-    return await this.#start(name, (described) => client.machine.create({ ...described, from, devices }));
+    const onDisk = async () => {
+      const disk = await this.#disk(`${name}-boot`, `${name}.disk-copy`, `${name}.disk.copy`, (described) => client.disk.copy(frozen, described));
+      return await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
+    };
+    const [from, network] = await both(onDisk(), this.#ownNetwork(name));
+    return await this.#start(name, network, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
   }
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
@@ -178,7 +183,8 @@ export class VirtaxRun {
 
   /** Removes what was made for the machine of this name, also when making it failed halfway or gave no answer. */
   async release(name: string): Promise<CleanupReceipt> {
-    const made: Partial<Record<Kind, string>> = { machine: named(name), disk: named(`${name}-boot`) };
+    const made: Partial<Record<Kind, string>> = { machine: named(name), disk: named(`${name}-boot`), network: named(`${name}-net`) };
+    this.#networks.delete(name);
     // The disk that a point froze may have the name of the one it was made from.
     const about = (kind: Kind, name: string | undefined) => made[kind] !== undefined && name === made[kind];
     return await this.#remove((kind, thing) => about(kind, thing.name) && thing.frozen !== true, ({ kind, name }) => about(kind, name));
@@ -260,8 +266,14 @@ export class VirtaxRun {
     return from;
   }
 
-  async #start(name: string, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
-    return await this.#timed(`${name}.start`, async () => await this.#untilRunning(await this.#make("machine", name, `${name}.machine.create`, create), name));
+  async #start(name: string, network: Network, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
+    return await this.#timed(`${name}.start`, async () => {
+      const made = await this.#make("machine", name, `${name}.machine.create`, create);
+      assertCutOff(made, network, name);
+      const running = await this.#untilRunning(made, name);
+      assertCutOff(running, network, name);
+      return running;
+    });
   }
 
   /** Follows the machine and not only its phase, so that a failure says what the cluster says. */
@@ -303,23 +315,41 @@ export class VirtaxRun {
     return result;
   }
 
-  /** One for the whole run, however many ask at once. One that could not be made is asked for again by the next boot. */
-  async #ownNetwork(): Promise<Network> {
-    const make = () => this.#timed("network.create", () => this.#make("network", "net", "network.create", (described) => this.#client.network.create(described)));
-    const asked = (this.#network ??= make());
-    try {
-      return await asked;
-    } catch (error) {
-      if (this.#network === asked) this.#network = undefined;
-      throw error;
-    }
+  /**
+   * Machines on one network reach each other whatever their egress rules say, and nothing on another network reaches them. So a
+   * fork that shared one with its source could change it, or another fork, over the network.
+   */
+  async #ownNetwork(name: string): Promise<Network> {
+    const network = await this.#timed(`${name}.network`, () => this.#make("network", `${name}-net`, `${name}.network.create`, (described) => this.#client.network.create(described)));
+    this.#networks.set(name, network);
+    return network;
   }
 
   /** Nothing goes out. A fork does not take this over from its point, so every machine has to be given it again. */
-  async #net() {
-    if (this.#network === undefined) throw new Error("nothing has been provisioned yet");
-    return this.#client.machine.device.net({ name: NET, network: await this.#network, egress: false });
+  #net(network: Network) {
+    return this.#client.machine.device.net({ name: NET, network, egress: false });
   }
+}
+
+/** Goes by what the cluster says of the machine, and not by what it was asked for. */
+function assertCutOff({ id, devices }: OciMachine, network: Network, name: string): void {
+  const nets = devices.filter((device) => device.kind === "net");
+  const [net] = nets;
+  const why =
+    network.extern !== undefined ? "its network is connected to something outside the cluster"
+    : nets.length !== 1 || net === undefined ? `it has ${nets.length} net devices and not one`
+    : net.network !== network.id ? `it is on the network ${net.network} and not on ${network.id}, which was made for it`
+    : net.name !== NET || net.egress !== false ? `its net device ${net.name} may send out ${JSON.stringify(net.egress)}`
+    : null;
+  if (why !== null) throw new Error(`machine ${name} (${id}) is not cut off as it should be: ${why}`);
+}
+
+/** Waits for both before it says that one of them failed. Or something would still be made while it is cleaned up. */
+async function both<First, Second>(first: First | Promise<First>, second: Second | Promise<Second>): Promise<[First, Second]> {
+  const [one, other] = await Promise.allSettled([first, second]);
+  if (one.status === "rejected") throw one.reason;
+  if (other.status === "rejected") throw other.reason;
+  return [one.value, other.value];
 }
 
 interface Described {

@@ -15,10 +15,13 @@ const ROOT = join(import.meta.dirname, "../..");
 const COUNTER = readFileSync(join(ROOT, "fixtures/smoke/counter.mjs"), "utf8");
 const PROBE = readFileSync(join(ROOT, "fixtures/smoke/probe.mjs"), "utf8");
 const PORT = 8080;
+/** Where the service listens that says who it is to anybody who gets there, and does nothing else. */
+const INERT_PORT = 8081;
+const SERVE = ["node", "--input-type=module", "-e", COUNTER, String(PORT), String(INERT_PORT)] as const;
 const WORKSPACE = "/forklab";
 const MARKER = posix.join(WORKSPACE, "marker.txt");
-/** Any address that answers from the open internet. A fork that reaches it has a way out. */
-const OUTSIDE = { host: "1.1.1.1", port: 443 };
+/** Addresses that answer from the open internet, and a name that is reserved for examples. A fork that gets to one of them has a way out. */
+const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700:4700::1111", port: 443 }, name: "example.com" };
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
@@ -27,16 +30,40 @@ export const CODE_SHA256 = digestOf(
   ),
 );
 
-export type Area = "memory" | "disk" | "isolation" | "egress";
+export type Area = "memory" | "disk" | "isolation" | "egress" | "network";
+export type SmokeSchema = "forklab.smoke/1" | "forklab.smoke/2";
+export type Proofs = Readonly<Partial<Record<Area, ProofStatus>>>;
 
-/** Every check there has to be, by what it proves. One that is missing counts against the proof as much as a failed one. */
-const REQUIRED: Readonly<Record<Area, readonly string[]>> = {
+const FIRST = {
   memory: ["source-counter-starts-at-0", "source-counter-reaches-7", "fork-a-inherits-memory", "fork-b-inherits-memory"],
   disk: ["source-starts-without-marker", "source-writes-marker", "source-stores-only-the-marker", "fork-a-inherits-disk", "fork-b-inherits-disk"],
   isolation: ["machines-and-boot-disks-differ", "fork-a-changes", "source-unchanged", "fork-b-unchanged"],
   egress: ["source-egress-off", "fork-a-egress-off", "fork-b-egress-off", "fork-a-cannot-connect-out", "fork-b-cannot-connect-out"],
+} as const;
+
+/**
+ * Every check there has to be, by what it proves. One that is missing counts against the proof as much as a failed one. A
+ * file is held to the rules that it was made by: those of the first kind say nothing of whether machines reach each other.
+ */
+const REQUIRED: Readonly<Record<SmokeSchema, Readonly<Partial<Record<Area, readonly string[]>>>>> = {
+  "forklab.smoke/1": FIRST,
+  "forklab.smoke/2": {
+    ...FIRST,
+    egress: [
+      ...FIRST.egress, "neighbour-egress-off", "stranger-egress-off",
+      "fork-a-cannot-connect-out-ipv6", "fork-b-cannot-connect-out-ipv6", "fork-a-cannot-ask-for-names", "fork-b-cannot-ask-for-names",
+    ],
+    network: [
+      "networks-are-their-own", "neighbour-reaches-source-alone", "source-reaches-its-neighbour-alone", "fork-a-reaches-nobody", "fork-b-reaches-nobody", "stranger-reaches-nobody",
+      "neighbour-still-reaches-source",
+    ],
+  },
 };
-const AREAS = Object.keys(REQUIRED) as Area[];
+const SCHEMA = "forklab.smoke/2";
+const NOW = REQUIRED[SCHEMA];
+/** Whether this is a smoke test's evidence of a kind that is known here, the earlier one of the recorded runs included. */
+export const isSmoke = (schema: unknown): schema is SmokeSchema => typeof schema === "string" && Object.hasOwn(REQUIRED, schema);
+export const areasOf = (schema: SmokeSchema) => Object.keys(REQUIRED[schema]) as Area[];
 
 export interface SmokeCheck {
   readonly id: string;
@@ -52,6 +79,13 @@ interface Service {
   readonly pid: number;
 }
 
+interface Attempt {
+  readonly connected: boolean;
+  readonly why: string;
+  /** Which service answered, by what it drew when it started. */
+  readonly said: string | null;
+}
+
 /** What a probe found inside a machine, as it reported it. */
 export interface Probe {
   readonly first: Service;
@@ -59,13 +93,18 @@ export interface Probe {
   readonly service: Service;
   readonly marker: string | null;
   readonly pageCacheDropped: boolean;
-  readonly outbound: { readonly connected: boolean; readonly why: string } | null;
+  /** In files of the first kind only: one attempt to get out, over IPv4. */
+  readonly outbound?: { readonly connected: boolean; readonly why: string } | null;
+  readonly outside?: { readonly ipv4: Attempt; readonly ipv6: Attempt; readonly name: { readonly answered: boolean; readonly why: string } } | null;
+  readonly reached?: readonly (Attempt & { readonly name: string })[];
+  /** What the machine takes itself for. Shown, and never judged. */
+  readonly network?: { readonly addresses: readonly { readonly name: string; readonly family: string; readonly address: string; readonly linkLocal: boolean }[]; readonly nameServers: readonly string[] | null };
 }
 
 export type ProofStatus = "passed" | "failed" | "not-reached";
 
 export interface SmokeBody {
-  readonly schema: "forklab.smoke/1";
+  readonly schema: SmokeSchema;
   readonly run: { readonly id: string; readonly label: string; readonly startedAt: string; readonly finishedAt: string };
   /** What this side was set up with. Says nothing about any cluster. */
   readonly client: { readonly apiSha256: string; readonly sdk: string; readonly node: string; readonly platform: string; readonly codeSha256: string };
@@ -75,7 +114,7 @@ export interface SmokeBody {
   readonly image: string;
   readonly imageDigest: string | null;
   /** What was shown, area by area. `memory` is the proof that RAM is carried into forks, and only the checks decide it. */
-  readonly proofs: Readonly<Record<Area, ProofStatus>>;
+  readonly proofs: Proofs;
   readonly checks: readonly SmokeCheck[];
   readonly probes: readonly { readonly machine: string; readonly moment: string; readonly found: Probe }[];
   readonly timings: readonly Timing[];
@@ -105,24 +144,25 @@ export interface SmokeOptions {
 }
 
 /** The status of each area, worked out from the checks alone. */
-export function proofsFrom(checks: readonly SmokeCheck[]): Record<Area, ProofStatus> {
+export function proofsFrom({ schema, checks }: Pick<SmokeBody, "schema" | "checks">): Proofs {
   const status = (area: Area): ProofStatus => {
-    const found = REQUIRED[area].map((id) => checks.filter((check) => check.id === id));
+    const found = REQUIRED[schema][area]!.map((id) => checks.filter((check) => check.id === id));
     if (found.some((same) => same.some((check) => !check.pass))) return "failed";
     return found.every((same) => same.length === 1) ? "passed" : "not-reached";
   };
-  return Object.fromEntries(AREAS.map((area) => [area, status(area)])) as Record<Area, ProofStatus>;
+  return Object.fromEntries(areasOf(schema).map((area) => [area, status(area)]));
 }
 
 /** Passed means every proof there is, no early end, and nothing left on the cluster. */
-export function outcomeOf(body: Pick<SmokeBody, "checks" | "cleanup" | "error">): SmokeBody["outcome"] {
-  const proven = Object.values(proofsFrom(body.checks)).every((status) => status === "passed");
+export function outcomeOf(body: Pick<SmokeBody, "schema" | "checks" | "cleanup" | "error">): SmokeBody["outcome"] {
+  const proven = Object.values(proofsFrom(body)).every((status) => status === "passed");
   return proven && body.error === null && body.cleanup.left.length === 0 ? "passed" : "failed";
 }
 
 /**
- * Starts a counter that lives in memory alone, captures the running machine, forks it twice, and looks inside all three.
- * Never rejects: what goes wrong is in the evidence, and the run's resources are removed either way.
+ * Starts a counter that lives in memory alone, captures the running machine, forks it twice, and looks inside all three. Then
+ * it starts a neighbour on the source's network and a stranger of another run, and has all five try to reach each other. Never
+ * rejects: what goes wrong is in the evidence, and what was made is removed either way.
  */
 export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   const { connection, runId, image } = options;
@@ -143,9 +183,9 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     timings.push(timing);
     emit("operation.timed", timing);
   };
-  const run = new VirtaxRun({
+  const runOf = (id: string) => new VirtaxRun({
     client,
-    runId,
+    runId: id,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     signal,
@@ -158,14 +198,15 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       },
       created: (resource) => {
         resources.push(resource);
-        emit("resource.created", { ...resource, label: `${RUN_LABEL}=${runId}` });
+        emit("resource.created", { ...resource, label: `${RUN_LABEL}=${id}` });
       },
       waiting: (machine, why) => emit("machine.waiting", { machine, why }),
     },
   });
+  const [run, others] = [runOf(runId), runOf(`${runId}-stranger`)];
 
   const check = (id: string, expected: unknown, actual: unknown) => {
-    const proves = AREAS.find((area) => REQUIRED[area].includes(id));
+    const proves = areasOf(SCHEMA).find((area) => NOW[area]!.includes(id));
     if (proves === undefined) throw new Error(`check ${id} is not among the required ones`);
     const result: SmokeCheck = { id, proves, pass: canonicalJson(expected) === canonicalJson(actual), expected, actual };
     checks.push(result);
@@ -173,12 +214,12 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   };
 
   /** Asks the probe inside a machine. Rejects unless it answers in full. */
-  const ask = async (machine: OciMachine, name: string, moment: string, job: { increment?: number; mark?: string; outbound?: typeof OUTSIDE } = {}) => {
+  const ask = async (machine: OciMachine, name: string, moment: string, job: { increment?: number; mark?: string; outside?: typeof OUTSIDE; reach?: readonly { name: string; host: string; port: number }[] } = {}) => {
     signal.throwIfAborted();
     const nonce = randomUUID();
     const timeoutMs = options.execTimeoutMs ?? 60_000;
     const input = JSON.stringify({
-      nonce, port: PORT, readyMs: 20_000, increment: job.increment ?? 0, marker: MARKER, mark: job.mark ?? null, outbound: job.outbound ?? null,
+      nonce, port: PORT, readyMs: 20_000, increment: job.increment ?? 0, marker: MARKER, mark: job.mark ?? null, outside: job.outside ?? null, reach: job.reach ?? [],
     });
     const started = performance.now();
     const ran = await run.exec(machine, ["node", "--input-type=module", "-e", PROBE], { input, timeoutMs });
@@ -197,13 +238,13 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     // From asking for the disk copy to an answer from inside.
     timed({ operation: `${name}.fork-to-answer`, ms: Math.round((performance.now() - started) * 10) / 10 });
     // Asked apart, because a blocked connection takes seconds to give up and is no part of the fork.
-    const { outbound } = await ask(machine, name, "egress", { outbound: OUTSIDE });
-    return { machine, found, outbound };
+    const { outside } = await ask(machine, name, "egress", { outside: OUTSIDE });
+    return { machine, found, outside };
   };
 
   emit("smoke.started", { image, build: connection.build, label: `${RUN_LABEL}=${runId}` });
   try {
-    const source = await run.boot("source", image, ["node", "--input-type=module", "-e", COUNTER, String(PORT)]);
+    const source = await run.boot("source", image, SERVE);
     const fresh = await ask(source, "source", "fresh");
     check("source-counter-starts-at-0", 0, fresh.service.counter);
     check("source-starts-without-marker", null, fresh.marker);
@@ -220,20 +261,18 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     const a = await forkTimed(point, "fork-a");
     const b = await forkTimed(point, "fork-b");
     // `first` is what each fork said before anything was asked of it. The process and its random id have to be the source's.
-    for (const [name, { found, outbound }] of [["fork-a", a], ["fork-b", b]] as const) {
+    for (const [name, { found, outside }] of [["fork-a", a], ["fork-b", b]] as const) {
       check(`${name}-inherits-memory`, held, found.first);
       check(`${name}-inherits-disk`, marker, found.marker);
-      check(`${name}-cannot-connect-out`, false, outbound?.connected ?? null);
+      check(`${name}-cannot-connect-out`, false, outside?.ipv4.connected ?? null);
+      check(`${name}-cannot-connect-out-ipv6`, false, outside?.ipv6.connected ?? null);
+      check(`${name}-cannot-ask-for-names`, false, outside?.name.answered ?? null);
     }
 
     const machines = await Promise.all([source, a.machine, b.machine].map((machine) => client.machine.get(machine)));
     const bootDisks = machines.map(({ devices }) => devices.find((device): device is BlockState => device.kind === "block" && device.boot)?.disk);
     const distinct = (ids: readonly unknown[]) => new Set(ids.filter((id) => id !== undefined)).size;
     check("machines-and-boot-disks-differ", { machines: 3, bootDisks: 3 }, { machines: distinct(machines.map(({ id }) => id)), bootDisks: distinct(bootDisks) });
-    for (const [index, name] of ["source", "fork-a", "fork-b"].entries()) {
-      const nets = machines[index]!.devices.filter((device): device is NetState => device.kind === "net");
-      check(`${name}-egress-off`, [{ name: NET, egress: false }], nets.map(({ name: net, egress }) => ({ name: net, egress })));
-    }
 
     const other = `changed by fork-a of ${runId}\n`;
     const changed = await ask(a.machine, "fork-a", "changed", { increment: 5, mark: other });
@@ -242,33 +281,76 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     check("source-unchanged", { service: held, marker }, { service: sourceAfter.service, marker: sourceAfter.marker });
     const bAfter = await ask(b.machine, "fork-b", "after-fork-a-changed");
     check("fork-b-unchanged", { service: held, marker }, { service: bAfter.service, marker: bAfter.marker });
+
+    // On one network machines reach each other, as the vendor says. Only where that is seen does it mean anything that others do not.
+    const neighbour = await run.boot("neighbour", image, SERVE, { beside: "source" });
+    const stranger = await others.boot("stranger", image, SERVE);
+    const all = { source, neighbour, "fork-a": a.machine, "fork-b": b.machine, stranger };
+    await reachability(all);
   } catch (caught) {
     error = messageOf(caught);
     emit("run.failed", { message: error });
   } finally {
     const started = performance.now();
-    cleanup = await run.cleanup().catch((caught: unknown) => ({ removed: [], left: [{ id: "unknown", why: messageOf(caught) }] }));
+    const receipts = await Promise.all([run, others].map((each) => each.cleanup().catch((caught: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "unknown", why: messageOf(caught) }] }))));
+    cleanup = { removed: receipts.flatMap(({ removed }) => removed), left: receipts.flatMap(({ left }) => left) };
     timed({ operation: "cleanup", ms: Math.round((performance.now() - started) * 10) / 10 });
     emit("cleanup.finished", cleanup);
     error ??= tape.problem();
   }
 
   return {
-    schema: "forklab.smoke/1",
+    schema: SCHEMA,
     run: { id: runId, label: `${RUN_LABEL}=${runId}`, startedAt, finishedAt: new Date().toISOString() },
     client: { apiSha256: connection.apiSha256, sdk: sdkVersion, node: process.version, platform: `${process.platform}-${process.arch}`, codeSha256: CODE_SHA256 },
     cluster: { build: connection.build, live: connection.live },
     image,
     imageDigest,
-    proofs: proofsFrom(checks),
+    proofs: proofsFrom({ schema: SCHEMA, checks }),
     checks,
     probes,
     timings,
     resources,
     cleanup,
     error,
-    outcome: outcomeOf({ checks, cleanup, error }),
+    outcome: outcomeOf({ schema: SCHEMA, checks, cleanup, error }),
   };
+
+  /** Who gets to whom. Each says first that its own service listens, or that nobody gets there would show nothing. */
+  async function reachability(all: Readonly<Record<string, OciMachine>>): Promise<void> {
+    const names = Object.keys(all);
+    const seen = await Promise.all(names.map(async (name) => {
+      const { id, devices } = await client.machine.get(all[name]!);
+      const nets = devices.filter((device): device is NetState => device.kind === "net");
+      check(`${name}-egress-off`, [{ name: NET, egress: false }], nets.map(({ name: net, egress }) => ({ name: net, egress })));
+      return { name, id: id as string, net: nets[0]! };
+    }));
+    const networks = await Promise.all([...new Set(seen.map(({ net }) => net.network))].map(async (id) => ({ id, extern: (await client.network.get(id)).extern !== undefined, members: await client.network.members(id) })));
+    const nameOf = (id: string) => seen.find((each) => each.id === id)?.name ?? id;
+    check(
+      "networks-are-their-own",
+      [["fork-a"], ["fork-b"], ["neighbour", "source"], ["stranger"]].map((members) => ({ extern: false, members })),
+      networks.map(({ extern, members }) => ({ extern, members: members.map(({ machine }) => nameOf(machine)).sort() })).sort((one, other) => (one.members.join() < other.members.join() ? -1 : 1)),
+    );
+
+    const service = new Map<string, string>();
+    for (const name of names) service.set(name, (await ask(all[name]!, name, "listens")).service.instance);
+    /** True where the very service answered that was looked for, and false where nobody did. */
+    const tried = async (name: string, moment: string, targets: readonly string[]) => {
+      const reach = [{ name: "itself", host: "127.0.0.1", port: INERT_PORT }, ...targets.map((target) => ({ name: target, host: seen.find((each) => each.name === target)!.net.ip, port: INERT_PORT }))];
+      const { reached } = await ask(all[name]!, name, moment, { reach });
+      return Object.fromEntries(reached!.map(({ name: target, connected, said }) => [target, !connected ? false : said === service.get(target === "itself" ? name : target) ? true : `another service answered: ${said}`]));
+    };
+    const only = (name: string, ...reachable: string[]) => Object.fromEntries(["itself", ...names.filter((each) => each !== name)].map((target) => [target, target === "itself" || reachable.includes(target)]));
+    for (const [id, name, ...reachable] of [
+      ["neighbour-reaches-source-alone", "neighbour", "source"], ["source-reaches-its-neighbour-alone", "source", "neighbour"],
+      ["fork-a-reaches-nobody", "fork-a"], ["fork-b-reaches-nobody", "fork-b"], ["stranger-reaches-nobody", "stranger"],
+    ] as const) {
+      check(id, only(name, ...reachable), await tried(name, "reach", names.filter((each) => each !== name)));
+    }
+    // Asked again after the others. Or the source may have fallen silent before they tried.
+    check("neighbour-still-reaches-source", { itself: true, source: true }, await tried("neighbour", "reach-again", ["source"]));
+  }
 }
 
 export function sealSmoke(body: SmokeBody): SmokeEvidence {
@@ -289,7 +371,9 @@ function readProbe(stdout: string, nonce: string): Probe {
     found.increments.every(Number.isInteger) &&
     (found.marker === null || typeof found.marker === "string") &&
     typeof found.pageCacheDropped === "boolean" &&
-    (found.outbound === null || typeof found.outbound?.connected === "boolean");
+    (found.outside === null || (typeof found.outside?.ipv4?.connected === "boolean" && typeof found.outside.ipv6?.connected === "boolean" && typeof found.outside.name?.answered === "boolean")) &&
+    Array.isArray(found.reached) &&
+    found.reached.every((each) => typeof each?.name === "string" && typeof each.connected === "boolean" && (each.said === null || typeof each.said === "string"));
   if (!whole) throw new Error("the probe's answer does not have the expected shape");
   return found;
 }
@@ -301,8 +385,8 @@ export function formatSmoke({ body, digest }: SmokeEvidence): string {
     `Image      ${body.image} (${body.imageDigest ?? "the cluster gave no digest"})`,
     "",
   ];
-  for (const area of AREAS) {
-    out.push(`  ${area.padEnd(9)}  ${body.proofs[area].toUpperCase()}`);
+  for (const area of areasOf(body.schema)) {
+    out.push(`  ${area.padEnd(9)}  ${body.proofs[area]!.toUpperCase()}`);
     for (const check of body.checks.filter((each) => each.proves === area && !each.pass)) {
       out.push(`             - ${check.id}: found ${JSON.stringify(check.actual)}, expected ${JSON.stringify(check.expected)}`);
     }

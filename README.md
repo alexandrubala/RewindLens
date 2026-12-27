@@ -516,7 +516,7 @@ from the cluster may name an address**, so read the evidence of a failed run bef
 node src/cli.ts smoke --live
 ```
 
-It makes one network and three machines, and removes them. In order, it:
+It makes five machines on four networks, and removes them. In order, it:
 
 1. boots a Node 22 image with egress off. The machine's own command is an HTTP service with a counter in a variable and a
    random id drawn when the process starts. It writes no file.
@@ -524,7 +524,9 @@ It makes one network and three machines, and removes them. In order, it:
 3. captures the running machine, copies the frozen boot disk twice, and starts two forks, each with egress off;
 4. asks each fork first of all for its counter, process id, random id and marker. A fork that booted afresh has another id;
 5. changes the counter and the marker in fork A only, then checks that the source and fork B are as they were;
-6. removes everything that carries its label, also after a failure or Ctrl-C.
+6. starts a neighbour on the source's own network and a stranger with the label of another run, and has all five try to reach
+   each other;
+7. removes everything that carries its two labels, also after a failure or Ctrl-C.
 
 It exits with 0 if everything was shown, 1 if a check failed, 3 if it ended early, and 4 if something could not be removed.
 Evidence goes to `.forklab/live/<run>/smoke.json`, with every event beside it in `events.jsonl`.
@@ -634,15 +636,21 @@ vx network remove <id>
 | - | - | - |
 | `client` | What this side was set up with | That any cluster exists. The SDK's `connect` succeeds with nothing at the other end |
 | `cluster` | A cluster answered, with this build. The vendor's test fake is recognised and never `live` | That it can run or fork a machine |
-| `proofs.memory` | `passed`: both forks carried on in the same process with the counter at 7. `failed`: a check says otherwise. `not-reached`: it was not shown either way | Anything about disks, isolation or egress, which have their own entries |
+| `proofs.memory` | `passed`: both forks carried on in the same process with the counter at 7. `failed`: a check says otherwise. `not-reached`: it was not shown either way | Anything about disks, isolation, egress or the network between machines, which have their own entries |
 
 - **`passed` is worked out from the checks**, all of which have to be there. A missing one counts as not shown.
 - **Timings are measured**, one sample each, by the clock of the machine RewindLens runs on, the way to the cluster
   included. They are no benchmark.
 - **The disk proof** drops the fork's page cache before it reads the marker, since the cache comes along with the memory.
   If that was not possible, the summary says so.
-- **The egress proof** is what the cluster says of each machine's network, plus one attempt from each fork to connect to
-  `1.1.1.1:443`. A failed attempt is weak evidence: it also fails on a server with no internet.
+- **The egress proof** is what the cluster says of each machine's network, plus three attempts from each fork: to connect to
+  one address outside over IPv4 and to one over IPv6, and to have a name looked up. A failed attempt is weak evidence: it also
+  fails on a server with no internet, or in a machine with no IPv6.
+- **The network proof** has a control. Each machine runs a service that says who it is and does nothing else. The neighbour has
+  to reach the source's, before and after the others are refused, or their failure shows nothing. The forks and the stranger
+  have to reach nobody but themselves. It tries one TCP port of these five machines, and no address of the cluster or its hosts.
+- **Evidence of the earlier kind,** `forklab.smoke/1`, has no network proof: all of a run's machines were on one network then,
+  where they reach each other. It stays valid for what it says, and vouches for no new run.
 - **The earlier experiment does not prove memory.** Its shop keeps its state in files. Its report names the smoke test
   that did. A diagnosis does check it, branch by branch, by the instance id.
 - **The digest is no signature.** It finds a changed file. Whoever can write the file can also make one up.
@@ -779,6 +787,9 @@ candidates/                        repairs
 - **Virtax forks get no way out.** A fork does not take over its source's egress rules: unless told otherwise, everything
   may leave. The provider gives every machine `egress: false`, forks included. A forked shop must never reach a real
   payment gateway.
+- **Nor to each other.** Machines on one Virtax network always reach each other, whatever their egress rules. So each machine
+  gets a network of its own, made with it and removed with it. A machine that the cluster shows on any other network, or with a
+  way out, is not used.
 - **Virtax cleanup goes by label**, so it also finds a machine whose creation ended in `outcome-unknown`. It checks the
   label again before each removal, and stops machines that never started, which the cluster would go on trying to start.
 - **A machine that does not start is a failure with a reason:** the one the cluster gives.
@@ -788,7 +799,7 @@ candidates/                        repairs
 | | |
 | - | - |
 | **Confirmed by tests here** | The search and its claims, against brute force. The three diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. The benchmark on MOCK: equal answers in both arms, pairs, thresholds, and no comparison. The viewer: valid, changed, malformed, contradictory and hostile reports, on a stand-in for a browser's document. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
-| **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
+| **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, machines that reach each other or that nobody can reach, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
 | **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
 | **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, reduced motion, and phone width. Not tried: Firefox, Safari, a screen reader |

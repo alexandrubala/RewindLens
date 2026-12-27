@@ -36,16 +36,20 @@ describe("a call without an answer", () => {
     const seen: string[] = [];
     // The server looks at the file at the moment the call arrives.
     const { readFileSync } = await import("node:fs");
-    for (const method of ["Network.Create", "Disk.FromImage", "Machine.Create"]) cluster.faults.set(method, { how: "late", only: () => (seen.push(`${method} ${readFileSync(path, "utf8").trim().split("\n").at(-1)}`), false) });
+    for (const [method, kind] of [["Network.Create", "network"], ["Disk.FromImage", "disk"], ["Machine.Create", "machine"]]) {
+      cluster.faults.set(method!, { how: "late", only: () => (seen.push(`${method} ${readFileSync(path, "utf8").trim().split("\n").find((line) => line.includes(`"kind":"${kind}"`))}`), false) });
+    }
     const run = runOn(cluster, { journal: kept(path) });
     const machine = await run.boot("source", DEFAULT_IMAGE, COMMAND);
     assert.equal(seen.length, 3);
-    assert.match(seen[0]!, /^Network\.Create .*"ask":\{"run":"run-1","kind":"network","name":"forklab-net"\}/);
-    assert.match(seen[1]!, /^Disk\.FromImage .*"kind":"disk","name":"forklab-source-boot"/);
-    assert.match(seen[2]!, /^Machine\.Create .*"kind":"machine","name":"forklab-source"/);
+    // The first two are asked for at once.
+    seen.sort();
+    assert.match(seen[2]!, /^Network\.Create .*"ask":\{"run":"run-1","kind":"network","name":"forklab-source-net"\}/);
+    assert.match(seen[0]!, /^Disk\.FromImage .*"kind":"disk","name":"forklab-source-boot"/);
+    assert.match(seen[1]!, /^Machine\.Create .*"kind":"machine","name":"forklab-source"/);
     assert.equal((await stat(path)).mode & 0o777, 0o600);
     const { header, entries } = readJournal(path);
-    assert.deepEqual(entries.open().map(({ kind, state }) => `${kind} ${state}`), ["network made", "disk made", "machine made"]);
+    assert.deepEqual(entries.open().map(({ kind, state }) => `${kind} ${state}`).sort(), ["disk made", "machine made", "network made"]);
     assert.equal((await cluster.client.machine.get(machine)).labels?.[OWNER_LABEL], header.owner);
     await run.cleanup();
     assert.deepEqual(readJournal(path).entries.open(), []);
@@ -134,7 +138,7 @@ describe("recovery", () => {
     await run.capture(machine, "point");
     await runOn(cluster, { runId: "run-2" }).boot("source", DEFAULT_IMAGE, COMMAND);
     const { client } = cluster;
-    const labelled = await client.network.create({ name: "forklab-net", labels: { "forklab-run": "run-1" } });
+    const labelled = await client.network.create({ name: "forklab-source-net", labels: { "forklab-run": "run-1" } });
     const { owner } = readJournal(path).header;
     const unknown = await client.network.create({ name: "somebody-elses", labels: { "forklab-run": "run-1", [OWNER_LABEL]: owner } });
     return { cluster, path, machine, others: [labelled.id, unknown.id] as string[] };
@@ -145,7 +149,7 @@ describe("recovery", () => {
     const before = await inventory(client);
     const journal = await ended(path);
     const plan = await planFor(journal, client);
-    assert.deepEqual(plan.remove.map(({ kind, name }) => `${kind} ${name}`), ["machine forklab-source", "point forklab-point", "disk forklab-source-boot", "network forklab-net"]);
+    assert.deepEqual(plan.remove.map(({ kind, name }) => `${kind} ${name}`), ["machine forklab-source", "point forklab-point", "disk forklab-source-boot", "network forklab-source-net"]);
     assert.ok(plan.remove.some(({ id }) => id === machine.id));
     const reasons = Object.fromEntries(plan.stays.map(({ id, why }) => [id, why]));
     assert.match(reasons[others[0]!]!, /does not carry the mark/);
