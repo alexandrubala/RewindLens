@@ -82,8 +82,14 @@ describe("benchmark --boot pristine", () => {
 
   test("the same command on a SIMULATED cluster: one disk from the image, its own label, nothing left, not live", async (t) => {
     const proof = await madeUpProof(t);
-    const { code, output, path, report, events } = await onSimulated(t, proof, ["--pairs", "2", "--workload", "10", "--parallel", "2"]);
+    const { code, output, path, report, events } = await onSimulated(t, proof, ["--pairs", "2", "--workload", "10", "--parallel", "2", "--memory", "2048"]);
     assert.equal(code, 0, output);
+    // Its machines never had to wait for room, or this would have taken minutes.
+    assert.deepEqual([report.run.live!.machines, report.run.live!.data], [{ cpus: 1, memoryBytes: 2 ** 31, atOnce: 4 }, "synthetic"]);
+    const room = events.find(({ type }) => type === "capacity.checked").data;
+    assert.deepEqual([room.machines, room.workers, room.silent, room.fits], [4, 2, 1, 4]);
+    assert.match(output, /CAPTURED .*data declared to be made up/);
+    assert.equal(events.find(({ type }) => type === "capture.inventory").data.given.length, 6);
     assert.doesNotMatch(output, /canary/);
     assert.match(output, /benchmark on a prepared disk, NOT LIVE/);
     assert.match(output, /Comparison +withheld: these are simulated machines/);

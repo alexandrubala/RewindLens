@@ -55,6 +55,9 @@ test("the exit code tells apart a run that accepts nothing", async (t) => {
   const only = join(await temporary(t), "candidates");
   await cp(join(CANDIDATES, "log-only"), join(only, "log-only"), { recursive: true });
   assert.equal((await forklab(t, "run", "--candidates", only)).code, 1);
+  // Its time is up before the first candidate, and then nothing is accepted.
+  const late = await forklab(t, "run", "--time", "100");
+  assert.deepEqual([late.code, /the run was stopped before it finished/.test(late.stdout + late.stderr)], [3, true]);
 });
 
 test("Ctrl-C stops a hanging run at once, removes its branches, and blames no candidate", async (t) => {

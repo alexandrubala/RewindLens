@@ -60,6 +60,8 @@ export interface RunInfo {
     readonly transport?: "tls" | "loopback" | "private";
     /** Whose data was put on the cluster: declared to be made up, or somebody's own. Earlier reports do not say. */
     readonly data?: "synthetic" | "own";
+    /** What each machine had, and how many there were at most. Earlier reports do not say, and had 1 processor and 1 GiB. */
+    readonly machines?: { readonly cpus: number; readonly memoryBytes: number; readonly atOnce: number };
     /** The separate smoke test that showed RAM carried into forks here. This experiment does not show it itself. */
     readonly memoryProof: { readonly runId: string; readonly digest: string; readonly finishedAt: string };
   };

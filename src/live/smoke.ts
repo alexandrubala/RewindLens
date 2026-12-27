@@ -5,6 +5,7 @@ import type { BlockState, NetState, OciMachine } from "virtax";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
+import { USUAL_SIZE, type Size } from "../providers/virtax/capacity.ts";
 import { problemOf, type CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
@@ -25,7 +26,7 @@ const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  [...["virtax-run", "calls", "guest-exec", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  [...["virtax-run", "calls", "capacity", "guest-exec", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -113,6 +114,8 @@ export interface SmokeBody {
   /** The reference asked for, and the digest the cluster says it booted, or null if it did not say. */
   readonly image: string;
   readonly imageDigest: string | null;
+  /** What each machine had. Evidence of the first kind does not say. */
+  readonly size?: Size;
   /** What was shown, area by area. `memory` is the proof that RAM is carried into forks, and only the checks decide it. */
   readonly proofs: Proofs;
   readonly checks: readonly SmokeCheck[];
@@ -141,6 +144,7 @@ export interface SmokeOptions {
   readonly execTimeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly journal?: Journal;
+  readonly size?: Size;
 }
 
 /** The status of each area, worked out from the checks alone. */
@@ -170,6 +174,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   const { emit } = tape;
   const signal = options.signal === undefined ? tape.signal : AbortSignal.any([options.signal, tape.signal]);
   const { client } = connection;
+  const size = options.size ?? USUAL_SIZE;
   const startedAt = new Date().toISOString();
   const checks: SmokeCheck[] = [];
   const probes: SmokeBody["probes"][number][] = [];
@@ -190,6 +195,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     signal,
     ...(options.journal === undefined ? {} : { journal: options.journal }),
+    size,
     observe: {
       timed,
       image: (resolved) => {
@@ -307,6 +313,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     cluster: { build: connection.build, live: connection.live },
     image,
     imageDigest,
+    size,
     proofs: proofsFrom({ schema: SCHEMA, checks }),
     checks,
     probes,

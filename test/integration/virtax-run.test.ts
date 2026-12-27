@@ -119,3 +119,45 @@ test("nothing calls its memory proven without the image it was proven with", asy
     assert.throws(() => new Made({ client, image: DEFAULT_IMAGE, runId: "r", cluster: "real", memoryProven: true }), /holds for the image it was made with/);
   }
 });
+
+test("a machine is asked for with its size, and one of another size is not used", async (t) => {
+  const { client } = await cluster(t);
+  const asked: object[] = [];
+  const watched = (change: (made: object) => object = (made) => made) =>
+    altered(client, { machine: altered(client.machine, { create: async (options: { cpus?: number; memory?: number }) => {
+      asked.push({ cpus: options.cpus, memory: options.memory });
+      return await client.machine.create(options as never);
+    }, watch: async function* (...given: Parameters<Client["machine"]["watch"]>) {
+      for await (const now of client.machine.watch(...given)) yield change(now);
+    } }) });
+  const options = { runId: "run-9", waitMs: 5000 };
+  const usual = new VirtaxRun({ ...options, client: watched() });
+  const source = await usual.boot("source", DEFAULT_IMAGE, COMMAND);
+  await usual.fork(await usual.capture(source, "p"), "fork");
+  // A fork cannot be given a size. It has that of the point.
+  assert.deepEqual(asked, [{ cpus: 1, memory: 2 ** 30 }, { cpus: undefined, memory: undefined }]);
+  await usual.cleanup();
+
+  const larger = new VirtaxRun({ ...options, client: watched(), size: { cpus: 2, memoryBytes: 2 ** 31 } });
+  assert.deepEqual(await larger.boot("source", DEFAULT_IMAGE, COMMAND).then(({ cpus, memory }) => ({ cpus, memory })), { cpus: 2, memory: 2 ** 31 });
+  await larger.cleanup();
+
+  const other = new VirtaxRun({ ...options, client: watched((made) => ({ ...made, memory: 2 ** 29 })) });
+  await assert.rejects(other.boot("source", DEFAULT_IMAGE, COMMAND), /machine source \(mch_\w+\) has 1 processors and 536870912 bytes of memory, and not 1 and 1073741824/);
+  await other.cleanup();
+  assert.deepEqual(await inventory(client), []);
+});
+
+test("a run never has more machines than it may, and one that is released makes room", async (t) => {
+  const { client } = await cluster(t);
+  const run = new VirtaxRun({ client, runId: "run-9", waitMs: 400, maxMachines: 2 });
+  const point = await run.capture(await run.boot("source", DEFAULT_IMAGE, COMMAND), "p");
+  await run.fork(point, "one");
+  await assert.rejects(run.fork(point, "two"), /two was not made: this run has 2 machines/);
+  assert.equal((await client.machine.list()).length, 2);
+  const [, two] = await Promise.all([run.release("one"), run.fork(point, "two")]);
+  assert.equal(two.name, "forklab-two");
+  assert.equal((await client.machine.list()).length, 2);
+  await run.cleanup();
+  assert.deepEqual(await inventory(client), []);
+});

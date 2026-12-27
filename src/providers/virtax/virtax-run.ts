@@ -3,6 +3,7 @@ import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } f
 import { assertNoSecret } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
+import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
@@ -67,6 +68,10 @@ export interface VirtaxRunOptions {
    * anything else then. Left out where no proof is spoken of, as by the smoke test, which makes it.
    */
   readonly provenDigest?: string | null;
+  /** For every machine that boots. A fork has the size of the machine it was captured from. */
+  readonly size?: Size;
+  /** The most machines this run has at once. One more waits for another to go, up to `waitMs`. */
+  readonly maxMachines?: number;
   /** Values that never go into a machine, whatever they look like. */
   readonly secrets?: readonly string[];
   /** When whatever is left of the run is overdue. It is a label for people and for `recover`: the cluster removes nothing by itself. */
@@ -90,6 +95,8 @@ export class VirtaxRun {
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
   readonly #secrets: readonly string[];
+  readonly #size: Size;
+  readonly #places: Places;
   #unheard: { readonly error: unknown } | undefined;
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
@@ -101,6 +108,8 @@ export class VirtaxRun {
     const { owner } = this.#journal;
     this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }), ...(options.expires === undefined ? {} : { [EXPIRES_LABEL]: options.expires }) };
     this.#secrets = options.secrets ?? [];
+    this.#size = options.size ?? USUAL_SIZE;
+    this.#places = new Places(options.maxMachines ?? Infinity, options.waitMs ?? 120_000);
     this.#waitMs = options.waitMs ?? 120_000;
     this.#teardownMs = options.teardownMs ?? TEARDOWN_MS;
     this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
@@ -122,10 +131,12 @@ export class VirtaxRun {
     this.assertHarmless(`the image reference of machine ${name}`, image);
     const shared = beside === undefined ? undefined : this.#networks.get(beside);
     if (beside !== undefined && shared === undefined) throw new Error(`there is no machine ${beside} to put ${name} beside`);
+    await this.#places.take(name, this.#signal);
     // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
     const onDisk = async () => await this.#imageOn(await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described)), image);
     const [from, network] = await both(onDisk(), shared ?? this.#ownNetwork(name));
-    return await this.#start(name, network, (described) => client.machine.create({ ...described, from, command: [program], args, devices: [this.#net(network)] }));
+    const { cpus, memoryBytes: memory } = this.#size;
+    return await this.#start(name, network, this.#size, (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] }));
   }
 
   /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
@@ -163,13 +174,14 @@ export class VirtaxRun {
     const client = this.#client;
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
+    await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
       const disk = await this.#disk(`${name}-boot`, `${name}.disk-copy`, `${name}.disk.copy`, (described) => client.disk.copy(frozen, described));
       return await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
     };
     const [from, network] = await both(onDisk(), this.#ownNetwork(name));
-    return await this.#start(name, network, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
+    return await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
   }
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
@@ -181,7 +193,9 @@ export class VirtaxRun {
 
   /** Removes everything that carries the run's label, and nothing else. Safe to call twice. */
   async cleanup(): Promise<CleanupReceipt> {
-    return await this.#remove(() => true, () => true);
+    const receipt = await this.#remove(() => true, () => true);
+    if (receipt.left.length === 0) this.#places.free();
+    return receipt;
   }
 
   /** Removes what was made for the machine of this name, also when making it failed halfway or gave no answer. */
@@ -190,7 +204,9 @@ export class VirtaxRun {
     this.#networks.delete(name);
     // The disk that a point froze may have the name of the one it was made from.
     const about = (kind: Kind, name: string | undefined) => made[kind] !== undefined && name === made[kind];
-    return await this.#remove((kind, thing) => about(kind, thing.name) && thing.frozen !== true, ({ kind, name }) => about(kind, name));
+    const receipt = await this.#remove((kind, thing) => about(kind, thing.name) && thing.frozen !== true, ({ kind, name }) => about(kind, name));
+    if (receipt.left.length === 0) this.#places.free(name);
+    return receipt;
   }
 
   /**
@@ -269,12 +285,15 @@ export class VirtaxRun {
     return from;
   }
 
-  async #start(name: string, network: Network, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
+  async #start(name: string, network: Network, size: Size, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
     return await this.#timed(`${name}.start`, async () => {
       const made = await this.#make("machine", name, `${name}.machine.create`, create);
       assertCutOff(made, network, name);
       const running = await this.#untilRunning(made, name);
       assertCutOff(running, network, name);
+      if (running.cpus !== size.cpus || running.memory !== size.memoryBytes) {
+        throw new Error(`machine ${name} (${running.id}) has ${running.cpus} processors and ${running.memory} bytes of memory, and not ${size.cpus} and ${size.memoryBytes}`);
+      }
       return running;
     });
   }

@@ -21,13 +21,16 @@ const OPTIONS = {
   reviewed: { type: "string" },
   confirm: { type: "string" },
   "own-data": { type: "boolean" },
+  cpus: { type: "string" },
+  memory: { type: "string" },
   live: { type: "boolean" },
   json: { type: "boolean" },
 } as const;
 
 export type Option = keyof typeof OPTIONS;
 
-const CLUSTER = ["provider", "proof", "image", "wait", "own-data"] as const;
+const SIZE = ["cpus", "memory"] as const;
+const CLUSTER = ["provider", "proof", "image", "wait", "own-data", ...SIZE] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
 const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, live: false, json: false };
@@ -37,11 +40,11 @@ const TAKES = {
   diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "json"],
   reproduce: [...RECORDED, ...CLUSTER, "timeout", "json"],
   benchmark: [...RECORDED, "pairs", "boot", "workload", ...CLUSTER, "parallel", "timeout", "json"],
-  run: ["candidates", ...CLUSTER, "parallel", "timeout", "json"],
+  run: ["candidates", "time", ...CLUSTER, "parallel", "timeout", "json"],
   verify: ["parallel", "candidates", "timeout"],
   view: [],
   publish: ["reviewed"],
-  smoke: ["live", "image", "wait", "timeout", "json"],
+  smoke: ["live", "image", "wait", ...SIZE, "timeout", "json"],
   leftovers: ["provider"],
   recover: ["confirm"],
   stored: [],

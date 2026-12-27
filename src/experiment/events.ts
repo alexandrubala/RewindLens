@@ -10,6 +10,7 @@ import type { Sample } from "../benchmark/sample.ts";
 import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
 import type { Reduction } from "../causal/search.ts";
 import type { Failure } from "../causal/trace.ts";
+import type { Room } from "../providers/virtax/capacity.ts";
 import type { ResolvedImage, Resource, Timing } from "../providers/virtax/virtax-run.ts";
 
 /** What each event type carries. Adding a type here is all it takes to emit it. */
@@ -30,6 +31,8 @@ export interface EventData {
   "run.failed": { message: string };
   /** From Virtax only: what was made on the cluster, how long it took, and why a machine is not running yet. */
   "capture.inventory": Inventory;
+  /** What the workers said of themselves before anything was made. */
+  "capacity.checked": Room;
   "resource.created": Resource & { label: string };
   "operation.timed": Timing;
   "image.resolved": ResolvedImage;

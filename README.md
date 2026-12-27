@@ -540,6 +540,15 @@ node src/cli.ts diagnose --provider virtax --proof .forklab/live/<run>/smoke.jso
 It needs room for the source, one fork that is left alone, and as many more as `--parallel` says, 4 at most. Every replay
 forks and removes one machine. Without `--exact` that is a few dozen in all.
 
+Each machine that boots is asked for with 1 processor and 1 GiB of memory, or what `--cpus` and `--memory` say, and a fork has the
+size of its source. The report names the size and the most machines at once. A run never has more than that: one more waits until
+another is gone, for as long as `--wait` allows. Before anything is made, the workers are asked what they have. A run is refused
+where not even one machine would fit, and warned with `TIGHT` where not all would, or where their disks could fill the pool.
+
+**That is no quota.** The cluster offers no call that reserves room, so the figures are those of one moment, other users and other
+runs of yours are not counted, and the cluster decides in the end. By the vendor's documents a fork can take up to twice its memory
+on its worker. The limits on a run itself are `--time`, `--budget` for replays, and `--timeout` for one command.
+
 The proof has to be whole, live, passed in every check with nothing left behind, and made within the last 24 hours, through
 the same `VIRTAX_API`, on the same cluster build, with the same image, SDK and capture code. All of that is checked before
 anything is made. The capture code has changed since the recorded runs, so a proof made with an earlier commit is refused.

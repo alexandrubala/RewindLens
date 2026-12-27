@@ -40,6 +40,7 @@ import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers
 import { MockLab } from "./providers/mock/mock-lab.ts";
 import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
+import { SIZES, USUAL_SIZE, type Room, type Size } from "./providers/virtax/capacity.ts";
 import type { Journal } from "./providers/virtax/journal.ts";
 import type { VirtaxLabOptions } from "./providers/virtax/virtax-lab.ts";
 import { checkoutSubject } from "./subjects/checkout.ts";
@@ -82,7 +83,8 @@ Options for diagnose, reproduce and benchmark
                         real unless it says "synthetic": true
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
   --time <ms>           longest time for all of it (default 600000). When it is up nothing new is begun, what runs is let
-                        finish, and everything is removed. A benchmark looks at it before each pair
+                        finish, and everything is removed. A benchmark looks at it before each pair.
+                        For run too, which on a cluster also leaves the commands that are still going
 
 Options for diagnose
   --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events
@@ -111,6 +113,8 @@ Options for leftovers
 Options for all that run something
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
+  --cpus <n>            with a cluster: processors of each machine that boots, 1 to ${SIZES.cpus.most} (default 1). A fork has those of the source
+  --memory <MiB>        with a cluster: its memory, ${SIZES.memoryMiB.least} to ${SIZES.memoryMiB.most} (default 1024)
   --image <reference>   with container: an image that is already here. With a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
                         (default ${DEFAULT_IMAGE}).
                         ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
@@ -134,6 +138,7 @@ Exit codes
 interface RunOptions {
   readonly candidates: string;
   readonly parallel: number;
+  readonly maxMs: number;
   readonly timeoutMs: number;
   readonly json: boolean;
 }
@@ -142,6 +147,8 @@ interface Opened<Made> {
   readonly provider: Made;
   /** What a snapshot of this run holds, where one is made on a cluster. */
   readonly inventory?: Inventory;
+  /** What its workers said of themselves. */
+  readonly room?: Room;
   readonly live?: NonNullable<RunInfo["live"]>;
   /** Asked at the end, since a cluster says what a reference stood for only when it makes a machine. */
   readonly image?: () => NonNullable<RunInfo["image"]>;
@@ -196,6 +203,7 @@ async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
     const directory = join(DATA, kind, runId);
     return await inDirectory(directory, () => opened.close?.(), async (log) => {
       stream = eventStream({ runId, provider: opened.provider.info }, [(event) => log.sink(clean(event)), ...(json ? [toStdout] : [])]);
+      if (opened.room !== undefined) stream("capacity.checked", opened.room);
       if (opened.inventory !== undefined) stream("capture.inventory", opened.inventory);
       return { report: await work(opened, { runId, signal, emit: stream }, directory), directory };
     });
@@ -241,7 +249,8 @@ async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{
   const subject = await checkoutSubject();
   const started = new Date();
   const { report, directory } = await recorded("runs", open, options.json, async ({ provider, live }, { runId, emit, signal }, into) => {
-    const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal });
+    const inTime = AbortSignal.any([signal, AbortSignal.timeout(options.maxMs)]);
+    const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal: inTime });
     const sealed = seal(clean(body), infoOf(runId, started, options.parallel, live));
     return { report: sealed, cleanup, ...(await save(into, [{ label: "Report", name: "report.json", text: jsonOf(sealed) }])) };
   });
@@ -253,7 +262,7 @@ const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await M
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
   try {
-    const [connection, proof, smoke, provider, lab, pristine, journal, recovery] = await Promise.all([
+    const [connection, proof, smoke, provider, lab, pristine, journal, recovery, calls, capacity] = await Promise.all([
       import("./live/connection.ts"),
       import("./live/proof.ts"),
       import("./live/smoke.ts"),
@@ -262,9 +271,11 @@ async function loadLive() {
       import("./providers/virtax/pristine-disk.ts"),
       import("./providers/virtax/journal.ts"),
       import("./providers/virtax/recovery.ts"),
+      import("./providers/virtax/calls.ts"),
+      import("./providers/virtax/capacity.ts"),
     ]);
     const { RUN_LABEL } = await import("./providers/virtax/virtax-run.ts");
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, RUN_LABEL };
+    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, ...calls, ...capacity, RUN_LABEL };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
@@ -287,12 +298,19 @@ function endJournal(journal: Journal, runId: string): void {
  * Opens the way to a cluster only for a run that a passed smoke test vouches for. Everything that can be refused
  * without the cluster is refused before a connection is made.
  */
+interface Asked {
+  readonly proof: string | undefined;
+  readonly image: string;
+  readonly waitMs: number;
+  readonly contents: Contents;
+  readonly ownAllowed: boolean;
+  readonly size: Size;
+  /** The most machines that this run has at once. */
+  readonly machines: number;
+}
+
 async function openVirtax<Made>(
-  proofPath: string | undefined,
-  image: string,
-  waitMs: number,
-  contents: Contents,
-  ownAllowed: boolean,
+  { proof: proofPath, image, waitMs, contents, ownAllowed, size, machines }: Asked,
   make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
@@ -314,10 +332,15 @@ async function openVirtax<Made>(
     try {
       live.sameBuild(proof, build);
       const kept = (journal = await openJournal(live, runId, { apiSha256: settings.apiSha256, build }));
+      const room = await live.roomFor(client, new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal }), size, machines);
+      if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
       announce(build, runId);
+      if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       warn(formatInventory(inventory));
       const provider = make(live, {
         secrets: [settings.apiKey],
+        size,
+        maxMachines: machines,
         expires: inventory.expires,
         client,
         cluster: "real",
@@ -341,7 +364,8 @@ async function openVirtax<Made>(
       return {
         provider,
         inventory,
-        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
+        room,
+        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
         image: () => ({ reference: image, digest }),
         close: async () => {
           endJournal(kept, runId);
@@ -359,7 +383,7 @@ async function openVirtax<Made>(
 async function run(args: string[]): Promise<number> {
   const { values } = parseOptions("run", args);
   const options = runOptions(values);
-  const open = await opener<ForkProvider>(values, null, () => contentsOfRun(options.candidates), openMock, (live, made) => new live.VirtaxProvider(made));
+  const open = await opener<ForkProvider>(values, null, () => contentsOfRun(options.candidates), openMock, (live, made) => new live.VirtaxProvider(made), options.parallel + 1);
   const { report, cleanup, directory, saved, whole } = await execute(options, open);
   print(values.json, [formatReport(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(cleanup)) return EXIT.leftovers;
@@ -398,9 +422,12 @@ async function openContainerLab(incident: Incident, image = LOCAL_GUEST_IMAGE): 
   };
 }
 
-async function openLab(values: Values, incident: Incident, trace: Trace): Promise<Open<Lab>> {
-  if (values.provider !== "container") return await opener(values, incident, async () => contentsOf(incident, trace), async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made));
-  onlyForCluster(values, ["proof", "wait", "own-data"]);
+/** What a diagnosis has besides the branches at work: the source, and one that is left alone. */
+const BESIDE = 2;
+
+async function openLab(values: Values, incident: Incident, trace: Trace, concurrency: number): Promise<Open<Lab>> {
+  if (values.provider !== "container") return await opener(values, incident, async () => contentsOf(incident, trace), async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made), concurrency + BESIDE);
+  onlyForCluster(values, ["proof", "wait", "own-data", "cpus", "memory"]);
   return await openContainerLab(incident, values.image);
 }
 
@@ -416,7 +443,7 @@ async function reproduceCommand(args: string[]): Promise<number> {
     exact: false,
     json: values.json,
   };
-  const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident, trace));
+  const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident, trace, settings.concurrency));
   print(values.json, [formatReproduction(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
   if (!whole) return EXIT.inconclusive;
@@ -436,7 +463,7 @@ async function diagnoseCommand(args: string[]): Promise<number> {
     exact: values.exact,
     json: values.json,
   };
-  const open = await openLab(values, incident, trace);
+  const open = await openLab(values, incident, trace, settings.concurrency);
   const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, open);
   print(values.json, [formatDiagnosis(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
@@ -466,7 +493,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     const open: LabSource["open"] = (timed) =>
       new live.VirtaxLab({ ...made, observe: { ...made.observe, timed: (timing) => (timed?.(timing), made.observe?.timed?.(timing)) } });
     return { info, forks, open };
-  });
+  }, limits.parallel + BESIDE);
   const started = new Date();
   const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live }, { runId, emit, signal }, into) => {
     const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, ...limits });
@@ -483,7 +510,7 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
     const label = `forklab-run=${live.pristineRunId(made.runId)}`;
     warn(`The prepared disk has a label of its own: ${label}`);
     return new live.PristineDisk({ lab: made, created: (resource) => emit("resource.created", { ...resource, label }) });
-  });
+  }, limits.parallel + BESIDE);
   const started = new Date();
   const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {
     const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, ...limits });
@@ -548,10 +575,15 @@ async function contentsOfRun(directory: string): Promise<Contents> {
 }
 
 /** On this computer there is no machine to wait for, and nothing that a proof could vouch for. */
-function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image" | "own-data")[]): void {
+function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image" | "own-data" | "cpus" | "memory")[]): void {
   const odd = options.find((option) => values[option] !== undefined && values[option] !== false);
   if (odd !== undefined) throw new UsageError(`--${odd} goes with --provider virtax`);
 }
+
+const sizeFrom = ({ cpus, memory }: Values): Size => ({
+  cpus: wholeNumber("--cpus", cpus ?? String(USUAL_SIZE.cpus), SIZES.cpus.least, SIZES.cpus.most),
+  memoryBytes: wholeNumber("--memory", memory ?? String(USUAL_SIZE.memoryBytes / 2 ** 20), SIZES.memoryMiB.least, SIZES.memoryMiB.most) * 2 ** 20,
+});
 
 /** Opens MOCK, or a cluster that a smoke test vouches for. There is no third way. */
 async function opener<Made>(
@@ -560,7 +592,9 @@ async function opener<Made>(
   /** What would go into the machines of a cluster. Asked for only where there is one. */
   contents: () => Promise<Contents>,
   mock: Open<Made>,
-  make: Parameters<typeof openVirtax<Made>>[5],
+  make: Parameters<typeof openVirtax<Made>>[1],
+  /** The most machines there are at once. */
+  machines: number,
 ): Promise<Open<Made>> {
   const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   if (values.provider === "virtax") {
@@ -568,11 +602,12 @@ async function opener<Made>(
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
       throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
     }
-    return await openVirtax(values.proof, values.image ?? DEFAULT_IMAGE, waitMs, await contents(), values["own-data"], (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
+    const asked = { proof: values.proof, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], size: sizeFrom(values), machines };
+    return await openVirtax(asked, (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
-  onlyForCluster(values, ["proof", "wait", "image", "own-data"]);
+  onlyForCluster(values, ["proof", "wait", "image", "own-data", "cpus", "memory"]);
   return mock;
 }
 
@@ -581,6 +616,7 @@ async function smoke(args: string[]): Promise<number> {
   if (!values.live) throw new UsageError("this makes five microVMs on the cluster at VIRTAX_API, and removes them. Add --live to do so");
   const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   const execTimeoutMs = wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000);
+  const size = sizeFrom(values);
   const settings = clusterSettings();
   const live = await loadLive();
   const runId = newRunId();
@@ -593,11 +629,15 @@ async function smoke(args: string[]): Promise<number> {
       await connection.client.close();
     };
     return await inDirectory(directory, close, async (log) => {
+      const room = await live.roomFor(connection.client, new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal }), size, 5);
+      if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
       journal = await openJournal(live, runId, connection);
       announce(connection.build, runId);
+      if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
-      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal, journal })));
+      emit("capacity.checked", room);
+      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal, journal, size })));
       const tape = onTape(emit);
       tape.emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
       const lost = tape.problem();
@@ -832,6 +872,7 @@ function runOptions(values: Values): RunOptions {
   return {
     candidates: resolve(values.candidates ?? OWN_CANDIDATES),
     parallel: wholeNumber("--parallel", values.parallel ?? "2", 1, 16),
+    maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
     timeoutMs: wholeNumber("--timeout", values.timeout ?? "10000", 100, 600_000),
     json: values.json,
   };
