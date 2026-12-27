@@ -8,48 +8,88 @@ An agent that reads a log sees what came before a failure. It does not see what 
 is charged twice, and the recording holds a duplicate payment notice, the usual suspect. Replayed without it, the customer
 is still charged twice. Three other events are what it takes.
 
-> **Verified on real Virtax:** memory, disk, isolation and egress smoke checks passed on a dedicated Linux host.
-> Checkout was reduced from 13 events to an exact 3-event witness; inventory from 12 to a 4-event 1-minimal witness.
-> Both incidents are synthetic. Each replay resumed a captured process on a real microVM. The benchmark is a separate
-> measurement: after two inconclusive attempts, a complete live comparison at 1,000,000 journal entries matched all 90
-> replays; fork median 67.901 s versus restart median 185.993 s (2.74× restart/fork, 5 of 5 pairs).
-> These figures apply to this trace, configuration and host only. The local **MOCK** provider reconstructs state and is not evidence of captured RAM or live speed.
+<!-- evidence:summary -->
+> **Recorded on real Virtax on 26 December 2026, by earlier versions of this code.** The checks of memory, disk, isolation and
+> egress passed. `checkout` went from 13 events to exactly 3, `inventory` from 12 to 4 (1-minimal), and `orders`, on a real
+> PostgreSQL, from 14 to exactly 3, where 104/104 forks had all 17 marks of the captured moment.
+> Starting again took 2.74× as long as forking when every start made its disk from the image, and 1.79× as long
+> when both arms copied a disk that was prepared once. These are two comparisons with different opponents, each of one trace on
+> one host. They are no promise for other work. All incidents are synthetic. What has changed in the code since has not run on a
+> cluster yet. The local **MOCK** provider builds state anew, and is no evidence of captured memory or of speed.
+<!-- /evidence:summary -->
 
 **[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — challenge the recorded event selections, inspect counterfactuals and candidate repairs, and compare the five measured benchmark pairs. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
 
 [Watch the 2:36 hackathon demo (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v2/rewindlens-demo-v2.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v2)
 
-## Verified on real Virtax — 26 December 2026
+## Recorded on real Virtax — 26 December 2026
 
-The incidents are **synthetic, deliberately constructed fixtures**, not production incidents or customer traffic. The microVMs and the in-flight RAM snapshots are real (Virtax 0.1.21, build `8c7846ee18fee6db`, Linux x86-64 on a dedicated 4-core/8-thread Xeon E5-1410 v2 host, 96 GB provisioned RAM, HDD). The smoke test ran at commit `2a8493e`; both diagnoses ran at `0ccf295`.
+The incidents are **synthetic, deliberately constructed fixtures**, not production incidents or customer traffic. The microVMs and the in-flight RAM snapshots are real: Virtax 0.1.21 on a dedicated 4-core Linux x86-64 host with hard disks.
 
-| Run | Evidence | Result | Replay count | Wall time | Resources left |
-|---|---|---|---:|---:|---:|
-| Memory/disk/egress smoke | `20261226T130609Z-d461a94f` | All four checks passed | — | — | 0 |
-| Checkout, double payment | `20261226T130742Z-415ba209` | 13 → 3; global minimum for this ordered trace, dependencies and seed. All 40 shorter admissible selections tried. | 99 | 222.932 s | 0 |
-| Inventory, oversell | `20261226T131741Z-ed130948` | 12 → 4; 1-minimal (each deletion tried twice). | 79 | 181.596 s | 0 |
-| Inventory, exact budget control | `20261226T131150Z-62eb37d6` | Budget exhausted at 200; no global minimum claimed. The 4-event witness remained 1-minimal. | 200 | — | 0 |
+<!-- evidence:runs -->
+Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in
+[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Three versions made them,
+**and none of them is the code beside this file**, which has not run on a cluster yet:
 
-All reported resource cleanup counts were independently read back through the Virtax API by run label. Checkout: 204 created resources removed; inventory completed: 164 removed; inventory budget control: 406 removed; smoke: 8 removed. All 8 smoke resources and all diagnosis resources were isolated test resources, not infrastructure resources.
+- **A**, before the guest was hardened: `2a8493e` to `f8bc151`
+- **B**, the comparison on a prepared disk: `56698dd`
+- **C**, the hardened guest: `b1ebe39`
+
+| Diagnosis | Version | Run | Result | Replays | Time | Cleanup |
+| - | - | - | - | -: | -: | - |
+| checkout | A `0ccf295` | `20261226T130742Z-415ba209` | 13 → 3, the global minimum for this trace: all 40 shorter selections that can happen were replayed | 99 | 222.932 s | 204 removed, 0 left |
+| inventory | A `0ccf295` | `20261226T131741Z-ed130948` | 12 → 4, 1-minimal: without any one of them it is gone. Whether something shorter would do is not known | 79 | 181.596 s | 164 removed, 0 left |
+| inventory | A `0ccf295` | `20261226T131150Z-62eb37d6` | Inconclusive: the budget of 200 was used up. 12 → 4, 1-minimal, and no global minimum claimed | 200 | 333.132 s | 406 removed, 0 left |
+| orders | A `f8bc151` | `20261226T221213Z-dd7c11ed` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 316.033 s | 230 removed, 0 left |
+| orders | C `b1ebe39` | `20261226T230549Z-d7f1d434` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 101.872 s | 14 removed, 0 left |
+| orders | C `b1ebe39` | `20261226T231155Z-2dbeb6c3` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 332.053 s | 230 removed, 0 left |
+
+| Smoke test | Version | Run | Result | Cleanup |
+| - | - | - | - | - |
+| node | A `2a8493e` | `20261226T130609Z-d461a94f` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
+| node, from AWS's mirror | A `a64f117` | `20261226T143954Z-f6cf7113` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
+| the PostgreSQL guest | A `f8bc151` | `20261226T215429Z-535a7c03` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
+| the PostgreSQL guest | C `b1ebe39` | `20261226T230353Z-11c9b581` | memory, disk, isolation and egress: 18/18 checks passed | 8 removed, 0 left |
+
+### Forking against starting again
+
+Both comparisons replay the same selections of `payouts` in both arms, with a journal of 1,000,000 entries to warm up on and 2 replays at once.
+They differ in what a start costs, so **neither figure may be read as the other**.
+
+| | Every start makes its disk from the image | Both arms copy a disk that was prepared once |
+| - | -: | -: |
+| Version, run | A `a64f117`, `20261226T144108Z-eea9dd6f` | B `56698dd`, `20261226T223006Z-07c382ad` |
+| Replays as the diagnosis had them | 90/90 | 108/108 |
+| Median of the fork arm | 67.901 s | 41.299 s |
+| Median of the restart arm | 185.993 s | 74.837 s |
+| **Median of the ratios of the pairs** | **2.74×** | **1.79×** |
+| Ratio of the two medians | 2.74× | 1.81× |
+| With the preparing charged in full to each arm | – | 1.60× |
+| Pairs in which forking was faster | 5/5 | 6/6 |
+| Cleanup | 282 removed, 0 left | 325 removed, 0 left |
+
+Preparing the disk took 82.745 s, and removing it 0.187 s. Both are in the time of neither arm, and charged in full to each in the
+line that says so: 6.096 s for a replay by a fork, and 9.737 s by a restart.
+
+All attempts, those without an answer included:
+
+| Benchmark | Version | Configuration | Outcome | Cleanup |
+| - | - | - | - | - |
+| `20261226T134519Z-3987888b` | A `a64f117` | 20,000 entries, 1 pair, 4 at once, disk made from the image for every start | 18/18 replays matched. One pair, so nothing is compared | 116 removed, 0 left |
+| `20261226T134955Z-194f55ec` | A `a64f117` | 0 and 1,000,000 entries, 5 pairs, 4 at once, disk made from the image for every start | Inconclusive: 166/171 replays as the diagnosis had them. No claim about speed | 559 removed, 0 left |
+| `20261226T142744Z-62a5c95b` | A `a64f117` | 5 pairs, 2 at once, disk made from the image for every start | Inconclusive before the first sample. No claim about speed | 2 removed, 0 left |
+| `20261226T144108Z-eea9dd6f` | A `a64f117` | 1,000,000 entries, 5 pairs, 2 at once, disk made from the image for every start | 90/90 replays matched. Medians 67.901 s and 185.993 s; fork faster in 5/5 pairs | 282 removed, 0 left |
+| `20261226T221918Z-4b353f9a` | B `56698dd` | 20,000 entries, 1 pair, 2 at once, disk prepared once, and copied for both arms | 18/18 replays matched. One pair, so nothing is compared | 115 removed, 0 left |
+| `20261226T223006Z-07c382ad` | B `56698dd` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 41.299 s and 74.837 s; fork faster in 6/6 pairs | 325 removed, 0 left |
+<!-- /evidence:runs -->
+
+Each run asked the cluster again at its end for what carries its label, and found nothing. For the runs up to `a64f117` this was read back by hand as well. All of it was test resources of these runs.
 
 Checkout's correct fixture reuses the unknown reference. It passed the witness, full recording, ordinary business and fresh-start checks. An apparently correct repair passed the full recording but failed the witness; another passed fresh-start tests but failed the captured state. Deduplicating by amount broke legitimate orders. Inventory's correct fixture checks available units on write; dropping late refreshes passed fresh-start tests but failed the captured state; refusing during refresh introduced a regression.
 
-The benchmark is a separate measurement with identical selections, seeds, oracle and warm-up for both arms. The smoke's two fork-to-answer samples (1.7409 s and 1.2064 s) are individual observations, not median or benchmark claims.
+In every benchmark each answer must match the diagnosis before it, and one failure withholds the comparison. An arm measures all of it: making the machines, warming up, replaying and removing. The first four benchmarks were tried in this order: a pilot, an attempt in which commands of both arms ran into their time limit, one that ended when Docker Hub limited anonymous pulls, and the complete one, with the Docker Official Image from AWS ECR Public. The attempts without an answer were kept and not filtered out. None of this is a universal claim about speed, nor one about production.
 
-### Live benchmark verification
-
-All benchmark runs used source commit `a64f117`. Nine selections were replayed per arm. Every measured answer must match the diagnosis; a failure withholds the comparison. The first three runs used Docker Hub; the successful comparison used the Docker Official Image from AWS ECR Public, separately smoke-tested on the same host and cluster.
-
-| Run | Configuration | Outcome | Cleanup |
-|---|---|---|---|
-| `20261226T134519Z-3987888b` | 20,000 journal entries, one pair, parallel 4 | All 18 replays matched; 51.221 s fork arm and 104.230 s restart arm (single samples, no comparative conclusion) | 116 removed, 0 left |
-| `20261226T134955Z-194f55ec` | 0 and 1,000,000 entries, five pairs per workload, parallel 4 | Inconclusive: timeouts in both arms of the last 1,000,000-entry pair; no speed claim | 0 left |
-| `20261226T142744Z-62a5c95b` | 1,000,000 entries, five pairs planned, parallel 2 | Inconclusive before samples: Docker Hub anonymous pull rate limit prevented source image provisioning | 2 removed, 0 left |
-| `20261226T144108Z-eea9dd6f` | **1,000,000 entries, five pairs, parallel 2**, AWS ECR official Node 22 Alpine image | **90/90 matching replays; median fork 67.901 s, restart 185.993 s; restart/fork 2.74×; fork faster in 5/5 pairs** | 282 removed, 0 left |
-
-The alternate registry smoke test `20261226T143954Z-f6cf7113` passed memory, disk, isolation and egress; 8 resources removed, 0 left. All benchmark report digests and figures recomputed from recorded samples were checked independently. The resources carrying these run labels were independently read back as empty. Worker logs explicitly confirmed Docker Hub anonymous pull limiting in the second inconclusive attempt. Each arm measures end-to-end provisioning, warm-up, replay, and cleanup, including image-disk creation for fresh boots. The result is confined to this trace, host, image and concurrency; it is not a universal or production speed claim. The first inconclusive reports were retained, not filtered into the successful repeat.
-
-Reproduce the successful configuration with a separately verified smoke report for this image:
+The first comparison again, with a smoke report for the same image:
 
 ```bash
 node src/cli.ts smoke --live --image public.ecr.aws/docker/library/node:22-alpine
@@ -58,7 +98,7 @@ node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/librar
 
 ## Demo
 
-The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its public projection can be rebuilt with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included. The full test suite, including 18 new tests for the projection and recorded-result lookup, passed 197/197.
+The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its public projection can be rebuilt with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included.
 
 Needs Node 22.24.0 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
 
@@ -326,8 +366,8 @@ keeps while it replays. The fork arm has a source machine standing by, and the r
 node src/cli.ts benchmark --boot pristine --workload 20000 --pairs 5
 ```
 
-> **Not run on Virtax yet, so there are no figures.** MOCK has no disks, and says so. The live result above is of the original
-> mode and is not a result of this one.
+> **The figures of this mode are in [the second column above](#forking-against-starting-again).** They were made by an earlier
+> version of the code. MOCK has no disks, and says so.
 
 It has a report of its own kind, which `verify` works out again. What it needs, the commands for a cluster and its limits are in
 [guides/prepared-disk-benchmark.md](guides/prepared-disk-benchmark.md).
@@ -344,10 +384,9 @@ request is unanswered, the transaction is open, the number is read and nothing i
 point. Another customer buys the last vase, the held order goes on and writes back what it had worked out, and three
 vases are sold.
 
-> **This version has not been run on Virtax yet.** What follows is from local containers of the same machine image. PostgreSQL is
-> real there, and no memory is captured: every branch is a new container led to the same state. The report says so, and calls
-> itself not live. The version before it, whose application and agent were one user, was
-> [diagnosed on Virtax](guides/postgres-guest.md) on 26 December 2026.
+> **What follows is what local containers of the same machine image show.** PostgreSQL is real there, and no memory is captured:
+> every branch is a new container led to the same state. The report says so, and calls itself not live. An earlier version of
+> this code was [diagnosed on Virtax](guides/postgres-guest.md) on 26 December 2026, with the same result. This version was not yet.
 
 ```bash
 npm run demo:postgres
@@ -420,7 +459,7 @@ uname -r && ls -l /dev/kvm && grep -m1 "address sizes" /proc/cpuinfo
 On x86-64, look for **more than 36 bits physical**. This is not in the vendor's documentation. It was found while setting
 up this project: on an Ivy Bridge Xeon, KVM refused a guest-physical region of 68 GiB, and 36 bits reach 64 GiB. A machine
 that cannot start makes the smoke test fail with the cluster's own reason. On a replacement Xeon E5 host with 46 physical
-address bits, all four live smoke checks and both diagnoses above passed. The original 36-bit host was not used for these results.
+address bits, the live smoke tests and the diagnoses above passed. The original 36-bit host was not used for these results.
 
 ### 2. Install RewindLens there
 

@@ -113,7 +113,7 @@ describe("what gets out of a report", () => {
     const projection = project(theirs);
     const text = asFile(projection);
     for (const secret of [ADDRESS, ADDRESS.slice(0, 12), ...Object.values(PLANTED), "smuggled", "made-up-build", "v22.0.0"]) assert.ok(!text.includes(secret), "a private value got out");
-    const secrets = privateValues(theirs);
+    const secrets = privateValues(Object.values(theirs));
     assert.ok([ADDRESS, ...Object.values(PLANTED)].every((each) => secrets.has(each)));
     assertPublic("the test", text, projection, theirs);
   });
@@ -178,7 +178,7 @@ describe("what gets out of a report", () => {
     assertPublic("a file", `v 0.1.21 ${projection.incidents[0]!.origin.sourceDigest} ${LINKS[0]}`, projection, sources);
     const without = copy(sources);
     delete without.checkout.run.live;
-    assert.throws(() => privateValues(without), /does not hold the private field/);
+    assert.throws(() => privateValues(Object.values(without)), /does not hold the private field/);
   });
 
   test("no text can leave its block of data", () => {

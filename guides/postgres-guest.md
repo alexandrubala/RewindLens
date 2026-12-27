@@ -3,10 +3,22 @@
 The incident `orders` needs PostgreSQL beside Node in its machines. This is how the image is made, what a Virtax cluster needs
 to use it, and the order in which to show it there.
 
-**State of 27 December 2026: built for x86-64 and arm64, scanned, and run in local containers on arm64. This version has not
-been run on Virtax and is not published.** The version before it was, on 26 December: `orders` was diagnosed there, and 104 of 104
-forks had all 17 marks of the captured moment. In that one the application, PostgreSQL and the agent were a single user, and it does
-not work with the agent in this repository any more.
+<!-- evidence:guest -->
+**Version C (`b1ebe39`) ran on Virtax on 26 December 2026**, in the published image for x86-64:
+
+```text
+ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5
+```
+
+Its smoke test passed (`20261226T230353Z-11c9b581`), `reproduce` found the captured moment clean and the failure from it, each 2 times
+(`20261226T230549Z-d7f1d434`), and `orders` was diagnosed (`20261226T231155Z-2dbeb6c3`): 14 events to exactly 3, with all 70 shorter
+selections that can happen replayed. 104/104 forks had all 17 marks of the captured moment. 112 replays, 230 resources removed, 0 left.
+
+**Trivy 0.77.0 knew of nothing in that image on 2026-12-26**, in 45 packages of Alpine and 15 of npm. That is no proof that it has no holes.
+
+The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent in this repository has changed since, and
+has not run on a cluster yet. The image has not: the agent comes in with the machine's command.
+<!-- /evidence:guest -->
 
 ## What is in it
 
@@ -18,7 +30,6 @@ the machine's command, so a change to either needs no new image.
 | Docker Official Image `postgres:17-alpine` | PostgreSQL 17.12 | digest `sha256:84962f84…db325` |
 | `node` from the Official Image `node:22-alpine` | Node 22.24.0 | digest `sha256:83d923b3…96400` |
 | `pg` and what it needs | 8.23.1 | `package-lock.json`, no install scripts |
-
 | `busybox`, `busybox-binsh`, `ssl_client` | 1.38.0-r13, in place of r9 | SHA-256 of each package, and Alpine's signature |
 | `krb5-libs` | 1.22.5-r0, in place of 1.22.4-r0 | the same |
 
@@ -37,7 +48,7 @@ Trivy 0.77.0 with its database of 26 December 2026, 19:10 UTC, on the image as i
 
 | | Findings | Distinct | Critical | High |
 | - | - | - | - | - |
-| Before: the published image, x86-64 | 79 | 71 | 1 | 30 |
+| Before: the image that was published first, x86-64 | 79 | 71 | 1 | 30 |
 | Now: x86-64, `sha256:ad0e3ff2…8762ae` | 0 | 0 | 0 | 0 |
 | Now: arm64, `sha256:34a7cb30…d19644` | 0 | 0 | 0 | 0 |
 
@@ -110,7 +121,7 @@ id. The build needs a Docker that knows `ADD --checksum` and `RUN --network`, an
 | Kernel | **System V shared memory** (`CONFIG_SYSVIPC`). PostgreSQL takes one segment of 56 bytes. `/dev/shm` is not needed. The machines had it on 26 December, when PostgreSQL started there. Without it the first command says `could not create shared memory segment` |
 | Rights | The command starts as root, which is what Virtax does with an image that names no user. It needs `CHOWN`, `SETGID` and `SETUID`, and gives all of it up once the application is started |
 | Network | None but loopback |
-| Command | 47 KB, the longest argument 35 KB. The version before had 36 KB, and the cluster took that. 47 KB has not been tried |
+| Command | 47 KB, the longest argument 35 KB. The cluster took 47 KB in version C |
 
 ## Show it on the cluster
 

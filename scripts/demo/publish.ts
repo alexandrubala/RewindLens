@@ -40,25 +40,28 @@ export function projectionIn(page: string): Projection {
 
 /**
  * Refuses a text with anything in it that has no place in public. It says what kind of thing it found and never the thing
- * itself, and it looks for the private values of the very reports it came from when it is given them.
+ * itself. `digests` are the ones that may be there, and `secrets` the private values of the very reports it came from.
  */
-export function assertPublic(name: string, text: string, projection: Projection, sources?: Sources): void {
+export function refuseUnfit(name: string, text: string, { digests, secrets }: { readonly digests: ReadonlySet<string>; readonly secrets: ReadonlySet<string> }): void {
   const refuse = (what: string): never => {
     throw new Refused(`${name} would hold ${what}, so nothing was written`);
   };
   for (const [what, form] of NOT_PUBLIC) if (form.test(text)) refuse(what);
-  const digests = new Set([...projection.incidents.map(({ origin }) => origin.sourceDigest), projection.smoke.sourceDigest, projection.benchmark.origin.sourceDigest]);
   for (const [found] of text.matchAll(/(?<![0-9a-f])[0-9a-f]{40,}(?![0-9a-f])/gi)) if (!digests.has(found)) refuse("a digest that is not that of a source report");
   for (const [found] of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`)\\]+/gi)) if (!LINKS.includes(found) && !NAMESPACES.includes(found)) refuse("an address that is not on the list of links");
-  if (sources !== undefined) {
-    const lower = text.toLowerCase();
-    // Twelve characters of a digest are enough to find it again, so no part that long may be there either.
-    for (const secret of privateValues(sources)) if (lower.includes(secret.toLowerCase()) || (secret.length === 64 && lower.includes(secret.slice(0, 12).toLowerCase()))) refuse("a private value of a source report");
-  }
+  const lower = text.toLowerCase();
+  // Twelve characters of a digest are enough to find it again, so no part that long may be there either.
+  for (const secret of secrets) if (!digests.has(secret) && (lower.includes(secret.toLowerCase()) || (secret.length === 64 && lower.includes(secret.slice(0, 12).toLowerCase())))) refuse("a private value of a source report");
+}
+
+/** The same for the demo, whose projection names the digests of its sources. */
+export function assertPublic(name: string, text: string, projection: Projection, sources?: Sources): void {
+  const digests = new Set([...projection.incidents.map(({ origin }) => origin.sourceDigest), projection.smoke.sourceDigest, projection.benchmark.origin.sourceDigest]);
+  refuseUnfit(name, text, { digests, secrets: sources === undefined ? new Set() : privateValues(Object.values(sources)) });
 }
 
 /** Every value of the reports that names the cluster, a machine of it or a process in one. Kept in memory, and never printed. */
-export function privateValues({ checkout, inventory, smoke, benchmark, benchmarkSmoke }: Sources): Set<string> {
+export function privateValues(reports: readonly object[]): Set<string> {
   const found = new Set<string>();
   const PRIVATE = new Set(["apiSha256", "instance", "sourceInstance", "disk", "machine", "imageDigest", "codeSha256", "label", "build", "nonce", "fingerprint", "capturedFingerprint", "diagnosisDigest"]);
   const ID = /^(?:mch|dsk|pnt|net)_/;
@@ -68,8 +71,8 @@ export function privateValues({ checkout, inventory, smoke, benchmark, benchmark
     } else if (Array.isArray(value)) for (const each of value) visit(each, key);
     else if (typeof value === "object" && value !== null) for (const [name, each] of Object.entries(value)) visit(each, name);
   };
-  for (const report of [checkout, inventory, smoke, benchmark, benchmarkSmoke]) visit(report, "");
+  for (const report of reports) visit(report, "");
   // Without the one value it is really about, a search for private values proves nothing.
-  for (const report of [checkout, inventory, benchmark]) if (!found.has(report.run.live?.apiSha256 ?? "")) throw new Refused("a report does not hold the private field that is looked for");
+  for (const { run } of reports as readonly { run?: { live?: { apiSha256?: string } } }[]) if (run !== undefined && !found.has(run.live?.apiSha256 ?? "")) throw new Refused("a report does not hold the private field that is looked for");
   return found;
 }

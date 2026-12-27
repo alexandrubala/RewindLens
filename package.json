@@ -20,6 +20,7 @@
     "test:postgres": "REWIND_POSTGRES=required node --test \"test/postgres/*.test.ts\"",
     "check": "npm run typecheck && npm test",
     "demo:check": "node scripts/build-demo.ts --check",
+    "evidence:check": "node scripts/build-evidence.ts --check",
     "viewer:seal": "node src/viewer/seal.ts"
   },
   "devDependencies": {

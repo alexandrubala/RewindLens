@@ -3,9 +3,18 @@
 `benchmark --boot pristine` asks a stricter question than the original benchmark: is it quicker to fork a warm program for
 every replay, or to start again **from a disk that is ready and waiting**, and warm up each time?
 
-**State of 27 December 2026: tested on MOCK and on simulated clusters. It has not been run on Virtax, and there are no live
-figures for it.** The recorded V2 result, 67.901 s against 185.993 s, is of the original mode. There every restart made its
-disk from the image. It stays as it is, and neither result may be read as the other.
+<!-- evidence:prepared -->
+**Version B (`56698dd`) ran it on Virtax on 26 December 2026**, run `20261226T223006Z-07c382ad`: 6 pairs, a journal of 1,000,000 entries,
+108/108 replays as the diagnosis had them. The median was 41.299 s for the fork arm and 74.837 s for the restart arm, and
+forking was faster in 6/6 pairs. Three figures follow, and they are not the same thing:
+
+- **1.79×** is the median of the ratios of the pairs. It is the one to cite, since the two arms of a pair ran next to each other.
+- 1.81× is the ratio of the two medians.
+- 1.60× is what is left for each replay when the preparing (82.745 s) and the removing (0.187 s) of the disk are charged in full to each arm.
+
+325 resources were removed, and 0 left. The code has changed since, and this has not been run again. The other live result, 2.74×, is of the
+original mode, in which every restart made its disk from the image. Neither may be read as the other, and neither holds for other work.
+<!-- /evidence:prepared -->
 
 ## What is the same, and what is not
 

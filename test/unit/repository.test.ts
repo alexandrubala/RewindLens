@@ -48,7 +48,7 @@ test("on GitHub everything is checked for every push, and nothing is published u
   const check = workflows.find(({ name }) => name === "check.yml")!.text;
   assert.deepEqual(triggersOf(check), ["push", "pull_request", "workflow_call"]);
   assert.match(check, /on:\n {2}push:\n {2}pull_request:\n/, "of every branch and path");
-  for (const step of ["npm ci", "npm run typecheck", "npm run demo:check", "npm run test:local", "npm run test:postgres"]) assert.ok(check.includes(`run: ${step}\n`), step);
+  for (const step of ["npm ci", "npm run typecheck", "npm run demo:check", "npm run evidence:check", "npm run test:local", "npm run test:postgres"]) assert.ok(check.includes(`run: ${step}\n`), step);
   assert.match(check, /REWIND_BROWSER: required/);
   const publish = workflows.find(({ name }) => name === "guest-postgres.yml")!.text;
   assert.match(publish, /uses: \.\/\.github\/workflows\/check\.yml/);
