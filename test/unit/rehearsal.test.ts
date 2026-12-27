@@ -280,7 +280,14 @@ describe("what a report has to show for its repairs", () => {
   type Any = any;
   /** With processes, as they have names of the kind that a real run has. Made once, since that takes its time, and changed by nobody. */
   let made: Promise<[DiagnosisReport, DiagnosisReport]> | undefined;
-  const withProcesses = () => (made ??= Promise.all([diagnosed(new MockLab()), diagnosed(new MockLab(), { confidence: "legacy" })]));
+  const withProcesses = () => (made ??= (async (): Promise<[DiagnosisReport, DiagnosisReport]> => {
+    // These are complete positive fixtures for the mutation tests, not deadline tests. Avoid running two process-heavy
+    // diagnoses at once on a shared CI runner, and leave their real per-replay timeouts unchanged.
+    const current = await diagnosed(new MockLab(), { maxMs: 180_000 });
+    const earlier = await diagnosed(new MockLab(), { confidence: "legacy", maxMs: 180_000 });
+    for (const report of [current, earlier]) assert.deepEqual([report.body.outcome, report.body.problems, verdicts(report)], ["diagnosed", [], HONEST]);
+    return [current, earlier];
+  })());
   /** What is claimed, and by which change it lost its ground. Each is sealed anew, so its digests fit. */
   const rowsOf = (report: Any, repair: string | null, test: string, purpose = repair === null ? "control" : "intervention") => report.evidence.counterfactuals.filter((row: Any) => row.purpose === purpose && row.rehearsal.repair === repair && row.rehearsal.test === test);
   const without = (report: Any, lost: Any) => (report.evidence.counterfactuals = report.evidence.counterfactuals.filter((row: Any) => row !== lost));
