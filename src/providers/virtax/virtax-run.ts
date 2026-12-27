@@ -7,10 +7,10 @@ import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
 import type { Approval } from "./approval.ts";
-import { askedOf, assertAsAsked, type Asked } from "./as-asked.ts";
+import { askedOf, assertAsAsked } from "./as-asked.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type AttemptRecord, type CallRecord } from "./calls.ts";
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
-import { assertClean } from "./inside.ts";
+import { assertClean, type Held } from "./inside.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
 import { carries, sweep, type Kind, type Labelled } from "./sweep.ts";
@@ -127,8 +127,10 @@ export class VirtaxRun {
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
   readonly #fence: Fence;
-  /** What each machine of this run was asked for with, and what each point of this run was captured from, by their ids. */
-  readonly #asked = new Map<string, Asked>();
+  /** What each machine of this run was asked for with, and how it is called, by its id. */
+  readonly #held = new Map<string, Held>();
+  /** The same of the machine that each point of this run was captured from, by the point's id. */
+  readonly #captured = new Map<string, Held & { readonly of: string }>();
   readonly #inside: boolean;
   readonly #approval: Approval | undefined;
 
@@ -169,6 +171,7 @@ export class VirtaxRun {
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
     this.assertHarmless(`the command of machine ${name}`, command);
     this.assertHarmless(`the image reference of machine ${name}`, image);
+    this.#approval?.name(name);
     this.#approval?.image(image);
     this.#approval?.machine(command);
     const shared = beside === undefined ? undefined : this.#networks.get(beside);
@@ -178,7 +181,7 @@ export class VirtaxRun {
     const onDisk = async () => await this.#imageOn(await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described)), image);
     const [from, network] = await both(onDisk(), shared ?? this.#ownNetwork(name));
     const { cpus, memoryBytes: memory } = this.#size;
-    return await this.#looked(name, await this.#start(name, network, this.#size, askedOf(from, command), (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] })));
+    return await this.#looked(name, await this.#start(name, network, this.#size, { asked: askedOf(from, command), names: { host: named(name), startedAs: named(name) } }, (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] })));
   }
 
   /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
@@ -196,6 +199,7 @@ export class VirtaxRun {
   /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
   async imageDisk(name: string, image: string): Promise<{ readonly disk: Disk; readonly from: OciImage }> {
     this.assertHarmless(`the image reference of disk ${name}`, image);
+    this.#approval?.name(name);
     this.#approval?.image(image);
     const disk = await this.#disk(name, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => this.#client.disk.fromImage(image, described));
     return { disk, from: await this.#imageOn(disk, image) };
@@ -227,42 +231,47 @@ export class VirtaxRun {
    * that it was given since, and the machine is asked for those both times as well.
    */
   async capture(machine: Machine, name: string): Promise<OciPoint> {
+    this.#approval?.name(name);
     await this.assertStillCutOff(machine);
-    const asked = this.#asked.get(machine.id)!;
+    const held = this.#held.get(machine.id)!;
     await this.#looked(`${name}.source`, machine);
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
     this.#tell(({ storage }) => storage?.(pointSeen(ready, "ready")));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
+    if (ready.of !== machine.id) throw new Error(`point ${ready.id} is not of machine ${machine.id}, which was captured, so nobody can say what is in it`);
     assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
     await this.assertStillCutOff(machine);
     await this.#looked(`${name}.source-after`, machine);
-    this.#asked.set(ready.id, asked);
+    this.#captured.set(ready.id, { ...held, of: machine.id });
     return ready;
   }
 
   /** Starts a machine that carries on from the point, on a copy of the point's frozen boot disk that is its own. */
   async fork(point: OciPoint, name: string): Promise<OciMachine> {
     const client = this.#client;
+    this.#approval?.name(name);
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
     assertVouchedFor(`point ${point.name} (${point.id})`, point);
     // All that was in the memory of its source is in it. So a run starts nothing from what another one has captured.
     if (!carries(point, this.labels)) throw new Error(`point ${point.id} does not carry the labels of this run, so no machine is started from it`);
-    const asked = this.#asked.get(point.id);
-    if (asked === undefined) throw new Error(`point ${point.id} was not captured here, so nobody can say what its machine was started with, and no machine is started from it`);
+    const from = this.#captured.get(point.id);
+    if (from === undefined) throw new Error(`point ${point.id} was not captured here, so nobody can say what its machine was started with, and no machine is started from it`);
     // What was seen when it was captured can be long ago. Whoever has the cluster's key can give a point other labels since, or remove it.
     const now = await this.#calls.read(`${name}.point.get`, () => client.point.get(point));
     assertVouchedFor(`point ${point.name} (${point.id})`, now);
-    if (!carries(now, this.labels) || whatIs(now) !== whatIs(point)) throw new Error(`point ${point.id} is not any more what this run captured, so no machine is started from it`);
+    if (!carries(now, this.labels) || whatIs(now) !== whatIs(point) || now.of !== from.of) throw new Error(`point ${point.id} is not any more what this run captured, so no machine is started from it`);
     await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
       const disk = await this.#disk(`${name}-boot`, `${name}.disk-copy`, `${name}.disk.copy`, (described) => client.disk.copy(frozen, described));
       return await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
     };
-    const [from, network] = await both(onDisk(), this.#ownNetwork(name));
-    return await this.#looked(name, await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, asked, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] })));
+    const [image, network] = await both(onDisk(), this.#ownNetwork(name));
+    // Its kernel is given its own name. Its command goes on with that of the machine in which it was started, and has to.
+    const held: Held = { asked: from.asked, names: { host: named(name), startedAs: from.names.startedAs } };
+    return await this.#looked(name, await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, held, (described) => client.machine.create({ ...described, from: image, devices: [this.#net(network)] })));
   }
 
   /** Asks a machine for something. Before that it has to be as it was started, and after it too, or its answer does not count. */
@@ -270,7 +279,7 @@ export class VirtaxRun {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
     this.assertHarmless(`a command for machine ${machine.id}`, command);
     this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
-    this.#approval?.command(command, options.input ?? "");
+    this.#approval?.command(command, options.input ?? "", this.#held.get(machine.id) ?? null);
     await this.#fence.look(machine);
     const ran = await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
     await this.assertStillCutOff(machine);
@@ -401,19 +410,20 @@ export class VirtaxRun {
     return from;
   }
 
-  async #start(name: string, network: Network, size: Size, asked: Asked, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
+  async #start(name: string, network: Network, size: Size, held: Held, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
     return await this.#timed(`${name}.start`, async () => {
       const made = await this.#make("machine", name, `${name}.machine.create`, create);
       assertCutOff(made, network, name);
-      assertAsAsked(made, asked, name);
+      assertAsAsked(made, held.asked, name);
       const running = await this.#untilRunning(made, name);
       assertCutOff(running, network, name);
       // Before the fence takes the machine as it is for how it should be. From then on every look compares it with this.
-      assertAsAsked(running, asked, name);
+      assertAsAsked(running, held.asked, name);
+      if (running.name !== held.names.host) throw new Error(`machine ${name} (${running.id}) is not called what this run asked for`);
       if (running.cpus !== size.cpus || running.memory !== size.memoryBytes) {
         throw new Error(`machine ${name} (${running.id}) has ${running.cpus} processors and ${running.memory} bytes of memory, and not ${size.cpus} and ${size.memoryBytes}`);
       }
-      this.#asked.set(running.id, asked);
+      this.#held.set(running.id, held);
       this.#fence.keep(name, running, network);
       return running;
     });
@@ -421,7 +431,7 @@ export class VirtaxRun {
 
   /** Asks the machine itself which variables are in it. The cluster does not tell of all of them. */
   async #looked<Of extends Machine>(name: string, machine: Of): Promise<Of> {
-    if (this.#inside) await this.#timed(`${name}.environment`, async () => await assertClean(`${name} (${machine.id})`, this.#asked.get(machine.id)!, (command, options) => this.exec(machine, command, options)));
+    if (this.#inside) await this.#timed(`${name}.environment`, async () => await assertClean(`${name} (${machine.id})`, this.#held.get(machine.id)!, (command, options) => this.exec(machine, command, options)));
     return machine;
   }
 

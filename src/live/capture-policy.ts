@@ -16,6 +16,8 @@ export interface Part {
   readonly words?: readonly string[];
   /** Where it is a file, its path. */
   readonly path?: string;
+  /** Where it is what a machine is called, that. It gets into the machine, and so into what is captured of it. */
+  readonly machine?: string;
   /** Where it is events for an application, those. */
   readonly events?: readonly TraceEvent[];
   /** Where it is repairs, the application after each. */

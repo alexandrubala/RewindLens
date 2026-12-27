@@ -10,7 +10,7 @@ import { NONCE } from "../support/due.ts";
 /** Runs the program as a machine would, and gives what it says of the variables with these names. */
 async function seen(look: readonly string[], env: Readonly<Record<string, string>>): Promise<object[]> {
   const child = spawn(process.execPath, look.slice(1), { env: { PATH: "/bin", ...env }, stdio: ["pipe", "pipe", "ignore"] });
-  child.stdin.end(JSON.stringify({ nonce: NONCE, env: { PATH: "/bin" }, command: "0".repeat(64), program: "node", readyMs: 0 }));
+  child.stdin.end(JSON.stringify({ nonce: NONCE, env: { PATH: "/bin" }, command: "0".repeat(64), program: "node", readyMs: 0, host: "x", startedAs: "x" }));
   let output = "";
   for await (const part of child.stdout) output += part;
   assert.ok(!output.includes(CANARY), "a value was repeated");

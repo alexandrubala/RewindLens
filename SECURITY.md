@@ -105,6 +105,10 @@ still works and can still be repaired. It runs in local containers.
   `SYSTEMD_IGNORE_CHROOT=1` and `XDG_RUNTIME_DIR=/run/user/0`, and the machine's own command is started with `container=docker`. That was read on 27 December 2026
   in a machine from each of the two images, and was the same. With another value, or in the other place, each of them refuses the machine like any other variable. So may an update
   of the cluster, until somebody has read what is new.
+- **A machine's name is in what is captured of it.** The vendor's machines take the name that a run gives them, and start their command with it as `HOSTNAME`.
+  A fork gets a name of its own, while its command goes on with that of the machine in which it was started. That was read on 27 December 2026 in a machine and in its
+  fork. So the machine is asked for both: its kernel has to have the name that this run gave it, and its command that of the machine that the point was captured from, which
+  the run keeps under the point's number. Any other one refuses the machine, without being shown. The names themselves are a list too, so that nothing gets in by one.
 - **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
   still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
   not put it there.

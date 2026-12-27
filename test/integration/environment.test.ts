@@ -7,7 +7,7 @@ import type { Control, FakeRan } from "virtax/testing";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { faultyCluster } from "../support/faulty-cluster.ts";
-import { insideOf, isLook, type Inside } from "../support/inside.ts";
+import { insideOf, isLook, questionIn, type Inside } from "../support/inside.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 
 const COMMAND = ["node", "-e", "0"];
@@ -150,7 +150,7 @@ describe("a variable that only the machine itself tells of", () => {
   }
 
   test("an answer that says less than it counts is none", SOON, async (t) => {
-    for (const said of [`{"here":{"count":3,"some":[]},"command":{"count":0,"some":[]}}`, `{"here":{"count":0,"some":[]}}`, `{"command":null}`, "null", "{"]) {
+    for (const said of [`{"host":true,"named":true,"here":{"count":3,"some":[]},"command":{"count":0,"some":[]}}`, `{"host":true,"named":true,"here":{"count":0,"some":[]}}`, `{"named":true,"here":{"count":0,"some":[]},"command":{"count":0,"some":[]}}`, `{"host":true,"here":{"count":0,"some":[]},"command":{"count":0,"some":[]}}`, `{"command":null}`, "null", "{"]) {
       const cluster = await faultyCluster(t, { exec: ({ input }) => ({ output: `REWIND-ENVIRONMENT ${JSON.parse(Buffer.from(input).toString("utf8")).nonce} ${said}\n`, code: 0 }) });
       await refuses(new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-1", ...QUICK }).boot("source", DEFAULT_IMAGE, COMMAND), /the answer is not whole/);
     }
@@ -181,5 +181,89 @@ describe("a variable that only the machine itself tells of", () => {
     await client.machine.setEnv(source, "REGION", CANARY);
     await refuses(run.exec(source, ["whoami"], { timeoutMs: 2000 }), /somebody has changed its environment/);
     await run.cleanup();
+  });
+});
+
+/**
+ * As it was measured on Virtax: the kernel of a machine has the machine's name, a fork's too, and the command of a fork goes on with
+ * the name of the machine in which it was started. What the cluster calls a machine is read from the cluster here, and not from the run.
+ */
+describe("the name that a machine has", () => {
+  type Called = Pick<Inside, "host" | "startedAs" | "named">;
+  async function called(t: TestContext, change: (name: string, called: Called) => Called = (_name, as) => as) {
+    const [asked, others]: [Record<string, readonly string[][]>, string[]] = [{}, []];
+    const cluster = await faultyCluster(t, {
+      exec: (exec) => {
+        const { name } = cluster.fake.state.machines.get(exec.machine as never) as { name: string };
+        if (!isLook(exec)) return others.push(name), { output: exec.machine, code: 0 };
+        const { host, startedAs } = questionIn(exec);
+        asked[name] = [...(asked[name] ?? []), [host, startedAs]];
+        return insideOf(exec, change(name, { host: name, startedAs: name.includes("-of-") ? `forklab-${name.split("-of-")[1]}` : name }));
+      },
+    });
+    return { ...cluster, asked, others, run: new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-1", ...QUICK }) };
+  }
+
+  test("each is asked for its own, and a fork for that of the machine in which its command was started, however many forks lie between", SOON, async (t) => {
+    const { client, asked, run } = await called(t);
+    const [one, two] = [await run.boot("one", DEFAULT_IMAGE, COMMAND), await run.boot("two", DEFAULT_IMAGE, COMMAND)];
+    const [ofOne, ofTwo] = [await run.capture(one, "p"), await run.capture(two, "q")];
+    const fork = await run.fork(ofOne, "a-of-one");
+    await run.fork(ofTwo, "a-of-two");
+    await run.fork(await run.capture(fork, "r"), "b-of-one");
+    const own = (name: string) => ["forklab-" + name, "forklab-" + name];
+    assert.deepEqual(asked, {
+      "forklab-one": [own("one"), own("one"), own("one")], "forklab-two": [own("two"), own("two"), own("two")],
+      "forklab-a-of-one": Array(3).fill(["forklab-a-of-one", "forklab-one"]), "forklab-a-of-two": [["forklab-a-of-two", "forklab-two"]], "forklab-b-of-one": [["forklab-b-of-one", "forklab-one"]],
+    });
+    assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+  });
+
+  const OWN = /its own command was started with 1 variable that neither.*: HOSTNAME with another value than it should have/;
+  const KERNEL = /its kernel has another name than this run gave the machine/;
+  for (const [what, where, as, why] of [
+    ["the kernel of a source has one that somebody made up", "forklab-one", { host: CANARY }, KERNEL],
+    ["the command of a source has one that somebody made up", "forklab-one", { startedAs: CANARY }, OWN],
+    ["the command of a fork has one that somebody made up", "forklab-a-of-one", { startedAs: CANARY }, OWN],
+    ["the command of a fork has the fork's own", "forklab-a-of-one", { startedAs: "forklab-a-of-one" }, OWN],
+    ["the command of a fork has that of another source of this run", "forklab-a-of-one", { startedAs: "forklab-two" }, OWN],
+    ["the kernel of a fork has that of its source", "forklab-a-of-one", { host: "forklab-one" }, KERNEL],
+    ["the command of a fork has none, or two", "forklab-a-of-one", { named: false }, /its own command was not started with the one name that a machine gives it/],
+  ] as [string, string, Called, RegExp][]) {
+    test(`${what}: nothing is asked of it, and nothing is made from it`, SOON, async (t) => {
+      const { client, others, calls, run } = await called(t, (name, right) => (name === where ? { ...right, ...as } : right));
+      const all = async () => {
+        const [one] = [await run.boot("one", DEFAULT_IMAGE, COMMAND), await run.boot("two", DEFAULT_IMAGE, COMMAND)];
+        return await run.fork(await run.capture(one, "p"), "a-of-one");
+      };
+      await refuses(all(), why);
+      assert.deepEqual([others, calls.arrived.includes("Machine.Capture")], [[], where !== "forklab-one"]);
+      assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+    });
+  }
+
+  test("it goes by the point that was captured, and one that is said to be another starts nothing. Neither does a machine that the cluster calls something else", SOON, async (t) => {
+    const { client, fake, asked, run } = await called(t);
+    const [one, two] = [await run.boot("one", DEFAULT_IMAGE, COMMAND), await run.boot("two", DEFAULT_IMAGE, COMMAND)];
+    const [ofOne, ofTwo] = [await run.capture(one, "p"), await run.capture(two, "q")];
+    // The one with the number of the other, with its name, or said to be of the machine of the other.
+    for (const forged of [{ ...ofOne, id: ofTwo.id }, { ...ofOne, name: ofTwo.name }, { ...ofOne, of: ofTwo.of }]) await assert.rejects(run.fork(forged as never, "forged"), /is not any more what this run captured/);
+    await run.fork(ofOne, "a-of-one");
+    assert.deepEqual(asked["forklab-a-of-one"], [["forklab-a-of-one", "forklab-one"]]);
+    asMade(fake, (machine) => (machine.name = "forklab-b-of-two"));
+    await refuses(run.fork(ofTwo, "c-of-two"), /is not called what this run asked for/);
+    assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+  });
+
+  test("a point of another machine than the one that was captured starts nothing", SOON, async (t) => {
+    const { client, run } = await called(t);
+    const [one, two] = [await run.boot("one", DEFAULT_IMAGE, COMMAND), await run.boot("two", DEFAULT_IMAGE, COMMAND)];
+    const { waitForReady } = client;
+    client.waitForReady = (async (...asked: Parameters<typeof waitForReady>) => ({ ...(await waitForReady.apply(client, asked)), of: two.id })) as never;
+    await assert.rejects(run.capture(one, "p"), /is not of machine .*, which was captured, so nobody can say what is in it/);
+    client.waitForReady = waitForReady;
+    const [point] = await client.point.list();
+    await assert.rejects(run.fork(point as never, "a-of-one"), /was not captured here/);
+    assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
   });
 });

@@ -701,7 +701,7 @@ async function contentsOfRun(directory: string): Promise<Contents> {
   const files = (whose: string, all: ReadonlyMap<string, Uint8Array>): Part[] => [...all].map(([path, bytes]) => ({ what: `${whose}: ${path}`, path, text: new TextDecoder().decode(bytes) }));
   return {
     own: resolve(directory) === resolve(OWN_CANDIDATES) ? null : `the candidates in ${directory}`,
-    parts: [...files("the shop", subject.files), ...candidates.flatMap(({ id, files: all }) => files(`the candidate ${id}`, all))],
+    parts: [...files("the shop", subject.files), ...candidates.flatMap(({ id, files: all }) => [{ what: "the name of a candidate", text: id, machine: `candidate-${id}` }, ...files(`the candidate ${id}`, all)])],
   };
 }
 

@@ -6,6 +6,7 @@ import { incidentIds, incidentOf } from "../incidents/index.ts";
 import { patched, readTrace, tracePath, type Incident } from "../incidents/incident.ts";
 import type { Approval } from "../providers/virtax/approval.ts";
 import { nameShown } from "../providers/virtax/as-asked.ts";
+import { questionFor, type Held } from "../providers/virtax/inside.ts";
 import type { Part } from "./capture-policy.ts";
 import { imageKindOf } from "./images.ts";
 
@@ -37,7 +38,7 @@ export const READ: Read = {
   },
   commands: {
     "the probe of the smoke test": "2d2baaecb3641f79956a112938dbd8aeaf5120f855b1d262f0785a8e245fb2ae",
-    "the look at the variables in a machine": "16bfe7e94b6b046d1862286c9c12255a58653b8922292688707f54d82743586e",
+    "the look at the variables in a machine": "d60ed2d0fb8411cdac798bc113e9660c3693b758c0ca70212b080171324c98ac",
     "the reader of a disk": "44cbe2c9cd903e34c72b0ccd15054b8db6aa1a7eaea0b3fb296c4ca3cef49222",
     "a job for suspended tasks": "a21304980aaf2486f681b62a7755d6ebf2e407d0ac6f4d172be5a926708635d9",
     "a job for the shop on PostgreSQL": "15a3b8cd012a999e55bfde324d97a503ff966490f819551a3a84e81096d4dfeb",
@@ -151,15 +152,27 @@ const isProbe = (input: Record<string, unknown>): boolean => {
     (outside === null || canonicalJson(outside) === OUTSIDE) &&
     Array.isArray(reach) && reach.length <= 10 && reach.every((each) => isRecord(each) && only(each, "name", "host", "port") && /^[a-z-]{1,20}$/.test(String(each["name"])) && /^[0-9a-f.:]{2,45}$/.test(String(each["host"])) && isCount(each["port"], 65_535));
 };
-const isLook = (input: Record<string, unknown>): boolean => {
-  const { nonce, env, command, program, readyMs } = input;
-  return only(input, "nonce", "env", "command", "program", "readyMs") && isUuid(nonce) && isEnvironment(env) && /^[0-9a-f]{64}$/.test(String(command)) && /^[a-z]{1,16}$/.test(String(program)) && isCount(readyMs, 600_000);
-};
+/**
+ * The one question that the run itself would ask of this machine, by what it keeps of it, and a number of its own. So nobody who has
+ * something run can have the look take another name, another command or another variable for right.
+ */
+const isLook = (input: Record<string, unknown>, held: Held | null): boolean =>
+  held !== null && isUuid(input["nonce"]) && isEnvironment(input["env"]) && [held.names.host, held.names.startedAs].every((name) => name.startsWith(OURS) && isName(name.slice(OURS.length))) &&
+  JSON.stringify(input) === JSON.stringify(questionFor(held, input["nonce"] as string));
+
+/** What each run puts before the names that it gives. */
+const OURS = "forklab-";
+/**
+ * How this program calls machines, points and disks. The kernel of a machine takes its name, and its command gets that as a variable.
+ * So a name is in every snapshot like anything else, and one that somebody made up would be a way in.
+ */
+const NAMES = /^(?:source|neighbour|stranger|bystander|control|recheck|fork-[ab]|pristine|incident|before-incident|contents-(?:before|after)|candidate-(?:dedupe-by-amount|log-only|root-cause)|(?:baseline|confirm|reduce|recheck|exact|reset|intervention|control|fork|restart)-\d{1,6})$/;
+export const isName = (name: string): boolean => NAMES.test(name);
 
 /** What each command may be given to read, by the command. */
-const INPUTS: Readonly<Record<keyof Read["commands"], (input: Record<string, unknown> | null, command: string) => boolean>> = {
+const INPUTS: Readonly<Record<keyof Read["commands"], (input: Record<string, unknown> | null, command: string, held: Held | null) => boolean>> = {
   "the probe of the smoke test": (input) => input !== null && isProbe(input),
-  "the look at the variables in a machine": (input) => input !== null && isLook(input),
+  "the look at the variables in a machine": (input, _command, held) => input !== null && isLook(input, held),
   "the reader of a disk": (input) => input === null,
   "a job for suspended tasks": (input, ask) => input !== null && only(input, "port", "readyMs", "job") && input["port"] === PORT && isCount(input["readyMs"], 600_000) && isJob(input["job"], ask),
   "a job for the shop on PostgreSQL": (input, ask) => input !== null && only(input, "readyMs", "job") && isCount(input["readyMs"], 600_000) && isJob(input["job"], ask),
@@ -193,8 +206,9 @@ export const approval: Approval = {
     const shown = odd.map((name) => nameShown(name) ?? "one whose name is not shown");
     throw new Error(`the image sets variables that the images known here do not have, or not in this form: ${shown.join(", ")}. No machine was started from it. The cluster has fetched the image, and may keep it`);
   },
+  name: (name) => void (isName(name) || refuse("the name of a machine, a snapshot or a disk")),
   machine: (command) => void (isMachine(command) || refuse("what a machine was to be started with")),
-  command(command, input) {
+  command(command, input, held) {
     const name = nameOfCommand(command);
     if (name === undefined) return refuse("a command for a machine");
     let given: unknown = null;
@@ -205,7 +219,7 @@ export const approval: Approval = {
     }
     // It is the text that goes there, and not what was read from it: with a name in it twice, only the last is seen here.
     if (given !== null && JSON.stringify(given) !== input) return refuse(`what ${name} was to read`);
-    if ((given !== null && !isRecord(given)) || !INPUTS[name](given as Record<string, unknown> | null, wordsOf(command))) return refuse(`what ${name} was to read`);
+    if ((given !== null && !isRecord(given)) || !INPUTS[name](given as Record<string, unknown> | null, wordsOf(command), held)) return refuse(`what ${name} was to read`);
   },
   file: (path, bytes) => void (hasFile(path, bytes) || refuse("a file for a machine")),
 };
@@ -215,10 +229,11 @@ export const approval: Approval = {
  * compared, and so it is refused as well.
  */
 export function assertRead(parts: readonly Part[]): void {
-  for (const { what, text, words, path, events, repaired } of parts) {
+  for (const { what, text, words, path, events, repaired, machine } of parts) {
     const all = [...incidentsRead().values()];
     const is =
-      path !== undefined ? hasFile(path, new TextEncoder().encode(text))
+      machine !== undefined ? isName(machine)
+      : path !== undefined ? hasFile(path, new TextEncoder().encode(text))
       : words !== undefined ? isMachine(words) || nameOfCommand(words) !== undefined
       : events !== undefined ? all.some((each) => events.every((event) => hasEvent(each, event)))
       : repaired !== undefined && all.some((each) => repaired.every((source) => each.repaired.has(sha256(source))));

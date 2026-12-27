@@ -5,6 +5,8 @@
 //   command  the SHA-256 of the arguments of the machine's own command, each followed by a zero byte, its program left out
 //   program  the last part of that program's path
 //   readyMs  how long to wait for that command to be there
+//   host     what the run has called this machine, and so what its kernel has to call it
+//   startedAs  what it has called the machine in which that command was started: this one, or the one that this is a fork of
 // The cluster tells of a machine's variables, but not of those that it takes from a whole store of secrets. A command sees those too.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -44,7 +46,7 @@ function foreign(variables, place) {
   const given = GIVEN[place];
   const found = [];
   for (const [name, value] of variables) {
-    if (Object.hasOwn(question.env, name) ? question.env[name] === value : Object.hasOwn(given, name) ? given[name] === value : name === "HOSTNAME" ? value === hostname() : Object.hasOwn(USUAL, name) && USUAL[name].test(value)) continue;
+    if (Object.hasOwn(question.env, name) ? question.env[name] === value : Object.hasOwn(given, name) ? given[name] === value : name === "HOSTNAME" ? value === (place === "here" ? hostname() : question.startedAs) : Object.hasOwn(USUAL, name) && USUAL[name].test(value)) continue;
     found.push({ name: shown(name), known: Object.hasOwn(question.env, name) || Object.hasOwn(given, name) || name === "HOSTNAME" || Object.hasOwn(USUAL, name) });
   }
   return found.sort((one, other) => (one.name < other.name ? -1 : 1));
@@ -70,11 +72,19 @@ function own() {
   });
 }
 
+/** A fork goes on with the memory of its source, and so with the name that its command was started with there. One process, one name. */
+const isNamed = (variables) => variables.filter(([name]) => name === "HOSTNAME").length === 1;
+
 let command = null;
+let named = false;
 for (const until = performance.now() + question.readyMs; command === null; ) {
   try {
     const all = own();
-    if (all.length > 0) command = foreign(all.flatMap(variablesOf), "command");
+    if (all.length > 0) {
+      const each = all.map(variablesOf);
+      named = each.every(isNamed);
+      command = foreign(each.flat(), "command");
+    }
   } catch {
     // It ended while it was looked at, or this system does not tell. Asked again, and in the end there is no answer.
     command = null;
@@ -84,4 +94,4 @@ for (const until = performance.now() + question.readyMs; command === null; ) {
 }
 const here = foreign(Object.entries(process.env), "here");
 const few = (all) => all && { count: all.length, some: all.slice(0, MOST) };
-process.stdout.write(`\nREWIND-ENVIRONMENT ${question.nonce} ${JSON.stringify({ here: few(here), command: few(command) })}\n`);
+process.stdout.write(`\nREWIND-ENVIRONMENT ${question.nonce} ${JSON.stringify({ host: hostname() === question.host, named, here: few(here), command: few(command) })}\n`);
