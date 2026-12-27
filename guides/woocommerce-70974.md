@@ -81,5 +81,6 @@ orders are tried, three rounds each. [What came out](../scripts/upstream/woocomm
 So what makes the difference is the status, and nothing about time. That is 11.3.0 with cash on delivery, one product and this gate. Later versions,
 other ways to pay and how often it happens in a real shop were not looked at. A gate makes a gap as long as one likes: it shows that something can happen, and not how likely it is.
 
-The containers are on a network without a way out, publish no port and hold made-up data. They and what they wrote are removed at the end.
-The scripts in the issue were not used.
+The containers are on a network without a way out, publish no port and hold made-up data. They and what they wrote are removed at the end:
+the volumes too, which Docker gives them without a name of their own and which are read from the containers before those go. Then Docker is asked whether anything of it is left.
+Only when it answers, and with nothing, the result is printed. A listing that fails is an error, and never "nothing left". The scripts in the issue were not used.
