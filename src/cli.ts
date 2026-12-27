@@ -92,6 +92,8 @@ and finds out which events the failure needs.
                                            here, and there --take-over <file> --trust <public key>
   node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
                                            says what is left, came late, is overdue or is in no journal, and removes nothing
+  node src/cli.ts reap [options]           go through the runs of this computer whose process is gone, once or every so often, and say what
+                                           would be removed. Only with --remove it is, and only what the journal of such a run knows
   node src/cli.ts attest <smoke.json>      sign the evidence of a smoke test that passed, so that a run can know who made it:
                                            --key <private key> --out <file> [--once]. It asks no cluster for anything
   node src/cli.ts keygen <file>            make a key to sign with, and its public half beside it. No file is written over
@@ -148,7 +150,12 @@ Options for service
   --token <file>        the file with the token of the tenant who asks. A token on a command line could be read by everybody here
   --out <file>          where a new token is written, for you alone. --credits <n>: seconds of one processor that a new tenant has
 
-Options for reconcile
+Options for reap
+  --remove              remove what would go. Everything else stays and is named: a run whose process may be going or was on another
+                        computer, a journal with a line lost, two things of one name, and whatever has only a label or a date
+  --most <n>            runs in one look, 1 to 100 (default 5). After a failure a run has its turn again later, an hour at the most
+
+Options for reconcile and reap
   --every <s>           look again after this many seconds, 10 to 86400, until it is stopped. It stays in this terminal and installs nothing
   --times <n>           with --every: how many looks
 
@@ -177,7 +184,7 @@ Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
   1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
   2  refused, and nothing was done          4  something could not be removed or may be there, or
-                                             leftovers, recover or reconcile found any
+                                             leftovers, recover, reconcile or reap found any
   3  inconclusive, or ended early, or       5  verify found a difference
      verify could not compare the two`;
 
@@ -906,6 +913,44 @@ async function reconcileCommand(args: string[]): Promise<number> {
   });
 }
 
+/** Goes through the runs that ended without seeing everything removed. It has no way to remove anything unless `--remove` is given. */
+async function reapCommand(args: string[]): Promise<number> {
+  const { values } = parseOptions("reap", args);
+  if (values.times !== undefined && values.every === undefined) throw new UsageError("--times goes with --every");
+  const every = values.every === undefined ? null : wholeNumber("--every", values.every, 10, 86_400);
+  const times = every === null ? 1 : wholeNumber("--times", values.times ?? "1000000", 1, 1_000_000);
+  const most = wholeNumber("--most", values.most ?? "5", 1, 100);
+  const remove = values.remove === true;
+  const settings = clusterSettings();
+  const live = await loadLive();
+  const { AlreadyReaping, formatReaped, isClean, reap, Turns } = await import("./providers/virtax/reaper.ts");
+  return await interruptible(async (signal) => {
+    const turns = new Turns(join(await privateDirectory(DATA), "reaper.db"));
+    const open = async () => {
+      const { client } = await live.openCluster(settings);
+      return { client, close: async () => await client.close() };
+    };
+    let code: number = EXIT.ok;
+    try {
+      for (let look = 1; look <= times && !signal.aborted; look++) {
+        try {
+          const reaped = await reap({ open, journals: JOURNALS, apiSha256: settings.apiSha256, turns, holder: `${hostname()} ${process.pid}`, remove, most, signal });
+          say(formatReaped(reaped));
+          code = reaped.unknown !== null ? EXIT.inconclusive : isClean(reaped) ? EXIT.ok : EXIT.leftovers;
+        } catch (error) {
+          if (every === null && !(error instanceof AlreadyReaping)) throw error;
+          warn(oneLine(`NOT KNOWN  ${new Date().toISOString()}: ${error instanceof Error ? error.message : String(error)}`));
+          code = EXIT.inconclusive;
+        }
+        if (every !== null && look < times) await sleep(every * 1000, undefined, { signal }).catch(() => {});
+      }
+      return code;
+    } finally {
+      turns.close();
+    }
+  });
+}
+
 /** For whoever signs what another computer, or another person, has to be able to believe. */
 async function keygen(args: string[]): Promise<number> {
   const { positionals } = parseOptions("keygen", args);
@@ -1135,7 +1180,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, attest, stored, service,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, reap: reapCommand, keygen, attest, stored, service,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

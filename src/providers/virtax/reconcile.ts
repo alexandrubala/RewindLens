@@ -125,11 +125,11 @@ export async function reconcile({ client, calls, journals, apiSha256, sightings,
 }
 
 /** Handed over is as good as going on: somebody else sees to it. */
-const isGoing = ({ header, entries }: JournalFile): boolean => entries.handed !== null || (!entries.ended && goingOn(header.process, entries) !== null);
+export const isGoing = ({ header, entries }: JournalFile): boolean => entries.handed !== null || (!entries.ended && goingOn(header.process, entries) !== null);
 
 const thingOf = ({ type, id, name, run }: Labelled) => ({ kind: type as Kind, id, name, run });
 
-function standingOf(thing: Labelled, journals: readonly JournalFile[], things: readonly Labelled[]): Standing {
+export function standingOf(thing: Labelled, journals: readonly JournalFile[], things: readonly Labelled[]): Standing {
   const marked = journals.find(({ header }) => thing.owner === header.owner);
   if (marked === undefined) return journals.some(({ header, entries }) => header.run === thing.run || entries.all().some(({ run }) => run === thing.run)) ? "without-mark" : "unknown-run";
   const { entries } = marked;
