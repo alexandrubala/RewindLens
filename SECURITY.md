@@ -77,6 +77,8 @@ still works and can still be repaired. It runs in local containers.
 - **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax nothing ends by itself, and no time
   limit can be set there. `node src/cli.ts recover` lists the runs of this computer that ended early, and
   [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan.
+- **A run that cannot write its log ends.** On a full disk nothing new is begun, what is running is waited for, everything is
+  removed, and the outcome is `inconclusive` with exit code 3. The log then stops in the middle.
 - **A call that got no answer may still be carried out.** It is ended at its deadline, and the server is told. What Virtax does
   with it then is not documented. So such a thing is looked for, and reported as unknown when it does not show up.
 

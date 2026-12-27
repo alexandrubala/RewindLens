@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileEntry, manifestOf } from "../../src/core/manifest.ts";
 import { loadCandidate, loadCandidates } from "../../src/experiment/candidate.ts";
-import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
+import { eventStream, onTape, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { judgeCandidate, judgeControl, type ScenarioResult } from "../../src/experiment/verdict.ts";
 import { checkoutSubject } from "../../src/subjects/checkout.ts";
 import { CANDIDATES, temporary } from "../support/index.ts";
@@ -47,6 +47,28 @@ test("events are numbered and say on every line that a mock is not live", () => 
   });
   assert.equal(events[0]!.seq, 1);
   assert.equal("branch" in events[0]!, false);
+});
+
+test("an event that one sink cannot take reaches the others, and from then on the stream is known to have a hole", () => {
+  const info = { kind: "mock", label: "MOCK", live: false, capturesMemory: false } as const;
+  const kept: number[] = [];
+  const full = (seq: number) => {
+    if (seq === 2) throw new Error("ENOSPC");
+  };
+  const stream = () => eventStream({ runId: "r1", provider: info }, [({ seq }) => full(seq), ({ seq }) => kept.push(seq)]);
+  const emit = stream();
+  emit("source.provisioned", { machine: "m" });
+  assert.throws(() => emit("source.provisioned", { machine: "m" }), /ENOSPC/);
+  // The third could be written again. It does not make the second one come back.
+  assert.throws(() => emit("source.provisioned", { machine: "m" }), /ENOSPC/);
+  assert.deepEqual(kept, [1, 2, 3]);
+
+  const tape = onTape(stream());
+  tape.emit("source.provisioned", { machine: "m" });
+  assert.deepEqual([tape.problem(), tape.signal.aborted], [null, false]);
+  tape.emit("source.provisioned", { machine: "m" });
+  assert.equal(tape.signal.aborted, true);
+  assert.match(tape.problem()!, /not everything that happened could be written down.*ENOSPC/);
 });
 
 test("the three shipped candidates load, all declared as fixtures", async () => {

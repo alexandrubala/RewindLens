@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 import type { BlockState, NetState, OciMachine } from "virtax";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
-import type { Emit } from "../experiment/events.ts";
+import { onTape, type Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
@@ -125,7 +125,10 @@ export function outcomeOf(body: Pick<SmokeBody, "checks" | "cleanup" | "error">)
  * Never rejects: what goes wrong is in the evidence, and the run's resources are removed either way.
  */
 export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
-  const { connection, runId, image, emit } = options;
+  const { connection, runId, image } = options;
+  const tape = onTape(options.emit);
+  const { emit } = tape;
+  const signal = options.signal === undefined ? tape.signal : AbortSignal.any([options.signal, tape.signal]);
   const { client } = connection;
   const startedAt = new Date().toISOString();
   const checks: SmokeCheck[] = [];
@@ -145,7 +148,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     runId,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    signal,
     ...(options.journal === undefined ? {} : { journal: options.journal }),
     observe: {
       timed,
@@ -171,7 +174,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
 
   /** Asks the probe inside a machine. Rejects unless it answers in full. */
   const ask = async (machine: OciMachine, name: string, moment: string, job: { increment?: number; mark?: string; outbound?: typeof OUTSIDE } = {}) => {
-    options.signal?.throwIfAborted();
+    signal.throwIfAborted();
     const nonce = randomUUID();
     const timeoutMs = options.execTimeoutMs ?? 60_000;
     const input = JSON.stringify({
@@ -247,6 +250,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     cleanup = await run.cleanup().catch((caught: unknown) => ({ removed: [], left: [{ id: "unknown", why: messageOf(caught) }] }));
     timed({ operation: "cleanup", ms: Math.round((performance.now() - started) * 10) / 10 });
     emit("cleanup.finished", cleanup);
+    error ??= tape.problem();
   }
 
   return {

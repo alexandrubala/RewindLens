@@ -19,7 +19,13 @@ export async function writePrivate(path: string, text: string): Promise<void> {
     // In this order, so that not a word of it is ever there for others to read.
     await file.chmod(0o600);
     await file.truncate();
-    await file.writeFile(text);
+    try {
+      await file.writeFile(text);
+    } catch (error) {
+      // Half a report is none, and must not look like one.
+      await file.truncate().catch(() => {});
+      throw error;
+    }
   } finally {
     await file.close();
   }

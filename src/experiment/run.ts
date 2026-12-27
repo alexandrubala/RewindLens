@@ -4,7 +4,7 @@ import { isUnder } from "../core/paths.ts";
 import { mapLimit } from "../core/pool.ts";
 import type { CleanupReceipt, ForkProvider, Machine, Point } from "../providers/provider.ts";
 import type { Candidate } from "./candidate.ts";
-import type { Emit } from "./events.ts";
+import { onTape, type Emit } from "./events.ts";
 import { digestOfBody, type CandidateReport, type ReportBody } from "./report.ts";
 import type { Check, Step, Subject } from "./subject.ts";
 import { judgeCandidate, judgeControl, type ScenarioResult } from "./verdict.ts";
@@ -25,7 +25,9 @@ export interface ExperimentOptions {
  * Brings the source to its incident, captures it, proves the incident on an unrepaired control branch, then judges each
  * candidate on a branch of its own. Never rejects for what happens along the way: that is in the report, as a problem.
  */
-export async function runExperiment(options: ExperimentOptions): Promise<{ body: ReportBody; cleanup: CleanupReceipt }> {
+export async function runExperiment(given: ExperimentOptions): Promise<{ body: ReportBody; cleanup: CleanupReceipt }> {
+  const tape = onTape(given.emit);
+  const options: ExperimentOptions = { ...given, emit: tape.emit };
   const { provider, subject, candidates, emit, maxParallel, signal } = options;
   if (new Set(candidates.map((candidate) => candidate.id)).size !== candidates.length) throw new Error("candidate ids must differ");
   if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new RangeError("maxParallel must be a whole number of at least 1");
@@ -38,14 +40,17 @@ export async function runExperiment(options: ExperimentOptions): Promise<{ body:
 
   emit("run.started", { subject: subject.id, candidates: candidates.map(({ id }) => id), maxParallel, provider: provider.info });
   try {
+    tape.signal.throwIfAborted();
     const source = await provider.provision("source", subject.files);
     emit("source.provisioned", { machine: source.id });
     await reachIncident(options, source);
     const captured = await provider.evidence(source);
     emit("source.incident-reached", { fingerprint: captured.fingerprint });
+    tape.signal.throwIfAborted();
     const point = await provider.capture(source, "incident");
     emit("point.captured", { point: point.id, of: source.id });
 
+    tape.signal.throwIfAborted();
     const unrepaired = await forkOf(options, point, "control", captured);
     const results = await runScenarios(options, unrepaired, "control", captured);
     const controlProblems = judgeControl(results);
@@ -54,9 +59,10 @@ export async function runExperiment(options: ExperimentOptions): Promise<{ body:
     problems.push(...controlProblems);
 
     if (control.reproduced) {
-      judged = await mapLimit(candidates, maxParallel, (candidate) => judgeOne(options, point, captured, candidate), signal);
+      judged = await mapLimit(candidates, maxParallel, (candidate) => judgeOne(options, point, captured, candidate), signal === undefined ? tape.signal : AbortSignal.any([signal, tape.signal]));
     }
 
+    tape.signal.throwIfAborted();
     // The control and every candidate have run by now. A fork made this late still has to be the captured moment.
     const sourceUnchanged = (await provider.evidence(source)).fingerprint === captured.fingerprint;
     const late = await provider.evidence(await provider.fork(point, "recheck"));
@@ -78,23 +84,29 @@ export async function runExperiment(options: ExperimentOptions): Promise<{ body:
   for (const report of reports) {
     if (report.verdict === "error") problems.push(`candidate ${report.id}: ${report.reasons.join("; ")}`);
   }
-  const conclusive = problems.length === 0;
-  const body: ReportBody = {
-    schema: "forklab.report/1",
-    provider: provider.info,
-    subject: { id: subject.id, synthetic: subject.synthetic, sha256: fingerprintOf(subject) },
-    oracle: { id: subject.oracle.id, sha256: subject.oracle.sha256 },
-    baseline,
-    control,
-    candidates: reports,
-    outcome: conclusive ? "conclusive" : "inconclusive",
-    problems,
-    // Without a sound baseline nothing is accepted, whatever one branch says.
-    accepted: conclusive ? reports.filter((report) => report.verdict === "accepted").map((report) => report.id) : [],
-    cleanedUp: cleanup.left.length === 0,
+  const conclude = (): ReportBody => {
+    const lost = tape.problem();
+    const all = lost === null || problems.includes(lost) ? problems : [...problems, lost];
+    const conclusive = all.length === 0;
+    return {
+      schema: "forklab.report/1",
+      provider: provider.info,
+      subject: { id: subject.id, synthetic: subject.synthetic, sha256: fingerprintOf(subject) },
+      oracle: { id: subject.oracle.id, sha256: subject.oracle.sha256 },
+      baseline,
+      control,
+      candidates: reports,
+      outcome: conclusive ? "conclusive" : "inconclusive",
+      problems: all,
+      // Without a sound baseline nothing is accepted, whatever one branch says.
+      accepted: conclusive ? reports.filter((report) => report.verdict === "accepted").map((report) => report.id) : [],
+      cleanedUp: cleanup.left.length === 0,
+    };
   };
+  const body = conclude();
   emit("run.finished", { outcome: body.outcome, accepted: body.accepted, digest: digestOfBody(body) });
-  return { body, cleanup };
+  // Once more, since the last event can be the one that is lost.
+  return { body: conclude(), cleanup };
 }
 
 async function judgeOne(options: ExperimentOptions, point: Point, baseline: Manifest, candidate: Candidate): Promise<CandidateReport> {

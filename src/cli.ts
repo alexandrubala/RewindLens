@@ -28,7 +28,7 @@ import { UsageError } from "./core/usage-error.ts";
 import { oneLine, visible } from "./core/visible.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
-import { eventStream, type Emit, type EventSink } from "./experiment/events.ts";
+import { eventStream, onTape, type Emit, type EventSink } from "./experiment/events.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
@@ -205,19 +205,39 @@ const infoOf = (id: string, started: Date, maxParallel: number, live: RunInfo["l
   ...(live === undefined ? {} : { live }),
 });
 
-const save = (directory: string, name: string, report: object) => writePrivate(join(directory, name), `${JSON.stringify(clean(report), null, 2)}\n`);
+/** The files of a run that could be written, each with the word that stands before it on the screen. */
+type Saved = readonly { readonly label: string; readonly name: string }[];
 
-async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{ report: Report; cleanup: CleanupReceipt; directory: string }> {
+/**
+ * Writes the files of a run, and says so when it cannot. It does not throw: a full disk must not keep anybody from reading what
+ * is still on a cluster. Whoever calls it ends with `inconclusive` then, whatever the report would have said.
+ */
+async function save(directory: string, files: readonly (Saved[number] & { readonly text: string })[]): Promise<{ readonly saved: Saved; readonly whole: boolean }> {
+  const saved: Saved[number][] = [];
+  for (const { label, name, text } of files) {
+    try {
+      await writePrivate(join(directory, name), text);
+      saved.push({ label, name });
+    } catch (error) {
+      warn(oneLine(`NOT SAVED  ${name}: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  }
+  return { saved, whole: saved.length === files.length };
+}
+
+const jsonOf = (report: object): string => `${JSON.stringify(clean(report), null, 2)}\n`;
+const linesOf = (saved: Saved, directory: string): string[] => [...saved, { label: "Events", name: "events.jsonl" }].map(({ label, name }) => `${label.padEnd(12)} ${fromHere(directory, name)}`);
+
+async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{ report: Report; cleanup: CleanupReceipt; directory: string } & Awaited<ReturnType<typeof save>>> {
   const candidates = await loadCandidates(options.candidates);
   const subject = await checkoutSubject();
   const started = new Date();
   const { report, directory } = await recorded("runs", open, options.json, async ({ provider, live }, { runId, emit, signal }, into) => {
     const { body, cleanup } = await runExperiment({ provider, subject, candidates, maxParallel: options.parallel, execTimeoutMs: options.timeoutMs, emit, signal });
     const sealed = seal(clean(body), infoOf(runId, started, options.parallel, live));
-    await save(into, "report.json", sealed);
-    return { sealed, cleanup };
+    return { report: sealed, cleanup, ...(await save(into, [{ label: "Report", name: "report.json", text: jsonOf(sealed) }])) };
   });
-  return { report: report.sealed, cleanup: report.cleanup, directory };
+  return { ...report, directory };
 }
 
 const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await MockProvider.create(await privateDirectory(join(DATA, "sandboxes"))) });
@@ -324,24 +344,24 @@ async function run(args: string[]): Promise<number> {
   const { values } = parseOptions("run", args);
   const options = runOptions(values);
   const open = await opener<ForkProvider>(values, null, openMock, (live, made) => new live.VirtaxProvider(made));
-  const { report, cleanup, directory } = await execute(options, open);
-  print(values.json, [formatReport(report), `Report     ${fromHere(directory, "report.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
+  const { report, cleanup, directory, saved, whole } = await execute(options, open);
+  print(values.json, [formatReport(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(cleanup)) return EXIT.leftovers;
-  if (report.body.outcome === "inconclusive") return EXIT.inconclusive;
+  if (!whole || report.body.outcome === "inconclusive") return EXIT.inconclusive;
   return report.body.accepted.length > 0 ? EXIT.ok : EXIT.nothingAccepted;
 }
 
 type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact"> & { readonly json: boolean };
 
-async function executeDiagnosis(incident: Incident, trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string }> {
+async function executeDiagnosis(incident: Incident, trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
   const started = new Date();
-  return await recorded("diagnoses", open, json, async ({ provider: lab, live, image }, { runId, emit, signal }, into) => {
+  const { report: made, directory } = await recorded("diagnoses", open, json, async ({ provider: lab, live, image }, { runId, emit, signal }, into) => {
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, ...limits });
     const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
-    await save(into, "diagnosis.json", report);
-    await writePrivate(join(into, "counterfactuals.md"), counterfactualTable(report));
-    return report;
+    const files = await save(into, [{ label: "Report", name: "diagnosis.json", text: jsonOf(report) }, { label: "Replays", name: "counterfactuals.md", text: counterfactualTable(report) }]);
+    return { report, ...files };
   });
+  return { ...made, directory };
 }
 
 /** Nothing but Node, and so only for incidents that need nothing else. */
@@ -380,9 +400,10 @@ async function reproduceCommand(args: string[]): Promise<number> {
     exact: false,
     json: values.json,
   };
-  const { report, directory } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident));
-  print(values.json, [formatReproduction(report), `Report       ${fromHere(directory, "diagnosis.json")}`]);
+  const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident));
+  print(values.json, [formatReproduction(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
+  if (!whole) return EXIT.inconclusive;
   if (isReproduced(report)) return EXIT.ok;
   return report.body.outcome === "not-reproduced" ? EXIT.nothingAccepted : EXIT.inconclusive;
 }
@@ -400,14 +421,10 @@ async function diagnoseCommand(args: string[]): Promise<number> {
     json: values.json,
   };
   const open = await openLab(values, incident);
-  const { report, directory } = await executeDiagnosis(incident, trace, settings, open);
-  print(values.json, [
-    formatDiagnosis(report),
-    `Report       ${fromHere(directory, "diagnosis.json")}`,
-    `Replays      ${fromHere(directory, "counterfactuals.md")}`,
-    `Events       ${fromHere(directory, "events.jsonl")}`,
-  ]);
+  const { report, directory, saved, whole } = await executeDiagnosis(incident, trace, settings, open);
+  print(values.json, [formatDiagnosis(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
+  if (!whole) return EXIT.inconclusive;
   return { diagnosed: EXIT.ok, "not-reproduced": EXIT.nothingAccepted, inconclusive: EXIT.inconclusive }[report.body.outcome];
 }
 
@@ -435,15 +452,14 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     return { info, forks, open };
   });
   const started = new Date();
-  const { report, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live }, { runId, emit, signal }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live }, { runId, emit, signal }, into) => {
     const { body, evidence } = await benchmark({ source, incident, trace, emit, signal, ...limits });
     const sealed = sealBenchmark(infoOf(runId, started, limits.parallel, live), clean(body), clean(evidence));
-    await save(into, "benchmark.json", sealed);
-    return sealed;
+    return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });
-  print(values.json, [formatBenchmark(report), `Report       ${fromHere(directory, "benchmark.json")}`, `Events       ${fromHere(directory, "events.jsonl")}`]);
+  print(values.json, [formatBenchmark(report), ...linesOf(saved, directory)]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
-  return report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
+  return whole && report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
 }
 
 async function preparedCommand(values: Values, incident: Incident, trace: Trace, limits: Pick<BenchmarkOptions, "pairs" | "parallel" | "maxMs" | "execTimeoutMs" | "workloads">): Promise<number> {
@@ -453,16 +469,15 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
     return new live.PristineDisk({ lab: made, created: (resource) => emit("resource.created", { ...resource, label }) });
   });
   const started = new Date();
-  const { report, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {
+  const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {
     const { body, evidence } = await preparedBenchmark({ source, incident, trace, emit, signal, ...limits });
     const sealed: PreparedBenchmarkReport = sealBenchmark(infoOf(runId, started, limits.parallel, live, image?.()), clean(body), clean(evidence));
-    await save(into, "benchmark.json", sealed);
-    return sealed;
+    return { sealed, ...(await save(into, [{ label: "Report", name: "benchmark.json", text: jsonOf(sealed) }])) };
   });
-  print(values.json, [formatPrepared(report), `Report       ${fromHere(directory, "benchmark.json")}`, `Events       ${fromHere(directory, "events.jsonl")}`]);
+  print(values.json, [formatPrepared(report), ...linesOf(saved, directory)]);
   const { cleanup, removal } = report.evidence;
   if (reportLeftovers({ removed: [], left: [...cleanup.left, ...removal.left] })) return EXIT.leftovers;
-  return report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
+  return whole && report.body.outcome === "measured" ? EXIT.ok : EXIT.inconclusive;
 }
 
 /** The trace that is asked for, and the application it is of. */
@@ -539,10 +554,15 @@ async function smoke(args: string[]): Promise<number> {
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
       const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal, journal })));
-      emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
-      await save(directory, "smoke.json", evidence);
-      print(values.json, [live.formatSmoke(evidence), `Evidence   ${fromHere(directory, "smoke.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
+      const tape = onTape(emit);
+      tape.emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
+      const lost = tape.problem();
+      if (lost !== null) warn(oneLine(`NOT SAVED  smoke.json: ${lost}`));
+      // Without a whole record it vouches for nothing, and so it is not left lying around as a proof.
+      const { saved, whole } = lost === null ? await save(directory, [{ label: "Evidence", name: "smoke.json", text: jsonOf(evidence) }]) : { saved: [], whole: false };
+      print(values.json, [live.formatSmoke(evidence), ...linesOf(saved, directory)]);
       if (reportLeftovers(evidence.body.cleanup)) return EXIT.leftovers;
+      if (!whole) return EXIT.inconclusive;
       if (evidence.body.outcome === "passed") return EXIT.ok;
       return evidence.body.checks.some((check) => !check.pass) ? EXIT.checkFailed : EXIT.inconclusive;
     });
@@ -632,7 +652,8 @@ async function verify(args: string[]): Promise<number> {
     warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);
     return EXIT.inconclusive;
   }
-  const { report, directory } = await execute({ ...runOptions(values), json: false }, openMock);
+  const { report, directory, whole } = await execute({ ...runOptions(values), json: false }, openMock);
+  if (!whole) return EXIT.inconclusive;
   say(`Report     ${fromHere(directory, "report.json")}`);
   return compare(old, report);
 }
@@ -740,7 +761,8 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   // Whether the data is synthetic was declared for that report, and running it again cannot tell.
   const incident = { ...incidentOf(trace.incident), synthetic: old.body.incident.synthetic === true };
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
-  const { report, directory } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
+  const { report, directory, whole } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
+  if (!whole) return EXIT.inconclusive;
   say(`Report     ${fromHere(directory, "diagnosis.json")}`);
   const compared = compareDiagnoses(old, report);
   if (compared.result !== "not-comparable") return compare(old, report);

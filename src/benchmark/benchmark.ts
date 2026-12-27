@@ -1,6 +1,6 @@
 import { digestOf, sha256 } from "../core/canonical.ts";
 import { mapLimit } from "../core/pool.ts";
-import type { Emit } from "../experiment/events.ts";
+import { onTape, type Emit } from "../experiment/events.ts";
 import type { Incident } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Timing } from "../providers/virtax/virtax-run.ts";
@@ -87,7 +87,9 @@ export interface BenchmarkOptions {
  * first, each on a lab of its own. Never rejects for what happens along the way. That is in the result.
  */
 export async function benchmark(options: BenchmarkOptions): Promise<{ body: BenchmarkBody; evidence: BenchmarkEvidence }> {
-  const { source, trace, emit, pairs, parallel, maxMs, execTimeoutMs } = options;
+  const { source, trace, pairs, parallel, maxMs, execTimeoutMs } = options;
+  const tape = onTape(options.emit);
+  const { emit } = tape;
   const problems: string[] = [];
   const plans: WorkloadPlan[] = [];
   const samples: Sample[] = [];
@@ -95,7 +97,7 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
   let cleanup: CleanupReceipt = { removed: [], left: [] };
   /** Trips when something could not be removed. Going on would let it pile up, and slow down whatever is measured next. */
   const leak = new AbortController();
-  const signal = options.signal === undefined ? leak.signal : AbortSignal.any([options.signal, leak.signal]);
+  const signal = AbortSignal.any([...(options.signal === undefined ? [] : [options.signal]), leak.signal, tape.signal]);
   const sized = options.workloads.map((size) => {
     if (size === null) return { size, unit: null, incident: options.incident };
     const { workload } = options.incident;
@@ -149,31 +151,36 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
   if (lost.length > 0 || cleanup.left.length > 0) problems.push("something could not be removed when it should have been");
   const complete = samples.length === pairs * sized.length * ARMS.length;
   const equivalent = complete && samples.every(({ replays, workload }) => replays.length === planOf(workload).selections.length && replays.every(({ asPlanned }) => asPlanned));
-  const unique = [...new Set(problems)];
-  const body: BenchmarkBody = {
-    schema: "rewind.benchmark/1",
-    provider: source.info,
-    forks: source.forks,
-    incident: {
-      id: options.incident.id,
-      title: options.incident.title,
-      synthetic: options.incident.synthetic === true && trace.synthetic !== false,
-      appSha256: sha256(options.incident.app),
-      oracleSha256: options.incident.oracleSha256,
-      guestSha256: adapterOf(options.incident).sha256,
-      ...(adapterOf(options.incident).id === tasksAdapter.id ? {} : { adapter: adapterOf(options.incident).id }),
-    },
-    trace,
-    settings: { pairs, parallel, maxMs, medianFrom: MEDIAN_FROM, p95From: P95_FROM },
-    plans,
-    equivalent,
-    outcome: unique.length === 0 && equivalent ? "measured" : "inconclusive",
-    problems: unique,
-    cleanedUp: cleanup.left.length === 0,
+  const conclude = (): BenchmarkBody => {
+    const lost = tape.problem();
+    const unique = [...new Set(lost === null ? problems : [...problems, lost])];
+    return {
+      schema: "rewind.benchmark/1",
+      provider: source.info,
+      forks: source.forks,
+      incident: {
+        id: options.incident.id,
+        title: options.incident.title,
+        synthetic: options.incident.synthetic === true && trace.synthetic !== false,
+        appSha256: sha256(options.incident.app),
+        oracleSha256: options.incident.oracleSha256,
+        guestSha256: adapterOf(options.incident).sha256,
+        ...(adapterOf(options.incident).id === tasksAdapter.id ? {} : { adapter: adapterOf(options.incident).id }),
+      },
+      trace,
+      settings: { pairs, parallel, maxMs, medianFrom: MEDIAN_FROM, p95From: P95_FROM },
+      plans,
+      equivalent,
+      outcome: unique.length === 0 && equivalent ? "measured" : "inconclusive",
+      problems: unique,
+      cleanedUp: cleanup.left.length === 0,
+    };
   };
+  emit("benchmark.finished", { outcome: conclude().outcome, digest: digestOf(conclude()) });
+  // Once more, since the last event can be the one that is lost.
+  const body = conclude();
   const summary = summarize(samples);
   const comparison = compare(samples, body);
-  emit("benchmark.finished", { outcome: body.outcome, digest: digestOf(body) });
   return { body, evidence: { samples, summary, comparison, planning: { removed: planned }, cleanup } };
 
   function planOf(workload: number | null): WorkloadPlan {

@@ -6,9 +6,10 @@ import type { Client } from "virtax";
 import { digestOf } from "../../core/canonical.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { asLines } from "../../core/visible.ts";
+import { writeAll } from "../../core/write-all.ts";
 import type { CleanupReceipt } from "../provider.ts";
 import { Calls, CALL_MS, TEARDOWN_MS } from "./calls.ts";
-import { Entries, OWNER_LABEL, writeAll, type Entry, type JournalHeader, type JournalLine, type ProcessId } from "./journal.ts";
+import { Entries, OWNER_LABEL, type Entry, type JournalHeader, type JournalLine, type ProcessId } from "./journal.ts";
 import { sweep, type Kind, type Labelled } from "./sweep.ts";
 import { RUN_LABEL } from "./virtax-run.ts";
 

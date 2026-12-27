@@ -1,5 +1,5 @@
 import { digestOf } from "../core/canonical.ts";
-import type { Emit } from "../experiment/events.ts";
+import { onTape, type Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
 import { benchmark, type BenchmarkBody, type BenchmarkEvidence, type BenchmarkOptions, type LabSource } from "./benchmark.ts";
 import { amortize, comparePairs, resourcesOf, type Amortized, type PairedComparison, type ResourcesUsed } from "./prepared-figures.ts";
@@ -67,7 +67,8 @@ export interface PreparedBenchmarkEvidence extends Omit<BenchmarkEvidence, "comp
  * rejects for what happens along the way.
  */
 export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOptions, "source"> & { readonly source: PreparedSource }): Promise<{ body: PreparedBenchmarkBody; evidence: PreparedBenchmarkEvidence }> {
-  const { emit } = options;
+  const tape = onTape(options.emit);
+  const { emit } = tape;
   const problems: string[] = [];
   let disk: PreparedDisk | null = null;
   let failure: Error | null = null;
@@ -82,34 +83,45 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
 
   // The one that is told at the end is the outcome below, which knows of the disk as well.
   const quietly: Emit = (type, data, branch) => void (type !== "benchmark.finished" && emit(type, data, branch));
-  // Without a disk it is stopped before it makes anything, and still says for which trace and settings.
-  const measured = await benchmark({ ...options, source, emit: quietly, ...(failure === null ? {} : { signal: AbortSignal.abort(failure) }) });
-  const { samples } = measured.evidence;
-  problems.push(...measured.body.problems);
-  if (disk !== null) {
-    const changed = await source.inspect().catch(messageOf);
-    if (changed !== null) problems.push(changed);
-    const elsewhere = samples.find(bootedElsewhere);
-    if (elsewhere !== undefined) problems.push(`${elsewhere.arm}, pair ${elsewhere.pair}: a machine did not boot a copy of the prepared disk`);
+  const signals = [...(options.signal === undefined ? [] : [options.signal]), tape.signal];
+  let measured: Awaited<ReturnType<typeof benchmark>>;
+  let removal: PreparedBenchmarkEvidence["removal"];
+  try {
+    // Without a disk it is stopped before it makes anything, and still says for which trace and settings.
+    measured = await benchmark({ ...options, source, emit: quietly, signal: failure === null ? AbortSignal.any(signals) : AbortSignal.abort(failure) });
+    problems.push(...measured.body.problems);
+    if (disk !== null) {
+      const changed = await source.inspect().catch(messageOf);
+      if (changed !== null) problems.push(changed);
+      const elsewhere = measured.evidence.samples.find(bootedElsewhere);
+      if (elsewhere !== undefined) problems.push(`${elsewhere.arm}, pair ${elsewhere.pair}: a machine did not boot a copy of the prepared disk`);
+    }
+  } finally {
+    // Whatever went wrong before, also where nobody expected it.
+    const removing = performance.now();
+    const receipt = await source.remove().catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "the prepared disk", why: messageOf(error) }] }));
+    removal = { ms: tenth(performance.now() - removing), ...receipt };
+    emit("prepared-disk.removed", removal);
   }
-
-  const removing = performance.now();
-  const receipt = await source.remove().catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "the prepared disk", why: messageOf(error) }] }));
-  const removal = { ms: tenth(performance.now() - removing), ...receipt };
-  emit("prepared-disk.removed", removal);
+  const { samples } = measured.evidence;
   if (removal.left.length > 0) problems.push("the prepared disk could not be removed");
 
-  const unique = [...new Set(problems)];
-  const body: PreparedBenchmarkBody = {
-    ...measured.body,
-    schema: "rewind.prepared-benchmark/1",
-    bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest },
-    holds: source.forks === "memory" ? HOLDS : null,
-    outcome: unique.length === 0 ? measured.body.outcome : "inconclusive",
-    problems: unique,
-    cleanedUp: measured.body.cleanedUp && removal.left.length === 0,
+  const conclude = (): PreparedBenchmarkBody => {
+    const lost = tape.problem();
+    const unique = [...new Set(lost === null ? problems : [...problems, lost])];
+    return {
+      ...measured.body,
+      schema: "rewind.prepared-benchmark/1",
+      bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest },
+      holds: source.forks === "memory" ? HOLDS : null,
+      outcome: unique.length === 0 ? measured.body.outcome : "inconclusive",
+      problems: unique,
+      cleanedUp: measured.body.cleanedUp && removal.left.length === 0,
+    };
   };
-  emit("benchmark.finished", { outcome: body.outcome, digest: digestOf(body) });
+  emit("benchmark.finished", { outcome: conclude().outcome, digest: digestOf(conclude()) });
+  // Once more, since the last event can be the one that is lost.
+  const body = conclude();
   return { body, evidence: { ...measured.evidence, preparation, removal, ...figuresOf(body, { samples, preparation, removal }) } };
 }
 

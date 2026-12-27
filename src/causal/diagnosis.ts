@@ -1,6 +1,6 @@
 import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { mapLimit } from "../core/pool.ts";
-import type { Emit } from "../experiment/events.ts";
+import { onTape, type Emit } from "../experiment/events.ts";
 import type { Check } from "../experiment/subject.ts";
 import { patched, type Continuity, type Incident, type Intervention, type Observation } from "../incidents/incident.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
@@ -125,7 +125,9 @@ export const GUEST_SHA256 = tasksAdapter.sha256;
  * failure still happen without these events? Never rejects for what happens along the way. That is in the result.
  */
 export async function diagnose(options: DiagnosisOptions): Promise<{ body: DiagnosisBody; evidence: DiagnosisEvidence }> {
-  const { lab, incident, trace, emit, concurrency, execTimeoutMs, confirmRuns = 2 } = options;
+  const { lab, incident, trace, concurrency, execTimeoutMs, confirmRuns = 2 } = options;
+  const tape = onTape(options.emit);
+  const { emit } = tape;
   if (trace.incident !== incident.id) throw new Error(`the trace is of ${trace.incident} and not of ${incident.id}`);
   const adapter = assertFits(lab, incident, [...incident.warmUp, ...trace.events, ...incident.ordinary.events, ...incident.cleanRoom.events]);
   const byId = new Map(trace.events.map((event) => [event.id, event]));
@@ -148,7 +150,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
   /** Trips when a branch could not be removed. Going on would let them pile up on the cluster. */
   const leak = new AbortController();
-  const signal = options.signal === undefined ? leak.signal : AbortSignal.any([options.signal, leak.signal]);
+  const signal = AbortSignal.any([...(options.signal === undefined ? [] : [options.signal]), leak.signal, tape.signal]);
   const look = { seed: trace.seed, events: [], patch: null, onInapplicable: "stop" } as const;
   /** One limit for the search and for all that follows it. */
   const outOfTime = new AbortController();
@@ -235,8 +237,10 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     const cold = checks.filter(({ pass }) => !pass);
     if (cold.length > 0) throw new Error(`the source is not in the middle of what it should be: ${cold.map(({ id }) => id).join(", ")}`);
 
+    signal.throwIfAborted();
     const point = await lab.capture(source, "before-incident");
     emit("point.captured", { point: point.id, of: source.id });
+    signal.throwIfAborted();
     // Made first and left alone until the end: no other branch may ever show in it.
     const bystander = await lab.fork(point, "bystander");
     const bystanderThen = await replay(lab, bystander, look, execTimeoutMs);
@@ -285,6 +289,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
     // Being told to stop leaves nothing to conclude, and may have ended the processes that would be asked.
     options.signal?.throwIfAborted();
+    tape.signal.throwIfAborted();
     // The same when the time is up. A search that was ended by it has said so already.
     if (found.stopped?.by !== "time") {
       outOfTime.signal.throwIfAborted();
@@ -309,42 +314,47 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
   const claim: DiagnosisBody["claim"] =
     found?.witness == null ? "none" : found.exact?.globalMinimum ? "global-minimum" : found.oneMinimal.proven ? "1-minimal" : "reproduces";
-  const unique = [...new Set(problems)];
-  // The full trace ran through, the same way each time, and did not give the failure. That is an answer too.
-  const answered = found?.fullTrace === "clean" || found?.fullTrace === "other-failure" || found?.fullTrace === "invalid";
-  const notReproduced = answered && unique.length === 1;
-  const diagnosed = unique.length === 0 && (claim === "1-minimal" || claim === "global-minimum") && isolation !== null;
-  if (!diagnosed && !notReproduced && unique.length === 0) unique.push(`the witness could not be shown to be 1-minimal: ${found?.oneMinimal.missing.join("; ") ?? "there is none"}`);
-  const body: DiagnosisBody = {
-    schema: "rewind.diagnosis/1",
-    provider: lab.info,
-    forks: lab.forks,
-    incident: {
-      id: incident.id,
-      title: incident.title,
-      synthetic: incident.synthetic === true && trace.synthetic !== false,
-      appSha256: sha256(incident.app),
-      oracleSha256: incident.oracleSha256,
-      guestSha256: adapter.sha256,
-      // The first adapter goes without saying, as in every report from before there was a second one.
-      ...(adapter.id === tasksAdapter.id ? {} : { adapter: adapter.id }),
-    },
-    trace,
-    captured,
-    settings: { confirmRuns, maxRuns: options.maxRuns, maxMs: options.maxMs, exact: options.exact },
-    search: found === null ? null : conclusionsOf(found),
-    claim,
-    timeline,
-    reset,
-    unrepaired,
-    interventions,
-    isolation,
-    outcome: diagnosed ? "diagnosed" : notReproduced ? "not-reproduced" : "inconclusive",
-    problems: unique,
-    cleanedUp: cleanup.left.length === 0,
+  const conclude = (): DiagnosisBody => {
+    const lost = tape.problem();
+    const unique = [...new Set(lost === null ? problems : [...problems, lost])];
+    // The full trace ran through, the same way each time, and did not give the failure. That is an answer too.
+    const answered = found?.fullTrace === "clean" || found?.fullTrace === "other-failure" || found?.fullTrace === "invalid";
+    const notReproduced = answered && unique.length === 1;
+    const diagnosed = unique.length === 0 && (claim === "1-minimal" || claim === "global-minimum") && isolation !== null;
+    if (!diagnosed && !notReproduced && unique.length === 0) unique.push(`the witness could not be shown to be 1-minimal: ${found?.oneMinimal.missing.join("; ") ?? "there is none"}`);
+    return {
+      schema: "rewind.diagnosis/1",
+      provider: lab.info,
+      forks: lab.forks,
+      incident: {
+        id: incident.id,
+        title: incident.title,
+        synthetic: incident.synthetic === true && trace.synthetic !== false,
+        appSha256: sha256(incident.app),
+        oracleSha256: incident.oracleSha256,
+        guestSha256: adapter.sha256,
+        // The first adapter goes without saying, as in every report from before there was a second one.
+        ...(adapter.id === tasksAdapter.id ? {} : { adapter: adapter.id }),
+      },
+      trace,
+      captured,
+      settings: { confirmRuns, maxRuns: options.maxRuns, maxMs: options.maxMs, exact: options.exact },
+      search: found === null ? null : conclusionsOf(found),
+      claim,
+      timeline,
+      reset,
+      unrepaired,
+      interventions,
+      isolation,
+      outcome: diagnosed ? "diagnosed" : notReproduced ? "not-reproduced" : "inconclusive",
+      problems: unique,
+      cleanedUp: cleanup.left.length === 0,
+    };
   };
+  const body = conclude();
   emit("diagnosis.finished", { outcome: body.outcome, digest: digestOf(body) });
-  return { body, evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, charged: found?.charged ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
+  // Once more, since the last event can be the one that is lost.
+  return { body: conclude(), evidence: { sourceInstance, ...(sourceContinuity === undefined ? {} : { sourceContinuity }), counterfactuals, remembered: found?.remembered ?? 0, charged: found?.charged ?? 0, mostBranchesAtOnce: mostAtOnce, cleanup } };
 
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fsyncSync, futimesSync, openSync, writeSync } from "node:fs";
+import { closeSync, constants, fsyncSync, futimesSync, openSync } from "node:fs";
+import { writeAll } from "../../core/write-all.ts";
 import type { Kind } from "./sweep.ts";
 
 /** On everything that a run with a journal makes, beside the label of the run. Its value is written nowhere but in the journal and on the cluster. */
@@ -161,12 +162,6 @@ export class Journal {
 }
 
 const now = (): string => new Date().toISOString();
-
-/** Writes all of it, however little a write takes at once. */
-export function writeAll(file: number, text: string): void {
-  const bytes = Buffer.from(text);
-  for (let written = 0; written < bytes.length; ) written += writeSync(file, bytes, written);
-}
 
 /** How often a run that goes on says so, for a computer that cannot look at its process. */
 const BEAT_MS = 60_000;

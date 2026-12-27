@@ -1,4 +1,5 @@
-import { closeSync, openSync, writeSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
+import { writeAll } from "../core/write-all.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
@@ -72,12 +73,17 @@ export type ForkLabEvent = {
 export type EventSink = (event: ForkLabEvent) => void;
 export type Emit = <Type extends EventType>(type: Type, data: EventData[Type], branch?: string) => void;
 
+/**
+ * Gives every event to every sink. When one of them fails, the others still get it, and then this throws. From then on it
+ * throws at each event, since a record with a hole in it is no evidence, also when later events could be written again.
+ */
 export function eventStream(
   options: { runId: string; provider: ProviderInfo; now?: () => Date },
   sinks: readonly EventSink[],
 ): Emit {
   const now = options.now ?? (() => new Date());
   let seq = 0;
+  let lost: { readonly error: unknown } | undefined;
   return (type, data, branch) => {
     const event = {
       v: 1,
@@ -90,12 +96,52 @@ export function eventStream(
       ...(branch === undefined ? {} : { branch }),
       data,
     } as ForkLabEvent;
-    for (const sink of sinks) sink(event);
+    for (const sink of sinks) {
+      try {
+        sink(event);
+      } catch (error) {
+        lost ??= { error };
+      }
+    }
+    if (lost !== undefined) throw lost.error;
+  };
+}
+
+/** What happens, written down for as long as that can be done. */
+export interface Tape {
+  /** Never throws. Whoever removes machines must not be stopped by a full disk. */
+  readonly emit: Emit;
+  /** Aborts with the first event that is lost: nothing new may begin then. */
+  readonly signal: AbortSignal;
+  /** Why this can be no evidence, or null. To be asked after the last event. */
+  readonly problem: () => string | null;
+}
+
+export function onTape(emit: Emit): Tape {
+  const lost = new AbortController();
+  return {
+    signal: lost.signal,
+    problem: () => (lost.signal.aborted ? (lost.signal.reason as Error).message : null),
+    emit: (type, data, branch) => {
+      try {
+        emit(type, data, branch);
+      } catch (error) {
+        lost.abort(new Error(`not everything that happened could be written down, so nothing more was begun: ${error instanceof Error ? error.message : String(error)}`));
+      }
+    },
   };
 }
 
 /** Appends one JSON object per line. Writes are synchronous, so a crash loses no event already emitted. Only its owner can read it. */
 export function jsonlFile(path: string): { sink: EventSink; close: () => void } {
   const file = openSync(path, "a", 0o600);
-  return { sink: (event) => void writeSync(file, `${JSON.stringify(event)}\n`), close: () => closeSync(file) };
+  let torn = false;
+  const sink: EventSink = (event) => {
+    // After a line that did not fit, the next one begins on a line of its own.
+    const before = torn ? "\n" : "";
+    torn = true;
+    writeAll(file, `${before}${JSON.stringify(event)}\n`);
+    torn = false;
+  };
+  return { sink, close: () => closeSync(file) };
 }

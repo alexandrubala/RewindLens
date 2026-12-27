@@ -82,6 +82,7 @@ export class VirtaxRun {
   readonly #observe: Observer;
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
+  #unheard: { readonly error: unknown } | undefined;
   /** Being made or made. Machines that boot at the same time wait for the same one. */
   #network: Promise<Network> | undefined;
 
@@ -96,7 +97,7 @@ export class VirtaxRun {
     this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
     this.#observe = options.observe ?? {};
     this.#signal = options.signal;
-    this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#observe.call?.(record) });
+    this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#tell(({ call }) => call?.(record)) });
     this.#provenDigest = options.provenDigest;
   }
 
@@ -208,13 +209,23 @@ export class VirtaxRun {
     return { removed: [...new Set(removed)], left: [...left, ...unknown] };
   }
 
+  /** Whoever listens may fail, as on a full disk. That ends the making of things, and never a removal or the wait for one. */
+  #tell(what: (observe: Observer) => void): void {
+    try {
+      what(this.#observe);
+    } catch (error) {
+      this.#unheard ??= { error };
+    }
+  }
+
   /** The one way to make something. It is written down first, and never asked for twice unless the first call surely made nothing. */
   async #make<Thing extends Labelled>(type: Kind, name: string, stage: string, ask: (described: Described) => Promise<Thing>): Promise<Thing> {
     this.#signal?.throwIfAborted();
+    if (this.#unheard !== undefined) throw new Error(`what this run does cannot be written down any more, so nothing more is made: ${messageOf(this.#unheard.error)}`);
     const begun = this.#journal.begin({ run: this.#runId, kind: type, name: named(name) });
     const made = (thing: Thing) => {
       begun.made(thing.id);
-      this.#observe.created?.({ type, id: thing.id, name: thing.name ?? "" });
+      this.#tell(({ created }) => created?.({ type, id: thing.id, name: thing.name ?? "" }));
     };
     try {
       const thing = await this.#calls.once(stage, () => ask({ name: named(name), labels: this.labels }), (late) => void late.then(made, () => {}));
@@ -244,7 +255,7 @@ export class VirtaxRun {
   async #imageOn(disk: Disk, image: string): Promise<OciImage> {
     const from = await this.#calls.wait("image.oci", this.#waitMs, (signal) => this.#client.image.oci(disk, { signal }));
     const digest = from.digest ?? null;
-    this.#observe.image?.({ reference: from.reference ?? null, digest });
+    this.#tell(({ image }) => image?.({ reference: from.reference ?? null, digest }));
     if (this.#provenDigest !== undefined) assertProven(image, digest, this.#provenDigest);
     return from;
   }
@@ -259,7 +270,10 @@ export class VirtaxRun {
     try {
       const running = await this.#calls.wait(`${name}.machine.running`, this.#waitMs, async (signal) => {
         for await (const now of this.#client.machine.watch(machine, { signal })) {
-          if (now.waiting !== undefined && now.waiting !== why) this.#observe.waiting?.(now.id, now.waiting);
+          if (now.waiting !== undefined && now.waiting !== why) {
+            const why = now.waiting;
+            this.#tell(({ waiting }) => waiting?.(now.id, why));
+          }
           why = now.waiting ?? why;
           if (now.phase === "running" && now.kind === "oci") return now;
           if (now.calledOff !== undefined) throw new Error(`machine ${name} (${now.id}) was called off: ${now.calledOff.why}`);
@@ -284,7 +298,8 @@ export class VirtaxRun {
     this.#signal?.throwIfAborted();
     const started = performance.now();
     const result = await work();
-    this.#observe.timed?.({ operation, ms: Math.round((performance.now() - started) * 10) / 10 });
+    const ms = Math.round((performance.now() - started) * 10) / 10;
+    this.#tell(({ timed }) => timed?.({ operation, ms }));
     return result;
   }
 

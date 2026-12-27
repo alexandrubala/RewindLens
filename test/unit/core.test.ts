@@ -50,6 +50,25 @@ test("the pool reaches its limit, never passes it, and answers in order", async 
   assert.deepEqual(results, [10, 20, 30, 40, 50]);
 });
 
+test("the pool waits for all that it has started before it says that something failed, and starts nothing more", async () => {
+  const events: string[] = [];
+  let finish = () => {};
+  const slow = new Promise<void>((resolve) => (finish = resolve));
+  const work = mapLimit(["slow", "fails", "never"], 2, async (item) => {
+    events.push(`${item} began`);
+    if (item === "fails") throw new Error("the first failure");
+    await slow;
+    events.push(`${item} ended`);
+    throw new Error("a later failure");
+  });
+  const settled = work.catch((error: Error) => events.push(error.message));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["slow began", "fails began"]);
+  finish();
+  await settled;
+  assert.deepEqual(events, ["slow began", "fails began", "slow ended", "the first failure"]);
+});
+
 test("the pool starts nothing new after an abort, and refuses a limit below 1", async () => {
   const stop = new AbortController();
   const started: number[] = [];
