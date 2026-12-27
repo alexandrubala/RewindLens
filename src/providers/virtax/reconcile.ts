@@ -3,7 +3,9 @@ import { Database, LEASES, Leases, type Lease } from "../../core/database.ts";
 import { asLines } from "../../core/visible.ts";
 import { labelledOn, type Labelled } from "../leftovers.ts";
 import type { Calls } from "./calls.ts";
-import { goingOn, isOpen, journalsIn, matchIn, type JournalFile } from "./recovery.ts";
+import { heldAgainst } from "./copies.ts";
+import type { Copies } from "./journal.ts";
+import { goingOn, isOpen, matchIn, type JournalFile } from "./recovery.ts";
 import type { Kind } from "./sweep.ts";
 import { RUN_LABEL } from "./virtax-run.ts";
 
@@ -83,6 +85,8 @@ export interface ReconcileOptions {
   readonly client: Client;
   readonly calls: Pick<Calls, "read">;
   readonly journals: string;
+  /** Where the second copies of the journals are, or null. */
+  readonly copies?: Copies | null;
   readonly apiSha256: string;
   readonly sightings: Sightings;
   /** Who looks. Two at once would do no harm, and only one of them writes down what it saw. */
@@ -98,13 +102,13 @@ export class AlreadyLooking extends Error {}
  * thing was first seen, and has no way to remove anything: what is to go is named by `recover`, of one run, in a plan that somebody
  * reads. Without an answer to any of its questions it has no result, since half a list would look like good news.
  */
-export async function reconcile({ client, calls, journals, apiSha256, sightings, holder, leaseMs = 120_000, now = () => new Date() }: ReconcileOptions): Promise<Look> {
+export async function reconcile({ client, calls, journals, copies = null, apiSha256, sightings, holder, leaseMs = 120_000, now = () => new Date() }: ReconcileOptions): Promise<Look> {
   const lease = sightings.leases.take(`reconcile ${apiSha256}`, holder, leaseMs);
   if (lease === null) throw new AlreadyLooking("another process is looking at this cluster now. Nothing was asked");
   try {
     // First the cluster and then the journals. A run writes down what it asks for before it does, so what is new is in them by then.
     const things = await labelledOn(client, RUN_LABEL, calls);
-    const { all, unreadable } = journalsIn(journals);
+    const { all, unreadable } = heldAgainst(journals, copies);
     const here = all.filter(({ header }) => header.apiSha256 === apiSha256);
     const at = now().toISOString();
     const first = sightings.note(lease, apiSha256, things.map(({ id }) => id), at);

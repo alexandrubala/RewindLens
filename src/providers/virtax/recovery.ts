@@ -99,6 +99,8 @@ export interface JournalFile {
   readonly entries: Entries;
   /** Of the last whole line, for the next one to name. Null in a journal of the first kind, whose lines name none. */
   readonly last: string | null;
+  /** The whole lines as they stand there, without those that were cut off. */
+  readonly lines: readonly string[];
 }
 
 /**
@@ -127,7 +129,7 @@ export function readJournal(path: string): JournalFile {
     const last = header.journal === "forklab.journal/1" ? null : lastOf(whole);
     const entries = new Entries();
     for (const line of rest) entries.apply(line as JournalLine);
-    return { path, header, entries, last };
+    return { path, header, entries, last, lines: whole.map(({ text }) => text) };
   } finally {
     closeSync(file);
   }
@@ -178,8 +180,7 @@ export function journalsIn(directory: string): { readonly all: JournalFile[]; re
 }
 
 /** Every journal there that is not closed, those that nobody can read, and those that were closed on somebody's word. */
-export function unfinishedIn(directory: string): Unfinished {
-  const { all, unreadable } = journalsIn(directory);
+export function unfinishedIn(directory: string, { all, unreadable }: ReturnType<typeof journalsIn> = journalsIn(directory)): Unfinished {
   return { unfinished: all.filter(({ entries }) => !entries.closed), unreadable, vouched: all.filter(({ entries }) => entries.closed && entries.vouched().length > 0) };
 }
 
@@ -335,6 +336,8 @@ export interface Confirmed {
   readonly adopt?: readonly string[] | undefined;
   /** Asked once more when the journal is claimed and the plan is still the same, before the first thing is removed. It throws to stop it. */
   readonly stillMine?: (() => void) | undefined;
+  /** Brings the second copy of the journal up to the first, while it is claimed. It says why it could not, or null. */
+  readonly bringUp?: ((path: string) => string | null) | undefined;
   /** For the plan, and again for the removal. */
   readonly budgetMs?: number | undefined;
   readonly waitMs?: number;
@@ -347,6 +350,8 @@ export interface Recovered extends CleanupReceipt {
   /** Labelled with the run and not touched. */
   readonly stays: Plan["stays"];
   readonly closed: boolean;
+  /** Why the second copy of the journal has not all that the first has, or null. */
+  readonly uncopied: string | null;
 }
 
 /**
@@ -355,7 +360,7 @@ export interface Recovered extends CleanupReceipt {
  * closed only when the cluster has said of each thing that it is gone, and nothing may still come. What came late is written down as
  * being there before it is removed, so that whoever is killed in between leaves a journal that is open.
  */
-export async function carryOut({ path, digest, apiSha256, client, notMade, adopt, stillMine, budgetMs = TEARDOWN_MS, waitMs = 120_000, settleMs = SETTLE_MS }: Confirmed): Promise<Recovered> {
+export async function carryOut({ path, digest, apiSha256, client, notMade, adopt, stillMine, bringUp, budgetMs = TEARDOWN_MS, waitMs = 120_000, settleMs = SETTLE_MS }: Confirmed): Promise<Recovered> {
   if (notMade !== undefined) assertEvidence(notMade);
   assertRecoverable(readJournal(path), apiSha256);
   const token = claim(path);
@@ -407,7 +412,7 @@ export async function carryOut({ path, digest, apiSha256, client, notMade, adopt
     append(path, settled ? [...lines, { at, closed: true }] : lines);
     return {
       removed, left, wanted: ids.size, closed: settled, stays: plan.stays.filter(({ why }) => why !== FROZEN),
-      vouched: lines.filter((line) => "vouched" in line).length,
+      vouched: lines.filter((line) => "vouched" in line).length, uncopied: bringUp?.(path) ?? null,
     };
   } finally {
     release(path, token);
@@ -450,16 +455,19 @@ export function release(path: string, token: string): void {
 /** Only ever adds. Something may be adding to the file at the same moment, so nothing is cut from it. */
 export function append(path: string, lines: readonly JournalLine[]): void {
   let { last } = readJournal(path);
+  addLines(path, lines.map((line) => {
+    const text = last === null ? JSON.stringify(line) : chained(JSON.stringify(line), last);
+    if (last !== null) last = sha256(text);
+    return text;
+  }));
+}
+
+export function addLines(path: string, texts: readonly string[], sync: (file: number) => void = fsyncSync): void {
   const file = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
   try {
     const cut = readFileSync(file).at(-1) === 10 ? "" : `${CUT_OFF}\n`;
-    const texts = lines.map((line) => {
-      const text = last === null ? JSON.stringify(line) : chained(JSON.stringify(line), last);
-      if (last !== null) last = sha256(text);
-      return `${text}\n`;
-    });
-    writeAll(file, `${cut}${texts.join("")}`);
-    fsyncSync(file);
+    writeAll(file, `${cut}${texts.map((text) => `${text}\n`).join("")}`);
+    sync(file);
   } finally {
     closeSync(file);
   }

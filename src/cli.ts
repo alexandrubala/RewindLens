@@ -50,7 +50,7 @@ import { MockLab } from "./providers/mock/mock-lab.ts";
 import { MockProvider } from "./providers/mock/mock-provider.ts";
 import type { CleanupReceipt, ForkProvider, ProviderInfo } from "./providers/provider.ts";
 import { SIZES, USUAL_SIZE, type Room, type Size } from "./providers/virtax/capacity.ts";
-import type { Journal } from "./providers/virtax/journal.ts";
+import type { Copies, Journal } from "./providers/virtax/journal.ts";
 import { formatStorage, StorageTally } from "./providers/virtax/storage-summary.ts";
 import type { VirtaxLabOptions } from "./providers/virtax/virtax-lab.ts";
 import { checkoutSubject } from "./subjects/checkout.ts";
@@ -88,6 +88,7 @@ and finds out which events the failure needs.
                                            can show that it was never made: --not-made "<how you know>" beside it
                                            A run that was finished can be named too, since something of it can come late. What has its
                                            mark and is not in its journal stays, unless you say that it is of it: --adopt <id>,<id>
+                                           With a second copy of the journals, one that lost lines comes back whole: --from-copy
                                            For another computer to do so when this one goes away: --hand-over <its name> --key <file>
                                            here, and there --take-over <file> --trust <public key>
   node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
@@ -179,6 +180,8 @@ A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment,
 a name. A bare address is plain text, and takes VIRTAX_PLAINTEXT=loopback (this computer, or a tunnel's near end) or
 VIRTAX_PLAINTEXT=private (a private network whose listeners may have the key). Reports and logs are
 stored in .forklab beside this program, or in the directory that REWIND_DATA names, for you alone to read.
+REWIND_JOURNAL_COPY names a directory on another device for a second copy of what a run writes down before it asks a cluster for
+anything. If that copy cannot be written, nothing is asked for. Whether the two are lost together is for you to know.
 
 Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
@@ -388,9 +391,16 @@ async function loadLive() {
 /** Where runs write down what they ask a cluster for. Apart from their reports, since it has to be there before anything else is. */
 const JOURNALS = join(DATA, "journals");
 
-/** Opens the journal of a run. It has to be there before the first machine is. */
+/** Where every journal is written a second time, or null when nobody has named a place for it. One that is named and is none is refused. */
+async function copiesHere(): Promise<Copies | null> {
+  const { COPY_VARIABLE, copiesIn } = await import("./providers/virtax/copies.ts");
+  const directory = process.env[COPY_VARIABLE]?.trim();
+  return directory ? copiesIn(directory, await privateDirectory(JOURNALS)) : null;
+}
+
+/** Opens the journal of a run. It has to be there before the first machine is, and its copy as well. */
 const openJournal = async ({ fileJournal, thisProcess }: Awaited<ReturnType<typeof loadLive>>, runId: string, { apiSha256, build }: { apiSha256: string; build: string }): Promise<Journal> =>
-  fileJournal(join(await privateDirectory(JOURNALS), `${runId}.jsonl`), { run: runId, apiSha256, build, process: thisProcess() });
+  fileJournal(join(await privateDirectory(JOURNALS), `${runId}.jsonl`), { run: runId, apiSha256, build, process: thisProcess() }, await copiesHere());
 
 /** Whether a journal of this process ended with something open. Then the exit code says so, whatever became of the run besides. */
 let unfinished = false;
@@ -806,7 +816,21 @@ async function recover(args: string[]): Promise<number> {
   if (extra.length > 0) throw new UsageError("recover takes one run");
   if (values["hand-over"] !== undefined || values["take-over"] !== undefined || values.key !== undefined || values.trust !== undefined) return await handover(run, values);
   const live = await loadLive();
-  const found = live.unfinishedIn(JOURNALS);
+  const { bringUp, fromCopy, heldAgainst, withoutItsCopy } = await import("./providers/virtax/copies.ts");
+  const copies = await copiesHere();
+  if (values["from-copy"] === true) {
+    if (run === undefined || values.confirm !== undefined || values["not-made"] !== undefined || values.adopt !== undefined) throw new UsageError("--from-copy goes with a run, and with nothing else");
+    if (copies === null) throw new UsageError("--from-copy needs REWIND_JOURNAL_COPY, which says where the copies are");
+    const { added, aside } = fromCopy(runNamed(run), await privateDirectory(JOURNALS), copies);
+    say([
+      `Taken from its copy  ${added} lines of the journal of ${run}. Nothing was asked of a cluster`,
+      ...(aside === null ? [] : [`What was there is kept as ${fromHere(JOURNALS, basename(aside))}`]),
+      `To see what is there of it: node src/cli.ts recover ${run}`,
+    ].join("\n"));
+    return EXIT.ok;
+  }
+  const held = heldAgainst(JOURNALS, copies);
+  const found = live.unfinishedIn(JOURNALS, held);
   if (run === undefined) {
     if (values.confirm !== undefined || values["not-made"] !== undefined || values.adopt !== undefined) throw new UsageError("--confirm goes with the run that the plan is of, and --not-made goes with both. --adopt goes with a run too");
     say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? apiSha256Of(process.env["VIRTAX_API"]) : null));
@@ -816,10 +840,14 @@ async function recover(args: string[]): Promise<number> {
   const adopt = values.adopt?.split(",").map((id) => id.trim());
   if (adopt?.some((id) => !/^\w{1,64}$/.test(id))) throw new UsageError("--adopt takes the ids of things as a plan names them, with commas between them");
   // One that is closed as well: something of it can have come since.
-  const journal = live.journalsIn(JOURNALS).all.find(({ header }) => header.run === run);
+  const journal = held.all.find(({ header }) => header.run === run);
+  const bad = held.unreadable.find(({ name }) => name === `${run}.jsonl`);
+  if (journal === undefined && bad !== undefined) throw new UsageError(`the journal of ${run} is not gone by: ${bad.why}`);
   if (journal === undefined) throw new UsageError(`there is no unfinished run ${run} here. The list of them: node src/cli.ts recover`);
   const settings = clusterSettings();
   live.assertRecoverable(journal, settings.apiSha256);
+  const alone = withoutItsCopy(journal, copies);
+  if (alone !== null) warn(oneLine(`NOT COMPARED  the journal of ${run}: ${alone}`));
   const { client } = await live.openCluster(settings);
   try {
     if (values.confirm === undefined) {
@@ -828,7 +856,8 @@ async function recover(args: string[]): Promise<number> {
       say(live.formatPlan(plan));
       return plan.remove.length + plan.unseen.length + plan.stays.length === 0 ? EXIT.ok : EXIT.leftovers;
     }
-    const { removed, left, wanted, vouched, stays, closed } = await live.carryOut({ path: journal.path, digest: values.confirm, apiSha256: settings.apiSha256, client, notMade: values["not-made"], adopt });
+    const { removed, left, wanted, vouched, stays, closed, uncopied } = await live.carryOut({ path: journal.path, digest: values.confirm, apiSha256: settings.apiSha256, client, notMade: values["not-made"], adopt, ...(copies === null ? {} : { bringUp: (path: string) => bringUp(path, copies) }) });
+    if (uncopied !== null) warn(oneLine(`NOT COPIED  what was done now stands in the journal of ${run} and not in its copy: ${uncopied}`));
     say([
       `Removed    ${removed.length} of ${wanted}. A thing counts as removed when the cluster, asked for it by its id, has none such`,
       ...(vouched === 0 ? [] : [`On your word  ${vouched} asked for without an answer. Nothing here has seen that it was never made. The journal has what you gave for it`]),
@@ -856,7 +885,13 @@ async function handover(run: string | undefined, values: Values): Promise<number
     // Given already, and the file did not get there. It can be made again for that computer, and for no other.
     const again = readJournal(path).entries.handed;
     if (again !== null && again !== to) throw new UsageError(`run ${run} was handed over to ${again}. Nothing was changed`);
+    const copies = await copiesHere();
+    const { bringUp, COPY_VARIABLE } = await import("./providers/virtax/copies.ts");
+    if (readJournal(path).header.copied === true && copies === null) throw new UsageError(`the journal of ${run} has a second copy, which has to say as well that the run is not this computer's any more. ${COPY_VARIABLE} does not say where it is. Nothing was handed over`);
     const given = again === null ? handOver(path, { to, key: signing, apiSha256 }) : handoverOf(path, { key: signing });
+    // Before anybody can carry it away. Otherwise the copy would still give the run to this computer.
+    const uncopied = copies === null ? null : bringUp(path, copies);
+    if (uncopied !== null) throw new UsageError(`the copy of the journal of ${run} does not say yet that it is handed over (${uncopied}), so nothing was signed for ${to}. This computer will not recover it any more. Ask for the same again`);
     const directory = await privateDirectory(join(DATA, "handovers"));
     await writePrivate(join(directory, `${run}.json`), `${JSON.stringify(given)}\n`);
     say(`Handed over  ${run} to ${to}. This computer will not recover it any more\nTo carry there, privately, within an hour: ${fromHere(directory, `${run}.json`)}\nSigned with  ${given.keyId}`);
@@ -892,7 +927,7 @@ async function reconcileCommand(args: string[]): Promise<number> {
           const { client } = await live.openCluster(settings);
           try {
             const calls = new live.Calls({ callMs: 30_000, retryMs: 10_000, signal });
-            const found = await reconcile({ client, calls, journals: JOURNALS, apiSha256: settings.apiSha256, sightings, holder: `${hostname()} ${process.pid}` });
+            const found = await reconcile({ client, calls, journals: JOURNALS, copies: await copiesHere(), apiSha256: settings.apiSha256, sightings, holder: `${hostname()} ${process.pid}` });
             say(formatLook(found));
             code = needsSomebody(found) ? EXIT.leftovers : EXIT.ok;
           } finally {
@@ -934,7 +969,7 @@ async function reapCommand(args: string[]): Promise<number> {
     try {
       for (let look = 1; look <= times && !signal.aborted; look++) {
         try {
-          const reaped = await reap({ open, journals: JOURNALS, apiSha256: settings.apiSha256, turns, holder: `${hostname()} ${process.pid}`, remove, most, signal });
+          const reaped = await reap({ open, journals: JOURNALS, copies: await copiesHere(), apiSha256: settings.apiSha256, turns, holder: `${hostname()} ${process.pid}`, remove, most, signal });
           say(formatReaped(reaped));
           code = reaped.unknown !== null ? EXIT.inconclusive : isClean(reaped) ? EXIT.ok : EXIT.leftovers;
         } catch (error) {

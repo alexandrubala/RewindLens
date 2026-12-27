@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fsyncSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { closeSync, constants, fstatSync, fsyncSync, openSync, readSync, unlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { sha256 } from "../../core/canonical.ts";
 import { writeAll } from "../../core/write-all.ts";
 import type { Kind } from "./sweep.ts";
@@ -30,6 +30,8 @@ export interface JournalHeader {
   readonly build: string;
   readonly startedAt: string;
   readonly process: ProcessId;
+  /** Whether there is a second copy in another place. Whoever has only this one then knows that it was not held against that. */
+  readonly copied?: true;
 }
 
 /** Something that was asked for. `run` is its label's value, since a prepared disk has another one than the machines. */
@@ -287,28 +289,68 @@ const now = (): string => new Date().toISOString();
 /** The text of a line after another one, whose digest stands in it. This finds a line that was lost. It keeps nobody from writing all of it anew. */
 export const chained = (line: string, last: string): string => `{"prev":"${last}",${line.slice(1)}`;
 
-/** A journal in a new file that only its owner can read. It is there for good, name and all, before anything is asked for. */
-export function fileJournal(path: string, header: Omit<JournalHeader, "journal" | "owner" | "startedAt">): Journal {
+/** A second place for journals, which `copiesIn` has looked at. */
+export interface Copies {
+  readonly directory: string;
+  readonly sync: (file: number) => void;
+}
+
+/**
+ * A journal in a new file that only its owner can read. It is there for good, name and all, before anything is asked for.
+ *
+ * With `copies` every line goes into a second file as well, and one that has to come before a call is on both disks, and was read
+ * from both again, before that call is made. If the second cannot be had, the first says that the call was never made, and nothing
+ * is made any more. What is read again comes from the system, which may have it from its memory: `sync` is what it is told by.
+ */
+export function fileJournal(path: string, header: Omit<JournalHeader, "journal" | "owner" | "startedAt" | "copied">, copies: Copies | null = null): Journal {
   const owner = randomUUID();
-  const file = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+  const places = [{ path, sync: fsyncSync as Copies["sync"] }, ...(copies === null ? [] : [{ path: join(copies.directory, basename(path)), sync: copies.sync }])];
+  const files: { readonly path: string; readonly file: number; readonly sync: Copies["sync"] }[] = [];
   let last: string | null = null;
+  const add = ({ file, sync }: (typeof files)[number], text: string, durable: boolean) => {
+    writeAll(file, `${text}\n`);
+    if (!durable) return;
+    sync(file);
+    const bytes = Buffer.from(`${text}\n`);
+    const again = Buffer.alloc(bytes.length);
+    const from = fstatSync(file).size - bytes.length;
+    if (from < 0 || readSync(file, again, 0, again.length, from) !== bytes.length || !again.equals(bytes)) throw new Error("what was written to a journal is not what is in it");
+  };
   const write: WriteLine = (line, durable) => {
     const text = last === null ? line.trimEnd() : chained(line.trimEnd(), last);
-    writeAll(file, `${text}\n`);
+    const [first, second] = files;
+    add(first!, text, durable);
     last = sha256(text);
-    if (durable) fsyncSync(file);
-  };
-  const end = () => closeSync(file);
-  try {
-    write(`${JSON.stringify({ journal: "forklab.journal/2", ...header, owner, startedAt: now() } satisfies JournalHeader)}\n`, true);
-    const directory = openSync(dirname(path), constants.O_RDONLY);
+    if (second === undefined) return;
     try {
-      fsyncSync(directory);
-    } finally {
-      closeSync(directory);
+      add(second, text, durable);
+    } catch (error) {
+      const { n, ask } = JSON.parse(line) as { n?: number; ask?: unknown };
+      if (ask !== undefined) {
+        // It is in the first and will not be asked for. Without this, whoever reads the first would wait for it for good.
+        try {
+          add(first!, chained(JSON.stringify({ at: now(), n, refused: true }), last), true);
+        } catch {}
+      }
+      throw new Error(`the second copy of the journal could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const end = () => files.forEach(({ file }) => closeSync(file));
+  try {
+    for (const place of places) files.push({ ...place, file: openSync(place.path, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | constants.O_NOFOLLOW, 0o600) });
+    write(`${JSON.stringify({ journal: "forklab.journal/2", ...header, owner, startedAt: now(), ...(copies === null ? {} : { copied: true as const }) } satisfies JournalHeader)}\n`, true);
+    for (const place of places) {
+      const directory = openSync(dirname(place.path), constants.O_RDONLY);
+      try {
+        fsyncSync(directory);
+      } finally {
+        closeSync(directory);
+      }
     }
   } catch (error) {
     end();
+    // Made a moment ago, by this very call, for a run that asks for nothing. One without the other would look like a loss.
+    if (copies !== null) for (const each of files) unlinkSync(each.path);
     throw error;
   }
   return new Journal({ owner, path, write, end });

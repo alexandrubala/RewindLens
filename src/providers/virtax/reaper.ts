@@ -3,8 +3,10 @@ import { Database, LEASES, Leases, type Lease } from "../../core/database.ts";
 import { asLines } from "../../core/visible.ts";
 import { labelledOn } from "../leftovers.ts";
 import { CallFailed, Calls, outcomeOf, TookTooLong, type Outcome } from "./calls.ts";
+import { bringUp, heldAgainst, withoutItsCopy } from "./copies.ts";
+import type { Copies } from "./journal.ts";
 import { isGoing, standingOf } from "./reconcile.ts";
-import { carryOut, digestOfPlan, goingOn, journalsIn, notOfHere, planFor, readJournal, type JournalFile, type Plan } from "./recovery.ts";
+import { carryOut, digestOfPlan, goingOn, notOfHere, planFor, readJournal, type JournalFile, type Plan } from "./recovery.ts";
 import { RUN_LABEL } from "./virtax-run.ts";
 
 const MINUTE = 60_000;
@@ -132,6 +134,8 @@ export interface ReapOptions {
   /** Opened only once it is clear that the cluster is to be asked. */
   readonly open: () => Promise<{ readonly client: Client; close(): Promise<void> }>;
   readonly journals: string;
+  /** Where the second copies of the journals are, or null. */
+  readonly copies?: Copies | null;
   readonly apiSha256: string;
   readonly turns: Turns;
   readonly holder: string;
@@ -181,13 +185,14 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * comes later and later after each failure. A cluster that does not answer is left alone for a while, and that is remembered.
  */
 export async function reap(options: ReapOptions): Promise<Reaped> {
-  const { open, journals, apiSha256: api, turns, holder, remove = false, most = 5, attemptMs = 120_000, waitMs = 60_000, settleMs, callMs = 30_000, retryMs = 10_000, signal, now = Date.now } = options;
+  const { open, journals, copies = null, apiSha256: api, turns, holder, remove = false, most = 5, attemptMs = 120_000, waitMs = 60_000, settleMs, callMs = 30_000, retryMs = 10_000, signal, now = Date.now } = options;
   // Long enough for every run of this look, or the lease would be over in the middle of one. It is renewed before each.
   const leaseMs = attemptMs * 2 + waitMs + 60_000;
   const lease = turns.leases.take(`reap ${api}`, holder, leaseMs);
   if (lease === null) throw new AlreadyReaping("another process is doing this for this cluster now. Nothing was asked, and nothing was removed");
   const at = new Date(now()).toISOString();
-  const { all, unreadable } = journalsIn(journals);
+  const { all, unreadable: found } = heldAgainst(journals, copies);
+  const unreadable = [...found];
   const here = all.filter(({ header }) => header.apiSha256 === api);
   const nothing = (why: string): Reaped => {
     const rest = turns.rest(api);
@@ -219,7 +224,7 @@ export async function reap(options: ReapOptions): Promise<Reaped> {
 
     const able: JournalFile[] = [];
     for (const journal of over) {
-      const why = notByItself(journal);
+      const why = notByItself(journal) ?? withoutItsCopy(journal, copies);
       if (why === null) able.push(journal);
       else say(journal.header.run, "for-somebody", why);
     }
@@ -258,11 +263,12 @@ export async function reap(options: ReapOptions): Promise<Reaped> {
           const stillMine = () => {
             signal?.throwIfAborted();
             turns.leases.renew(lease, leaseMs);
-            const why = notByItself(readJournal(path));
+            const why = notByItself(readJournal(path)) ?? withoutItsCopy(readJournal(path), copies);
             if (why !== null) throw new Error(`${why}. Nothing was removed`);
           };
-          const done = await carryOut({ path, client, apiSha256: api, digest: digestOfPlan(plan), stillMine, budgetMs: attemptMs, waitMs, ...(settleMs === undefined ? {} : { settleMs }) });
+          const done = await carryOut({ path, client, apiSha256: api, digest: digestOfPlan(plan), stillMine, budgetMs: attemptMs, waitMs, ...(copies === null ? {} : { bringUp: (at: string) => bringUp(at, copies) }), ...(settleMs === undefined ? {} : { settleMs }) });
           const { removed, left } = done;
+          if (done.uncopied !== null) unreadable.push({ name: `the copy of ${run}`, why: done.uncopied });
           if (left.length > 0) failed(`${left.length} of it could not be seen to be gone`, { plan: shown, removed, left });
           else if (!done.closed) say(run, "still-awaited", undecided, { plan: shown, removed, nextAt: again(0, LONGEST_MS, "something had no answer, and is looked for once an hour") });
           else {
