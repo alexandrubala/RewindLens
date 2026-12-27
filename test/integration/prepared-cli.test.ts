@@ -111,7 +111,9 @@ describe("benchmark --boot pristine", () => {
   });
 
   test("on a SIMULATED cluster, a prepared disk that stays is named, and the command says so with 4", async (t) => {
-    const { code, output, report } = await onSimulated(t, await madeUpProof(t), ["--pairs", "1", "--workload", "10"], { SIMULATED_KEEPS_DISK: "pristine" });
+    const { code, output, report } = await onSimulated(t, await madeUpProof(t), ["--pairs", "1", "--workload", "10", "--pin"], { SIMULATED_KEEPS_DISK: "pristine" });
+    assert.match(output, /^PINNED {5}every worker of the cluster is asked to keep the whole prepared disk/m);
+    assert.deepEqual([report.body.bootDisk!.pinned, report.evidence.preparation.disk!.pinned!.workers], [true, 2]);
     assert.equal(code, 4, output);
     assert.ok(output.includes(`NOT REMOVED  ${report.evidence.preparation.disk!.id}: the disk is held`));
     assert.deepEqual([report.body.outcome, report.body.cleanedUp], ["inconclusive", false]);
@@ -128,6 +130,8 @@ describe("benchmark --boot pristine", () => {
       [["benchmark", ...prepared, "--proof", proof], /another VIRTAX_API/, { ...CLUSTER, VIRTAX_API: "127.0.0.9" }],
       [["benchmark", "--boot", "pristine", "--incident", "orders"], /mock has only Node/],
       [["benchmark", "--boot", "pristine", "--provider", "container"], /nothing to compare or to time/],
+      [["benchmark", "--boot", "pristine", "--pin"], /--pin goes with --boot pristine and --provider virtax/],
+      [["benchmark", "--pin", "--provider", "virtax", "--proof", proof], /--pin goes with --boot pristine/, CLUSTER],
       [["benchmark", "--boot", "warm"], /--boot takes image or pristine, not warm/],
       [["diagnose", "--boot", "pristine"], /--boot belongs to benchmark/],
       [["reproduce", "--boot=pristine"], /--boot belongs to benchmark/],

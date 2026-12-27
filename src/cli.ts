@@ -94,6 +94,8 @@ Options for benchmark
   --pairs <n>           how often each arm is measured, 1 to 200 (default ${MEDIAN_FROM}, the fewest that give a median; a p95 takes ${P95_FROM})
   --boot <kind>         image (default): the disk of every machine that boots is made from the image. pristine: it is a copy
                         of one disk that is prepared once, for both arms alike, and timed apart from them
+  --pin                 with --boot pristine on a cluster: before the first pair, every worker keeps all of that disk on its own
+                        disk. It takes room there, and is never done unless asked for. The report says so
   --workload <n,n,...>  how much the warm-up does, up to 6 lengths, for an incident where that can be chosen: ${MEASURED}
 
 Options for diagnose, reproduce, benchmark and run
@@ -360,6 +362,7 @@ async function openVirtax<Made>(
           },
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
           call: (record) => emit("call.problem", record),
+          storage: (seen) => emit("storage.seen", seen),
         },
       }, { emit });
       return {
@@ -487,6 +490,7 @@ async function benchmarkCommand(args: string[]): Promise<number> {
     workloads: workloadsOf(values.workload, incident),
   } satisfies Partial<BenchmarkOptions>;
   if (values.provider === "mock") openMockLab(incident);
+  if (values.pin && (values.boot !== "pristine" || values.provider !== "virtax")) throw new UsageError("--pin goes with --boot pristine and --provider virtax. There is no disk to pin otherwise");
   if (values.boot === "pristine") return await preparedCommand(values, incident, trace, limits);
   if (values.boot !== undefined && values.boot !== "image") throw new UsageError(`--boot takes image or pristine, not ${values.boot}`);
   const open = await opener(values, incident, async () => contentsOf(incident, trace), async () => ({ provider: mockLabs }), (live, made): LabSource => {
@@ -510,7 +514,8 @@ async function preparedCommand(values: Values, incident: Incident, trace: Trace,
   const open = await opener<PreparedSource>(values, incident, async () => contentsOf(incident, trace), async () => ({ provider: mockPrepared }), (live, made, { emit }) => {
     const label = `forklab-run=${live.pristineRunId(made.runId)}`;
     warn(`The prepared disk has a label of its own: ${label}`);
-    return new live.PristineDisk({ lab: made, created: (resource) => emit("resource.created", { ...resource, label }) });
+    if (values.pin) warn("PINNED     every worker of the cluster is asked to keep the whole prepared disk on its own disk, until the disk is removed. That takes room there, and no measured figure says that it pays");
+    return new live.PristineDisk({ lab: made, pin: values.pin, created: (resource) => emit("resource.created", { ...resource, label }) });
   }, limits.parallel + BESIDE);
   const started = new Date();
   const { report: { sealed: report, saved, whole }, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {

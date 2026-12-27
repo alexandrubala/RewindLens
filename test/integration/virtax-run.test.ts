@@ -6,6 +6,7 @@ import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
+import type { StorageSeen } from "../../src/providers/virtax/storage.ts";
 import { altered } from "../support/simulated-applications.ts";
 import { inventory, simulatedCluster } from "../support/simulated-cluster.ts";
 
@@ -160,4 +161,64 @@ test("a run never has more machines than it may, and one that is released makes 
   assert.equal((await client.machine.list()).length, 2);
   await run.cleanup();
   assert.deepEqual(await inventory(client), []);
+});
+
+test("what the cluster says of its storage is told once for each moment, and what it does not say is null and not zero", async (t) => {
+  const { client } = await simulatedCluster(t);
+  const seen: StorageSeen[] = [];
+  let calls = 0;
+  const counted = altered(client, { disk: altered(client.disk, { get: async (disk: `dsk_${string}`) => (calls++, await client.disk.get(disk)) }), point: altered(client.point, { get: async (point: `pnt_${string}`) => (calls++, await client.point.get(point)) }) });
+  const run = new VirtaxRun({ client: counted, runId: "run-9", waitMs: 5000, observe: { storage: (each) => void seen.push(each) } });
+  const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
+  const point = await run.capture(source, "p");
+  const fork = await run.fork(point, "fork");
+  await run.release("fork");
+  await run.cleanup();
+  // It is all from answers that were asked for anyway.
+  assert.equal(calls, 0);
+  assert.deepEqual(seen.map(({ kind, moment, name }) => [kind, moment, name]), [
+    ["disk", "ready", "forklab-source-boot"], ["point", "ready", "forklab-p"], ["disk", "ready", "forklab-fork-boot"],
+    ["machine", "removal", "forklab-fork"], ["disk", "removal", "forklab-fork-boot"],
+    ["machine", "removal", "forklab-source"], ["point", "removal", "forklab-p"], ["disk", "removal", "forklab-source-boot"],
+  ]);
+  const [disk, captured] = seen;
+  assert.ok(disk?.kind === "disk" && captured?.kind === "point");
+  assert.deepEqual([disk.ownBytes, disk.from, disk.frozen, disk.doubtful, disk.pinned], [null, null, false, null, null]);
+  assert.deepEqual([captured.of, captured.cpus, captured.memoryBytes, Object.keys(captured.disks), captured.pinned], [source.id, 1, 2 ** 30, ["boot"], null]);
+  const machine = seen.find((each) => each.kind === "machine" && each.id === fork.id);
+  assert.ok(machine?.kind === "machine");
+  assert.deepEqual(machine.drives.map(({ boot, readBytes, writtenBytes }) => [boot, readBytes, writtenBytes]), [[true, null, null]]);
+});
+
+test("nothing is started from a point or a copy that is in doubt, also where the cluster would let that be", async (t) => {
+  const { client } = await cluster(t);
+  const run = new VirtaxRun({ client, runId: "run-9", waitMs: 5000 });
+  const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
+  const good = await run.capture(source, "p");
+  await assert.rejects(run.fork({ ...good, doubtful: "a layer it shares was told whole" }, "one"), /point forklab-p \(pnt_\w+\) is in doubt, and nothing is started from it: a layer it shares was told whole/);
+  assert.equal((await client.machine.list()).length, 1);
+  await run.cleanup();
+
+  for (const [method, what, answer] of [
+    ["point", /point forklab-p \(pnt_\w+\) is in doubt/, { doubtful: "in doubt" }],
+    ["point", /point forklab-p \(pnt_\w+\) can never be used: its machine stopped/, { failed: "its machine stopped" }],
+    ["disk", /disk forklab-one-boot \(dsk_\w+\) is in doubt/, { doubtful: "in doubt" }],
+  ] as const) {
+    let armed = method === "point";
+    const odd = altered(client, { waitForReady: async (thing: { id: string }, options: object) => {
+      const ready: object = await client.waitForReady(thing as never, options);
+      return armed && thing.id.startsWith(method === "point" ? "pnt_" : "dsk_") ? { ...ready, ...answer } : ready;
+    } });
+    const other = new VirtaxRun({ client: odd, runId: "run-9", waitMs: 5000 });
+    const from = await other.boot("source", DEFAULT_IMAGE, COMMAND);
+    const act = async () => {
+      const point = await other.capture(from, "p");
+      armed = true;
+      await other.fork(point, "one");
+    };
+    await assert.rejects(act(), what);
+    assert.equal((await client.machine.list()).length, 1);
+    await other.cleanup();
+    assert.deepEqual(await inventory(client), []);
+  }
 });

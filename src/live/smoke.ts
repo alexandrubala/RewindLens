@@ -26,7 +26,7 @@ const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  [...["virtax-run", "calls", "capacity", "guest-exec", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  [...["virtax-run", "calls", "capacity", "guest-exec", "transport", "journal", "sweep", "storage", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -218,6 +218,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       },
       waiting: (machine, why) => emit("machine.waiting", { machine, why }),
       call: (record) => emit("call.problem", record),
+      storage: (seen) => emit("storage.seen", seen),
     },
   });
   const [run, others] = [runOf(runId), runOf(`${runId}-stranger`)];

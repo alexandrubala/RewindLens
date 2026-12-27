@@ -12,6 +12,7 @@ import type { Reduction } from "../causal/search.ts";
 import type { Failure } from "../causal/trace.ts";
 import type { CallRecord } from "../providers/virtax/calls.ts";
 import type { Room } from "../providers/virtax/capacity.ts";
+import type { StorageSeen } from "../providers/virtax/storage.ts";
 import type { ResolvedImage, Resource, Timing } from "../providers/virtax/virtax-run.ts";
 
 /** What each event type carries. Adding a type here is all it takes to emit it. */
@@ -40,6 +41,8 @@ export interface EventData {
   "machine.waiting": { machine: string; why: string };
   /** A call to the cluster that failed or had to be asked again, also one that the run then got over. */
   "call.problem": CallRecord;
+  /** What the cluster says of disks, points and drives, with null for what it does not say. */
+  "storage.seen": StorageSeen;
   "smoke.started": { image: string; build: string; label: string };
   "check.finished": SmokeCheck;
   "smoke.finished": { outcome: "passed" | "failed" | "inconclusive"; digest: string };

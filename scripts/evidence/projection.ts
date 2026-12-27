@@ -112,6 +112,7 @@ export function benchmarkOf(report: BenchmarkReport | PreparedBenchmarkReport) {
   const prepared = body.schema === "rewind.prepared-benchmark/1" ? (evidence as PreparedBenchmarkReport["evidence"]) : null;
   need(isIntactBenchmark(report as BenchmarkReport) && body.provider.live && body.provider.kind === "virtax", "a benchmark is not intact, or not live");
   need(prepared === null ? followsFromSamples(report as BenchmarkReport) : followsFromPrepared(report as PreparedBenchmarkReport), "the figures of a benchmark do not follow from its samples");
+  need(!("bootDisk" in body) || body.bootDisk?.pinned === undefined, "a benchmark on a pinned disk is another one than those shown here, and nothing here would say so");
   const { odd, lacking } = brokenPairs(evidence.samples, body);
   need(odd === null && (lacking === null || body.outcome === "inconclusive"), "a benchmark does not have the pairs that it says");
   const replays = evidence.samples.flatMap((sample) => sample.replays);

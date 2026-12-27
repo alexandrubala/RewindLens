@@ -42,7 +42,7 @@ mean time of a replay and of a sample with **all** of that charged to each arm, 
   capture code has changed since the recorded runs, so a proof made with an earlier commit is not accepted here.
 - An image that can be pulled without a sign-in. It is asked for once in a run, and once in the smoke test. Give it by digest,
   `<image>@sha256:…`: in the recorded live runs the cluster named no digest for a tag, and then a tag is refused.
-- Room for `--parallel` machines of 1 GiB and one more, and for the 10 GiB disks, which take up only what is written to them.
+- Room for `--parallel` machines of 1 GiB, or of what `--memory` says, and one more, and for the 10 GiB disks, which take up only what is written to them.
 
 ## The commands
 
@@ -95,6 +95,35 @@ something could not be removed.
 whole and gave the diagnosis's answers. One failed sample withholds the comparison. It stays in the report with its reason, and
 its partner is in no figure either. It can go against forks, and is printed the same way then.
 
+## Pinning the disk
+
+`--pin` has the cluster keep all of the prepared disk on the own disk of every worker that could run it, and waits for that, up to
+`--wait`, before anything is measured. If one worker has no room for it, or is not done by then, nothing is measured: a pin that is
+whole on some workers would help some samples and not others. The pin ends when the disk is removed, at the end of the run.
+
+- **It costs room on every worker,** as much as the layers of the disk take up, for as long as the run lasts. So it is never
+  done unless you ask for it, and points are never pinned.
+- **It is another benchmark.** Both arms boot copies of the disk, and the restart arm boots more of them, so a pin can help it more.
+  The report says `PINNED`, has `pinned` in `bootDisk`, and is not to be set beside one without.
+- To see what a pin does on your cluster, run the same command twice, once with `--pin`, with the same pairs and workload and
+  nothing else at work. The time that the pin took is in `evidence.preparation.disk.pinned`, and in the time of the preparation.
+- **No run with a pin has been recorded,** and nothing here says that one pays.
+
+## What the disks did
+
+Each run writes `storage.seen` events: for every disk and point when it can be used, and for every machine, disk and point right
+before it is removed. They come out of answers that the run asks for anyway, so they cost no call. They have the size, whether it is
+frozen, in doubt or pinned, the size of the machine that a point holds, and what a machine read from and wrote to its disks.
+
+`null` is what the cluster did not say, and is not zero. Version 0.1.21 of the SDK never says how much a disk has of its own, what
+it was made from, or how much a machine read and wrote. So **no figure here says what a copy costs in storage**. By the
+vendor's documents a copy takes up only what is written to it, and a point keeps its machine's memory whole. `vx cluster pool` shows
+what is used in all.
+
+```bash
+grep '"storage.seen"' .forklab/benchmarks/<run>/events.jsonl
+```
+
 ## If it is killed
 
 Ctrl-C removes everything. After `kill -9` look for **two** labels, both of which are printed before anything is made. The
@@ -110,11 +139,21 @@ The rest is as in the [README](../README.md#8-check-that-nothing-is-left).
 
 - **Preparing is no cold pull.** The smoke test has the cluster fetch the same image a moment earlier, and Virtax fetches an
   image once. The time is that of making a disk from what the cluster may have already.
-- **The disk is not pinned.** A worker reads its layers from the pool when it first needs them. The diagnosis that plans boots
-  copies of the same disk before the first sample, so neither arm is the first to read it. With several workers it can still
-  matter where a machine is placed.
+- **The disk is not pinned, unless you ask for it.** A worker reads its layers from the pool when it first needs them. The
+  diagnosis that plans boots copies of the same disk before the first sample, so neither arm is the first to read it. With several
+  workers it can still matter where a machine is placed. See [below](#pinning-the-disk) for `--pin`.
 - **Nobody seals the disk.** Virtax freezes only the disks of points. What is relied on is that no machine is ever given this
-  one. After the last sample the cluster is asked whether something uses it and whether it has its size. Its content is not read.
+  one. After the last sample the cluster is asked whether it is still there, used by nothing, ready, neither frozen nor in doubt,
+  and of the same size, architecture and image. The report has that under `evidence.inspection`.
+- **What the disk holds is not compared.** The SDK has no digest of a disk's contents, so `contentsCompared` is always `false`.
+  Another disk in its place is found, and so is one that was grown or that a point holds. Bytes that somebody with the cluster's key
+  changed are not.
+- **A disk that is in doubt is not used.** Virtax can say of a disk or a point that nobody can vouch for what it holds. Then no
+  machine is started from it here, also on a cluster that would still allow that, and what was measured with it is inconclusive.
+- **Written is not yet kept for good.** By the vendor's documents a flush in a machine returns once the storage server on its
+  worker has the write in memory. It waits neither for the worker's own disk nor for the pool, and no setting changes that. A
+  worker that dies without warning can lose what it had not pushed. So a disk or a point that is ready says that it can be
+  used, and nothing here says that it would outlive its worker.
 - **Copies are checked against the digest only where the cluster gives one.** Otherwise what counts is that they are copies, and
   the reference of the proof.
 - **The planning is timed in neither arm,** and is not in the amortized figures. A person who debugs pays for it with either.

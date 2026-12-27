@@ -12,6 +12,7 @@ const OPTIONS = {
   pairs: { type: "string" },
   workload: { type: "string" },
   boot: { type: "string" },
+  pin: { type: "boolean" },
   time: { type: "string" },
   parallel: { type: "string" },
   timeout: { type: "string" },
@@ -33,13 +34,13 @@ const SIZE = ["cpus", "memory"] as const;
 const CLUSTER = ["provider", "proof", "image", "wait", "own-data", ...SIZE] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
-const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, live: false, json: false };
+const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, pin: false, live: false, json: false };
 
 /** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
 const TAKES = {
   diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "json"],
   reproduce: [...RECORDED, ...CLUSTER, "timeout", "json"],
-  benchmark: [...RECORDED, "pairs", "boot", "workload", ...CLUSTER, "parallel", "timeout", "json"],
+  benchmark: [...RECORDED, "pairs", "boot", "pin", "workload", ...CLUSTER, "parallel", "timeout", "json"],
   run: ["candidates", "time", ...CLUSTER, "parallel", "timeout", "json"],
   verify: ["parallel", "candidates", "timeout"],
   view: [],

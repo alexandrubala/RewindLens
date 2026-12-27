@@ -1,9 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } from "virtax";
+import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint, Point } from "virtax";
 import { assertNoSecret } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
+import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type CallRecord } from "./calls.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
@@ -42,6 +43,8 @@ export interface Observer {
   waiting?(machine: string, why: string): void;
   /** A call that failed or had to be asked again. */
   call?(record: CallRecord): void;
+  /** What the cluster says of a disk or a point once it can be used, and of all that is removed. It costs no call of its own. */
+  storage?(seen: StorageSeen): void;
 }
 
 export interface VirtaxRunOptions {
@@ -98,6 +101,8 @@ export class VirtaxRun {
   readonly #size: Size;
   readonly #places: Places;
   #unheard: { readonly error: unknown } | undefined;
+  /** What was described for the last time. */
+  readonly #toldOf = new Set<string>();
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
 
@@ -165,7 +170,9 @@ export class VirtaxRun {
   async capture(machine: Machine, name: string): Promise<OciPoint> {
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
+    this.#tell(({ storage }) => storage?.(pointSeen(ready, "ready")));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
+    assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
     return ready;
   }
 
@@ -174,6 +181,7 @@ export class VirtaxRun {
     const client = this.#client;
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
+    assertVouchedFor(`point ${point.name} (${point.id})`, point);
     await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
@@ -217,7 +225,11 @@ export class VirtaxRun {
     const calls = this.#calls.forTeardown(this.#teardownMs);
     const seen = (kind: Kind, { id, name }: Labelled) => this.#journal.seen(this.#runId, kind, id, name ?? "");
     const once = async () => {
-      const receipt = await sweep({ client: this.#client, calls, labels: this.labels, waitMs: this.#waitMs, seen }, wanted);
+      const receipt = await sweep({ client: this.#client, calls, labels: this.labels, waitMs: this.#waitMs, seen }, (kind, thing) => {
+        const mine = wanted(kind, thing);
+        if (mine) this.#lastSeen(kind, thing);
+        return mine;
+      });
       for (const id of receipt.removed) this.#journal.gone(this.#runId, id);
       return receipt;
     };
@@ -232,6 +244,13 @@ export class VirtaxRun {
     }
     const unknown = awaited().map(({ kind, name }) => ({ id: `${kind} ${name}`, why: `it was asked for without an answer. The cluster has not listed it for ${this.#settleMs} ms, and it may still come` }));
     return { removed: [...new Set(removed)], left: [...left, ...unknown] };
+  }
+
+  /** What the list that a removal goes by says anyway, once for each thing. */
+  #lastSeen(kind: Kind, thing: Labelled): void {
+    if (kind === "network" || this.#toldOf.has(thing.id)) return;
+    this.#toldOf.add(thing.id);
+    this.#tell(({ storage }) => storage?.(kind === "machine" ? machineSeen(thing as Machine) : kind === "point" ? pointSeen(thing as Point, "removal") : diskSeen(thing as Disk, "removal")));
   }
 
   /** Whoever listens may fail, as on a full disk. That ends the making of things, and never a removal or the wait for one. */
@@ -266,13 +285,17 @@ export class VirtaxRun {
   async #disk(name: string, operation: string, stage: string, ask: (described: Described) => Promise<Disk>): Promise<Disk> {
     return await this.#timed(operation, async () => {
       const disk = await this.#make("disk", name, stage, ask);
+      let ready: Disk;
       try {
-        return await this.#calls.wait(`${name}.disk.ready`, this.#waitMs, (signal) => this.#client.waitForReady(disk, { signal }));
+        ready = await this.#calls.wait(`${name}.disk.ready`, this.#waitMs, (signal) => this.#client.waitForReady(disk, { signal }));
       } catch (error) {
         if (!(error instanceof TookTooLong)) throw error;
         const last = await this.#calls.ask(`${name}.disk.get`, () => this.#client.disk.get(disk)).catch(() => undefined);
         throw new Error(`disk ${named(name)} (${disk.id}): it was not ready within ${this.#waitMs} ms; ${reasonOf(last?.waiting)}`);
       }
+      this.#tell(({ storage }) => storage?.(diskSeen(ready, "ready")));
+      assertVouchedFor(`disk ${named(name)} (${ready.id})`, ready);
+      return ready;
     });
   }
 

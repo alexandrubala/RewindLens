@@ -32,6 +32,8 @@ export function formatPrepared({ run, body, digest, evidence }: PreparedBenchmar
       : [
           disk === null ? "Boot disk    NOT PREPARED" : `Boot disk    ${disk.id}, made once from ${run.image?.reference ?? disk.reference}, ${disk.digest ?? "of which the cluster gave no digest"}`,
           "             Both arms boot copies of it. No machine is given the disk itself",
+          ...(disk?.pinned === undefined ? [] : [`             PINNED: all of it was on ${disk.pinned.workers} ${disk.pinned.workers === 1 ? "worker" : "workers"} before the first sample. Not to be set beside a run without a pin`]),
+          ...(evidence.inspection?.problem !== null ? [] : ["             Afterwards it was as it was made, by what the cluster says of it. What it holds was not compared"]),
           `Preparation  ${ms(preparation.ms)} ms, once. Removing the disk took ${ms(removal.ms)} ms, once. Neither is in the totals below`,
           ...ARMS.flatMap((arm) => armOf(arm, holds[arm])),
         ]),

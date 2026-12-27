@@ -11,6 +11,7 @@ import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
 import { PristineDisk } from "../../src/providers/virtax/pristine-disk.ts";
+import type { StorageSeen } from "../../src/providers/virtax/storage.ts";
 import { altered, IMAGE, labOn, simulatedApplications, type Faults } from "../support/simulated-applications.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 import { RUN } from "../support/page.ts";
@@ -28,11 +29,16 @@ interface Oddities extends Faults {
   readonly beforeImage?: () => void;
   readonly beforeCopy?: (name: string) => void;
   readonly neverReady?: boolean;
+  /** What the cluster says of the disk from the image, from the start. */
+  readonly doubtful?: string;
   readonly waitMs?: number;
+  readonly pin?: boolean;
+  /** What the cluster answers when it is asked for the pin and for how far it is. */
+  readonly pinned?: (asked: number) => object;
 }
 
 /** A simulated cluster that writes down every disk made from an image or copied. */
-async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, beforeCopy, neverReady, waitMs = 10_000, ...faults }: Oddities = {}) {
+async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, beforeCopy, neverReady, doubtful, waitMs = 10_000, pin, pinned, ...faults }: Oddities = {}) {
   const cluster = await simulatedApplications(t, faults);
   const { client, fake } = cluster;
   const images: { id: string; image: string; labels: unknown; machinesBefore: number }[] = [];
@@ -43,6 +49,7 @@ async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, b
       const made = await client.disk.fromImage(image, described as object);
       images.push({ id: made.id, image, labels: described.labels, machinesBefore: cluster.created.length });
       if (neverReady) Object.assign(fake.state["disks"].get(made.id), { ready: false, waiting: "the pool is full" });
+      if (doubtful !== undefined) Object.assign(fake.state["disks"].get(made.id), { doubtful });
       return made;
     },
     copy: async (from: string | { id: string }, described: { name: string; labels: object }) => {
@@ -52,14 +59,21 @@ async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, b
       return made;
     },
   });
+  let asked = 0;
+  const pins = pinned === undefined ? {} : {
+    pin: async (from: { id: `dsk_${string}` }) => ({ ...(await client.disk.pin(from.id)), pinned: pinned(asked++) }),
+    get: async (from: { id: `dsk_${string}` }) => ({ ...(await client.disk.get(from.id ?? from)), pinned: pinned(asked++) }),
+  };
   const image = altered(client.image, digestOf === undefined ? {} : {
     oci: async (from: `dsk_${string}` | { id: `dsk_${string}` }, options: object) => ({ ...(await client.image.oci(from as `dsk_${string}`, options)), digest: digestOf(await client.disk.get(from as `dsk_${string}`)) }),
   });
-  const watched = { ...cluster, client: altered(client, { disk, image }) };
+  const watched = { ...cluster, client: altered(client, { disk: altered(disk, pins), image }) };
+  const seen: StorageSeen[] = [];
   const source = new PristineDisk({
-    lab: { client: watched.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", waitMs, retryMs: 2000, ...(provenDigest === undefined ? {} : { provenDigest }) },
+    ...(pin === undefined ? {} : { pin }),
+    lab: { client: watched.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", waitMs, retryMs: 2000, observe: { storage: (each) => void seen.push(each) }, ...(provenDigest === undefined ? {} : { provenDigest }) },
   });
-  return { cluster: watched, source, images, copies };
+  return { cluster: watched, source, images, copies, seen };
 }
 
 async function run(source: PristineDisk, options: Partial<BenchmarkOptions> = {}) {
@@ -234,11 +248,30 @@ test("a prepared disk that cannot be removed, or that changed meanwhile, makes i
     assert.deepEqual(evidence.removal.left.map(({ id }) => id), [images[0]!.id]);
     assert.deepEqual(await inventory(cluster.client), [images[0]!.id]);
   });
-  await t.test("changed", async (t) => {
-    const { cluster, source, images } = await prepared(t);
-    const { body } = await run(source, { pairs: 1, emit: (type) => void (type === "cleanup.finished" && Object.assign(cluster.fake.state["disks"].get(images[0]!.id) ?? {}, { size: 1 })) });
-    assert.deepEqual([body.outcome, body.problems], ["inconclusive", ["the prepared disk is no longer as it was made"]]);
-    assert.deepEqual(await inventory(cluster.client), []);
+  for (const [what, change, problem] of [
+    ["changed", { size: 1 }, /^the prepared disk is no longer as it was made: its size is 1 and was \d+$/],
+    ["of another architecture", { architecture: "ARCHITECTURE_ARM64" }, /^the prepared disk is no longer as it was made: its architecture is arm64 and was [\w-]+$/],
+    ["frozen", { frozen: true }, /^the prepared disk is no longer as it was made: it is frozen, and so a point holds it$/],
+    ["not ready", { ready: false }, /^the prepared disk is no longer as it was made: it is not ready$/],
+    ["in doubt", { doubtful: "a layer it shares names a place that another layer holds, token=canary-1" }, /^the prepared disk is in doubt, and so is all that was measured with it: a layer it shares names a place that another layer holds, token=\[redacted\]$/],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const { cluster, source, images } = await prepared(t);
+      // After the last sample, so that nothing but the look at the disk can find it.
+      let samples = 0;
+      const { body, evidence, report } = await run(source, { pairs: 1, emit: (type) => void (type === "sample.finished" && ++samples === 2 && Object.assign(cluster.fake.state["disks"].get(images[0]!.id), change)) });
+      assert.deepEqual([body.outcome, body.problems.slice(1)], ["inconclusive", what === "frozen" ? ["the prepared disk could not be removed"] : []]);
+      assert.match(body.problems[0]!, problem);
+      assert.deepEqual([evidence.inspection!.problem, evidence.inspection!.contentsCompared], [body.problems[0], false]);
+      assert.doesNotMatch(formatPrepared(report), /it was as it was made/);
+      assert.deepEqual(await inventory(cluster.client), what === "frozen" ? [images[0]!.id] : []);
+    });
+  }
+  await t.test("of another image", async (t) => {
+    let looks = 0;
+    const { source } = await prepared(t, { digestOf: ({ name }) => (name === "forklab-pristine" && ++looks > 1 ? `sha256:${"d".repeat(64)}` : DIGEST) });
+    const { body } = await run(source, { pairs: 1 });
+    assert.match(body.problems.join(), /its digest is sha256:d+ and was sha256:a+/);
   });
 });
 
@@ -257,5 +290,48 @@ test("being stopped, before or while measuring, removes the prepared disk too", 
     assert.deepEqual([body.outcome, evidence.samples.length, evidence.comparison.workloads, body.cleanedUp], ["inconclusive", 1, [], true]);
     assert.match(body.problems.join(), /the run was stopped/);
     assert.deepEqual(await inventory(cluster.client), []);
+  });
+});
+
+test("a disk that nobody can vouch for from the start is given to no machine", async (t) => {
+  const { cluster, source } = await prepared(t, { doubtful: "a layer it shares was told whole", beforeCopy: () => assert.fail("it was copied") });
+  const { body, evidence } = await run(source, { pairs: 1 });
+  assert.match(body.problems.join(), /could not be prepared, so nothing was measured: disk forklab-pristine \(dsk_\w+\) is in doubt, and nothing is started from it: a layer it shares was told whole/);
+  assert.deepEqual([body.outcome, evidence.samples, evidence.inspection, cluster.created, await inventory(cluster.client)], ["inconclusive", [], null, [], []]);
+});
+
+test("the report says what was looked at, and that what the disk holds was not compared", async (t) => {
+  const { source, seen, images } = await prepared(t);
+  const { evidence, report, body } = await run(source, { pairs: 1 });
+  assert.deepEqual(evidence.inspection, { problem: null, lookedAt: ["listed under its label", "used by nothing", "ready", "not frozen", "not in doubt", "size", "architecture", "image"], contentsCompared: false });
+  assert.match(formatPrepared(report), /by what the cluster says of it\. What it holds was not compared/);
+  assert.ok(!("pinned" in body.bootDisk!) && !("pinned" in evidence.preparation.disk!));
+  assert.doesNotMatch(formatPrepared(report), /PINNED/);
+  // A report from before does not have it, and is still whole and printed as it was.
+  const { inspection: _, ...before } = evidence;
+  const old = sealBenchmark(RUN, body, before);
+  assert.deepEqual([isIntactBenchmark(old), followsFromPrepared(old), /was not compared/.test(formatPrepared(old))], [true, true, false]);
+  // The prepared disk is described like all others: when it is ready, and before it goes.
+  assert.deepEqual(seen.filter(({ id }) => id === images[0]!.id).map(({ kind, moment }) => [kind, moment]), [["disk", "ready"], ["disk", "removal"]]);
+});
+
+test("a disk is pinned only when that is asked for, and measured only when the pin is whole", async (t) => {
+  await t.test("whole, after a while", async (t) => {
+    const on = (count: number) => ({ on: ["worker-1", "worker-2", "worker-3"].slice(0, count), workers: 3 });
+    const { cluster, source, seen } = await prepared(t, { pin: true, pinned: (asked) => on(Math.min(asked, 3)) });
+    const { body, evidence, report } = await run(source, { pairs: 1 });
+    assert.deepEqual([body.outcome, body.bootDisk], ["measured", { reference: IMAGE, digest: null, pinned: true }]);
+    const { pinned } = evidence.preparation.disk!;
+    assert.equal(pinned!.workers, 3);
+    assert.ok(pinned!.ms > 0 && pinned!.ms <= evidence.preparation.ms);
+    assert.match(formatPrepared(report), /PINNED: all of it was on 3 workers before the first sample/);
+    assert.ok(seen.every((each) => each.kind !== "point" || each.pinned === null));
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+  await t.test("never whole", async (t) => {
+    const { cluster, source } = await prepared(t, { pin: true, waitMs: 700, pinned: () => ({ on: ["worker-1"], workers: 2, waiting: "worker-2's own disk has no room for all of it" }) });
+    const { body, evidence } = await run(source, { pairs: 1 });
+    assert.match(body.problems.join(), /the prepared disk is on 1 of 2 workers after 700 ms, and a disk that is pinned in part is not measured; the cluster says: worker-2's own disk has no room/);
+    assert.deepEqual([body.outcome, evidence.samples, cluster.created, await inventory(cluster.client)], ["inconclusive", [], [], []]);
   });
 });

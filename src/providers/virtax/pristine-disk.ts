@@ -1,7 +1,9 @@
-import type { Client, OciImage } from "virtax";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Client, Disk, OciImage } from "virtax";
 import type { LabSource } from "../../benchmark/benchmark.ts";
 import type { PreparedDisk, PreparedSource } from "../../benchmark/prepared.ts";
 import type { CleanupReceipt, ProviderInfo } from "../provider.ts";
+import { toldBy } from "./calls.ts";
 import { VirtaxLab, type VirtaxLabOptions } from "./virtax-lab.ts";
 import { messageOf, RUN_LABEL, VirtaxRun, type Observer, type Resource } from "./virtax-run.ts";
 
@@ -13,6 +15,8 @@ export interface PristineDiskOptions {
   readonly lab: VirtaxLabOptions;
   /** Told of the prepared disk as soon as it has an id. Its label is not that of the other things. */
   readonly created?: (resource: Resource) => void;
+  /** Has every worker keep all of the prepared disk before anything is measured. It takes room there, so it is never done unasked. */
+  readonly pin?: boolean;
 }
 
 /**
@@ -39,11 +43,11 @@ export class PristineDisk implements PreparedSource {
     this.#client = options.lab.client;
     this.#runId = pristineRunId(options.lab.runId);
     const { observe, ...rest } = options.lab;
-    const { image, call } = observe ?? {};
+    const { image, call, storage } = observe ?? {};
     this.#own = new VirtaxRun({
       ...rest,
       runId: this.#runId,
-      observe: { ...(options.created === undefined ? {} : { created: options.created }), ...(image === undefined ? {} : { image }), ...(call === undefined ? {} : { call }) },
+      observe: { ...(options.created === undefined ? {} : { created: options.created }), ...(image === undefined ? {} : { image }), ...(call === undefined ? {} : { call }), ...(storage === undefined ? {} : { storage }) },
     });
   }
 
@@ -52,7 +56,23 @@ export class PristineDisk implements PreparedSource {
     if (this.#disk !== undefined) throw new Error("the disk has been prepared already");
     const { disk, from } = await this.#own.imageDisk("pristine", this.#options.lab.image);
     const { reference = null, digest = null } = from;
-    return (this.#disk = { id: disk.id, name: disk.name ?? "", label: `${RUN_LABEL}=${this.#runId}`, reference, digest, sizeBytes: Number(disk.size) });
+    const pinned = this.#options.pin === true ? { pinned: await this.#pin(disk) } : {};
+    return (this.#disk = { id: disk.id, name: disk.name ?? "", label: `${RUN_LABEL}=${this.#runId}`, reference, digest, sizeBytes: Number(disk.size), architecture: disk.architecture ?? null, ...pinned });
+  }
+
+  /** Pinning is worked towards by the cluster and answers at once. A pin that is not whole yet would help some samples and not others. */
+  async #pin(disk: Disk): Promise<NonNullable<PreparedDisk["pinned"]>> {
+    const { waitMs = 120_000, signal } = this.#options.lab;
+    const began = performance.now();
+    let { pinned } = await this.#own.ask("pristine.disk.pin", () => this.#client.disk.pin(disk));
+    while (pinned === undefined || pinned.workers === 0 || pinned.on.length < pinned.workers) {
+      if (performance.now() - began >= waitMs) {
+        throw new Error(`the prepared disk is on ${pinned?.on.length ?? 0} of ${pinned?.workers ?? 0} workers after ${waitMs} ms, and a disk that is pinned in part is not measured${pinned?.waiting === undefined ? "" : `; the cluster says: ${toldBy(pinned.waiting)}`}`);
+      }
+      await sleep(Math.min(500, waitMs), undefined, signal === undefined ? {} : { signal }).catch(() => signal!.throwIfAborted());
+      ({ pinned } = await this.#own.ask("pristine.disk.get", () => this.#client.disk.get(disk)));
+    }
+    return { ms: Math.round((performance.now() - began) * 10) / 10, workers: pinned.workers };
   }
 
   open(timed?: Observer["timed"]): VirtaxLab {
@@ -72,14 +92,27 @@ export class PristineDisk implements PreparedSource {
     });
   }
 
-  /** Whether the disk is still what was prepared, as far as the cluster says. Null means that it is. */
+  /**
+   * Whether the disk is still what was prepared, by all that the cluster says of it: `LOOKED_AT` has the list. Null means that it
+   * is. What the disk holds is not read, and the SDK has no digest of it. So this finds another disk, one that was grown, frozen or
+   * is in doubt, and not one whose bytes were changed by somebody who may use the cluster's key.
+   */
   async inspect(): Promise<string | null> {
     const disk = this.#prepared();
     try {
       const unused = await this.#own.ask("pristine.disk.list", () => this.#client.disk.list({ labels: this.#own.labels, unused: true }));
       const found = unused.find(({ id }) => id === disk.id);
       if (found === undefined) return "the prepared disk is gone, or something uses it";
-      return found.ready && Number(found.size) === disk.sizeBytes ? null : "the prepared disk is no longer as it was made";
+      if (found.doubtful !== undefined) return `the prepared disk is in doubt, and so is all that was measured with it: ${toldBy(found.doubtful)}`;
+      // Of a disk that is not ready the SDK would wait to hear what it was made from.
+      if (!found.ready) return "the prepared disk is no longer as it was made: it is not ready";
+      const { reference = null, digest = null } = await this.#own.ask("pristine.image.oci", () => this.#client.image.oci(found));
+      const changes = [
+        ...(found.frozen ? ["it is frozen, and so a point holds it"] : []),
+        ...([["size", Number(found.size), disk.sizeBytes], ["architecture", found.architecture ?? null, disk.architecture], ["image", reference, disk.reference], ["digest", digest, disk.digest]] as const)
+          .flatMap(([what, now, then]) => (now === then ? [] : [`its ${what} is ${now} and was ${then}`])),
+      ];
+      return changes.length === 0 ? null : `the prepared disk is no longer as it was made: ${changes.join(", ")}`;
     } catch (error) {
       return `the prepared disk could not be looked at: ${messageOf(error)}`;
     }

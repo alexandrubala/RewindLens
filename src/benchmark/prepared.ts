@@ -17,6 +17,22 @@ export interface PreparedDisk {
   readonly reference: string | null;
   readonly digest: string | null;
   readonly sizeBytes: number;
+  /** Of the image's variant that it was made of, where the cluster says so. Earlier reports do not have it. */
+  readonly architecture?: string | null;
+  /** Only where that was asked for: how long it took until every worker had all of it, which is in the time of the preparation. */
+  readonly pinned?: { readonly ms: number; readonly workers: number };
+}
+
+/**
+ * What the cluster is asked of the disk after all the copying. That is what it says of the disk, and not what the disk holds: the
+ * SDK has no digest of that, and nothing here claims that it was compared.
+ */
+export const LOOKED_AT = ["listed under its label", "used by nothing", "ready", "not frozen", "not in doubt", "size", "architecture", "image"] as const;
+
+export interface Inspection {
+  readonly problem: string | null;
+  readonly lookedAt: readonly string[];
+  readonly contentsCompared: false;
 }
 
 /** Labs whose machines boot copies of one disk, which is made before the first of them and removed after the last. */
@@ -46,7 +62,7 @@ export const HOLDS: Readonly<Record<Arm, { readonly once: readonly string[]; rea
 export interface PreparedBenchmarkBody extends Omit<BenchmarkBody, "schema"> {
   readonly schema: "rewind.prepared-benchmark/1";
   /** Null where there are no disks. */
-  readonly bootDisk: Pick<PreparedDisk, "reference" | "digest"> | null;
+  readonly bootDisk: (Pick<PreparedDisk, "reference" | "digest"> & { readonly pinned?: true }) | null;
   /** Null where a fork is no fork of memory. */
   readonly holds: typeof HOLDS | null;
 }
@@ -54,6 +70,8 @@ export interface PreparedBenchmarkBody extends Omit<BenchmarkBody, "schema"> {
 export interface PreparedBenchmarkEvidence extends Omit<BenchmarkEvidence, "comparison"> {
   /** Done once, before anything else, and in the time of neither arm. */
   readonly preparation: { readonly ms: number; readonly disk: PreparedDisk | null };
+  /** Null where there is no disk. Earlier reports do not have it, and looked at less. */
+  readonly inspection?: Inspection | null;
   /** Done once, after everything else, and in the time of neither arm. */
   readonly removal: { readonly ms: number } & CleanupReceipt;
   readonly resources: readonly ResourcesUsed[];
@@ -84,6 +102,7 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
   // The one that is told at the end is the outcome below, which knows of the disk as well.
   const quietly: Emit = (type, data, branch) => void (type !== "benchmark.finished" && emit(type, data, branch));
   const signals = [...(options.signal === undefined ? [] : [options.signal]), tape.signal];
+  let inspection: Inspection | null = null;
   let measured: Awaited<ReturnType<typeof benchmark>>;
   let removal: PreparedBenchmarkEvidence["removal"];
   try {
@@ -91,8 +110,9 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
     measured = await benchmark({ ...options, source, emit: quietly, signal: failure === null ? AbortSignal.any(signals) : AbortSignal.abort(failure) });
     problems.push(...measured.body.problems);
     if (disk !== null) {
-      const changed = await source.inspect().catch(messageOf);
-      if (changed !== null) problems.push(changed);
+      const problem = await source.inspect().catch(messageOf);
+      inspection = { problem, lookedAt: LOOKED_AT, contentsCompared: false };
+      if (problem !== null) problems.push(problem);
       const elsewhere = measured.evidence.samples.find(bootedElsewhere);
       if (elsewhere !== undefined) problems.push(`${elsewhere.arm}, pair ${elsewhere.pair}: a machine did not boot a copy of the prepared disk`);
     }
@@ -112,7 +132,7 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
     return {
       ...measured.body,
       schema: "rewind.prepared-benchmark/1",
-      bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest },
+      bootDisk: disk === null ? null : { reference: disk.reference, digest: disk.digest, ...(disk.pinned === undefined ? {} : { pinned: true }) },
       holds: source.forks === "memory" ? HOLDS : null,
       outcome: unique.length === 0 ? measured.body.outcome : "inconclusive",
       problems: unique,
@@ -122,7 +142,7 @@ export async function preparedBenchmark({ source, ...options }: Omit<BenchmarkOp
   emit("benchmark.finished", { outcome: conclude().outcome, digest: digestOf(conclude()) });
   // Once more, since the last event can be the one that is lost.
   const body = conclude();
-  return { body, evidence: { ...measured.evidence, preparation, removal, ...figuresOf(body, { samples, preparation, removal }) } };
+  return { body, evidence: { ...measured.evidence, preparation, inspection, removal, ...figuresOf(body, { samples, preparation, removal }) } };
 }
 
 /** All that is worked out from what was measured. `verify` does it again. */
