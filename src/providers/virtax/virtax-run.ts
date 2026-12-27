@@ -6,13 +6,14 @@ import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type CallRecord } from "./calls.ts";
+import { assertCutOff, Fence, NET } from "./cut-off.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
 import { sweep, type Kind, type Labelled } from "./sweep.ts";
 
+export { NET };
 export const RUN_LABEL = "forklab-run";
 export const EXPIRES_LABEL = "forklab-expires";
-export const NET = "eth0";
 /** Every operation inside a machine is done as one user, so files and commands agree on who owns what. */
 export const AS_ROOT = { user: "root" } as const;
 
@@ -113,6 +114,7 @@ export class VirtaxRun {
   readonly #toldOf = new Set<string>();
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
+  readonly #fence: Fence;
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -133,6 +135,7 @@ export class VirtaxRun {
     this.#signal = options.signal;
     this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#tell(({ call }) => call?.(record)) });
     this.#provenDigest = options.provenDigest;
+    this.#fence = new Fence(this.#client, this.#calls, this.labels);
   }
 
   /**
@@ -188,13 +191,23 @@ export class VirtaxRun {
     return await this.#calls.once(stage, ask);
   }
 
-  /** Captures memory, processors and disks at one instant, and waits until any worker could start from it. */
+  /** Rejects unless the machine is still as it was started, with no way out, nobody beside it and no way in. */
+  async assertStillCutOff(machine: Machine): Promise<void> {
+    await this.#fence.look(machine, { whole: true });
+  }
+
+  /**
+   * Captures memory, processors and disks at one instant, and waits until any worker could start from it. The machine is looked at
+   * before and after: what came into it over an open network would be in the point, and in every fork of it.
+   */
   async capture(machine: Machine, name: string): Promise<OciPoint> {
+    await this.assertStillCutOff(machine);
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
     this.#tell(({ storage }) => storage?.(pointSeen(ready, "ready")));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
     assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
+    await this.assertStillCutOff(machine);
     return ready;
   }
 
@@ -214,11 +227,15 @@ export class VirtaxRun {
     return await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
   }
 
+  /** Asks a machine for something. Before that it has to be as it was started, and after it too, or its answer does not count. */
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
     this.assertHarmless(`a command for machine ${machine.id}`, command);
     this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
-    return await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
+    await this.#fence.look(machine);
+    const ran = await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
+    await this.assertStillCutOff(machine);
+    return ran;
   }
 
   /** Removes everything that carries the run's label, and nothing else. Safe to call twice. */
@@ -232,6 +249,7 @@ export class VirtaxRun {
   async release(name: string): Promise<CleanupReceipt> {
     const made: Partial<Record<Kind, string>> = { machine: named(name), disk: named(`${name}-boot`), network: named(`${name}-net`) };
     this.#networks.delete(name);
+    this.#fence.forget(name);
     // The disk that a point froze may have the name of the one it was made from.
     const about = (kind: Kind, name: string | undefined) => made[kind] !== undefined && name === made[kind];
     const receipt = await this.#remove((kind, thing) => about(kind, thing.name) && thing.frozen !== true, ({ kind, name }) => about(kind, name));
@@ -352,6 +370,7 @@ export class VirtaxRun {
       if (running.cpus !== size.cpus || running.memory !== size.memoryBytes) {
         throw new Error(`machine ${name} (${running.id}) has ${running.cpus} processors and ${running.memory} bytes of memory, and not ${size.cpus} and ${size.memoryBytes}`);
       }
+      this.#fence.keep(name, running, network);
       return running;
     });
   }
@@ -409,19 +428,6 @@ export class VirtaxRun {
   #net(network: Network) {
     return this.#client.machine.device.net({ name: NET, network, egress: false });
   }
-}
-
-/** Goes by what the cluster says of the machine, and not by what it was asked for. */
-function assertCutOff({ id, devices }: OciMachine, network: Network, name: string): void {
-  const nets = devices.filter((device) => device.kind === "net");
-  const [net] = nets;
-  const why =
-    network.extern !== undefined ? "its network is connected to something outside the cluster"
-    : nets.length !== 1 || net === undefined ? `it has ${nets.length} net devices and not one`
-    : net.network !== network.id ? `it is on the network ${net.network} and not on ${network.id}, which was made for it`
-    : net.name !== NET || net.egress !== false ? `its net device ${net.name} may send out ${JSON.stringify(net.egress)}`
-    : null;
-  if (why !== null) throw new Error(`machine ${name} (${id}) is not cut off as it should be: ${why}`);
 }
 
 /** Waits for both before it says that one of them failed. Or something would still be made while it is cleaned up. */

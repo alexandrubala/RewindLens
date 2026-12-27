@@ -25,20 +25,20 @@ async function lossy(t: TestContext, handlers: NonNullable<ControlOptions["handl
 const look = <Result>(work: () => Promise<Result>): Promise<Result> => answeredBy(Date.now() + 10_000, work);
 
 describe("a smoke test whose looks are not answered", () => {
-  /** By how many commands ran before it, since the code before that looks at machines too, in ways that always had a limit. */
-  const LOOKS: readonly (readonly [what: string, method: string, stage: RegExp, after: number, only?: (request: any) => boolean])[] = [
-    ["the files that are stored", "Fs.List", /source\.fs\.list/, 0],
-    ["the machines", "Machine.Get", /machine\.get/, 6],
-    ["a network", "Network.Get", /network\.get/, 0],
+  /** By how many commands ran and how many machines there were before it, since the same is asked earlier for other reasons. */
+  const LOOKS: readonly (readonly [what: string, method: string, stage: RegExp, commands: number, machines: number, only?: (request: any) => boolean])[] = [
+    ["the files that are stored", "Fs.List", /\(source\.fs\.list:/, 0, 0],
+    ["the machines", "Machine.Get", /\(machine\.get:/, 6, 0],
+    ["a network", "Network.Get", /\(network\.get:/, 9, 5],
     // The SDK has no call for this. It asks for the machines on a network.
-    ["who is on a network", "Machine.List", /network\.members/, 0, ({ network }) => Boolean(network)],
+    ["who is on a network", "Machine.List", /\(network\.members:/, 9, 5, ({ network }) => Boolean(network)],
   ];
-  for (const [what, method, stage, after, only = () => true] of LOOKS) {
+  for (const [what, method, stage, commands, machines, only = () => true] of LOOKS) {
     test(`${what}: it ends, says which look it was, does not pass, and leaves nothing`, SOON, async (t) => {
       const { simulated, server } = await lossy(t);
       let begun = 0;
       // No more than there are looks at once, or stopping the machines at the end would have no answer either.
-      server.faults.set(method, { how: "unheard", times: method === "Machine.Get" ? 3 : 4, only: (request) => simulated.ran.length >= after && only(request) && (begun ||= performance.now(), true) });
+      server.faults.set(method, { how: "unheard", times: method === "Machine.Get" ? 3 : 4, only: (request) => simulated.ran.length >= commands && server.calls.done.filter((name) => name === "Machine.Create").length >= machines && only(request) && (begun ||= performance.now(), true) });
       const { body } = await smokeOn(simulated, QUICK);
       assert.ok(begun > 0, "it was never asked");
       assert.ok(performance.now() - begun < 8000, "it held the test for too long");

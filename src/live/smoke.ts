@@ -36,7 +36,7 @@ const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  [...["virtax-run", "calls", "capacity", "guest-exec", "transport", "journal", "sweep", "storage", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  [...["virtax-run", "calls", "capacity", "guest-exec", "transport", "journal", "sweep", "storage", "proven-image", "cut-off"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -264,7 +264,8 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       nonce, port: PORT, readyMs: 20_000, increment: job.increment ?? 0, marker: MARKER, mark: job.mark ?? null, outside: job.outside ?? null, reach: job.reach ?? [],
     });
     const started = performance.now();
-    const ran = await run.exec(machine, PROBE_COMMAND, { input, timeoutMs });
+    // Each run knows only its own machines.
+    const ran = await (name === "stranger" ? others : run).exec(machine, PROBE_COMMAND, { input, timeoutMs });
     timed({ operation: `${name}.probe.${moment}`, ms: Math.round((performance.now() - started) * 10) / 10 });
     const problem = problemOf(ran, timeoutMs);
     if (ran.timedOut) throw new Error(`the probe in ${name} ${problem}`);

@@ -434,15 +434,15 @@ describe("no way out of a machine", () => {
     }
     for (const machine of await client.machine.list()) assert.deepEqual(netsOf(machine as OciMachine).map(({ egress }) => egress), [false]);
     await run.cleanup();
-    // Neither its rules, nor another device, nor a way in from outside, nor a network that is connected to something.
-    assert.deepEqual(calls.arrived.filter((name) => /^Machine\.(Egress|Plug|Names)$|^(Port|Host|Gateway|Range)\.|^Network\.(?!Create|List|Get|Members|Remove)/.test(name)), []);
+    // Neither its rules, nor another device, nor a way in from outside, nor a network that is connected to something. Whether somebody
+    // else has made such a way is asked, and asking opens nothing.
+    assert.deepEqual(calls.arrived.filter((name) => /^Machine\.(Egress|Plug|Names)$|^(Port|Host|Gateway|Range)\.(?!List$)|^Network\.(?!Create|List|Get|Members|Remove)/.test(name)), []);
   });
 
   test("forks are closed also when somebody has opened the machine that they come from", SOON, async (t) => {
     const { client, run } = await running(t);
-    const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
+    const { source, point } = await captured(run);
     await client.machine.setEgress(source, "eth0", true);
-    const point = await run.capture(source, "p");
     const forks = await Promise.all(["one", "two", "three"].map((name) => run.fork(point, name)));
     const now = await Promise.all([source, ...forks].map((machine) => client.machine.get(machine)));
     assert.deepEqual(now.map((machine) => netsOf(machine as OciMachine).map(({ egress }) => egress)), [[true], [false], [false], [false]]);
@@ -468,8 +468,12 @@ describe("no way out of a machine", () => {
       assert.match(message, /^machine two \(mch_\w+\) is not cut off as it should be: /);
       assert.match(message, why);
       const others = [source, (one as PromiseFulfilledResult<OciMachine>).value, (three as PromiseFulfilledResult<OciMachine>).value];
-      await assertAtWork(run, others);
-      assert.deepEqual(ran.map(({ machine }) => machine).sort(), others.map(({ id }) => id as string).sort(), "a command went into it");
+      // Whoever has it on its network could be reached by it, and is not used any more either.
+      const reached = (await client.network.members(networkOf(source) as `net_${string}`)).length > 1;
+      if (reached) await assert.rejects(run.exec(source, ["whoami"], { timeoutMs: 5000 }), /machine source \(mch_\w+\) is not cut off as it should be: mch_\w+ is on its network, and was not put there by this run/);
+      const atWork = reached ? others.slice(1) : others;
+      await assertAtWork(run, atWork);
+      assert.deepEqual(ran.map(({ machine }) => machine).sort(), atWork.map(({ id }) => id as string).sort(), "a command went into it");
       // Its own network goes, also where the machine was not on it, and never the one of its source.
       const { removed, left } = await run.release("two");
       assert.deepEqual([removed.length, left], [3, []]);

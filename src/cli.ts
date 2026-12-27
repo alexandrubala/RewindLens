@@ -268,7 +268,7 @@ const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await M
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
   try {
-    const [connection, proof, smoke, provider, lab, pristine, journal, recovery, calls, capacity] = await Promise.all([
+    const [connection, proof, smoke, provider, lab, pristine, journal, recovery, calls, capacity, cutOff] = await Promise.all([
       import("./live/connection.ts"),
       import("./live/proof.ts"),
       import("./live/smoke.ts"),
@@ -279,9 +279,10 @@ async function loadLive() {
       import("./providers/virtax/recovery.ts"),
       import("./providers/virtax/calls.ts"),
       import("./providers/virtax/capacity.ts"),
+      import("./providers/virtax/cut-off.ts"),
     ]);
     const { RUN_LABEL } = await import("./providers/virtax/virtax-run.ts");
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, ...calls, ...capacity, RUN_LABEL };
+    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, ...calls, ...capacity, ...cutOff, RUN_LABEL };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
@@ -345,11 +346,13 @@ async function openVirtax<Made>(
     try {
       live.sameBuild(proof, build);
       const kept = (journal = await openJournal(live, runId, { apiSha256: settings.apiSha256, build }));
-      const room = await live.roomFor(client, new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal }), size, machines);
+      const calls = new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal });
+      const room = await live.roomFor(client, calls, size, machines);
       if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
       announce(build, runId);
       if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       warn(formatInventory(inventory));
+      warn(oneLine(live.formatHostBoundary(await live.hostServicesOn(client, calls))));
       const provider = make(live, {
         secrets: [settings.apiKey],
         size,
@@ -649,12 +652,14 @@ async function smoke(args: string[]): Promise<number> {
       await connection.client.close();
     };
     return await inDirectory(directory, close, async (log) => {
-      const room = await live.roomFor(connection.client, new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal }), size, 5);
+      const calls = new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal });
+      const room = await live.roomFor(connection.client, calls, size, 5);
       if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
       journal = await openJournal(live, runId, connection);
       announce(connection.build, runId);
       if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       warn(formatInventory(inventory));
+      warn(oneLine(live.formatHostBoundary(await live.hostServicesOn(connection.client, calls))));
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
       emit("capture.inventory", inventory);

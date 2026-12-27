@@ -69,6 +69,7 @@ export class VirtaxProvider implements ForkProvider {
     const { fs } = this.#client.machine;
     const target = this.#machine(machine);
     this.#assertHarmless(files);
+    await this.#run.assertStillCutOff(target);
     for (const [path, bytes] of files) {
       const segments = path.split("/").slice(0, -1);
       for (let depth = 1; depth <= segments.length; depth++) {
@@ -97,7 +98,9 @@ export class VirtaxProvider implements ForkProvider {
   }
 
   async evidence(machine: Machine): Promise<Manifest> {
-    return await manifestIn(this.#client, this.#run, this.#machine(machine), WORKSPACE, AS_ROOT);
+    const found = await manifestIn(this.#client, this.#run, this.#machine(machine), WORKSPACE, AS_ROOT);
+    await this.#run.assertStillCutOff(this.#machine(machine));
+    return found;
   }
 
   async release(name: string): Promise<CleanupReceipt> {
