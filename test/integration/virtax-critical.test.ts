@@ -623,8 +623,9 @@ describe("an error in the middle of a run", () => {
     return { client: wrapped(client, ""), asked, was: () => was };
   }
 
-  /** Each with a cluster and a connection of its own: Node ends one on which a thousand calls were given up, as every wait for a machine is. */
-  const PARTS = 4;
+  /** Bound the lifetime of each simulated HTTP/2 session under parallel load. Every fault is still exercised, with up to six
+   * cases in flight on each shared cluster. Four blocks intermittently closed the fake connection under full-suite load. */
+  const PARTS = 8;
   for (const how of ["refused", "unanswered"] as const) {
     test(`whichever call of a whole smoke test is ${how}, there is nothing left afterwards that is not in the receipt`, { timeout: 120_000 }, async (t) => {
       let all: readonly Call[] = [];
