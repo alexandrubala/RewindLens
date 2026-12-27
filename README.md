@@ -21,7 +21,7 @@ is still charged twice. Three other events are what it takes.
 
 **[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — see in 30 seconds how one open PostgreSQL transaction is captured and carried into its forks, then pick events yourself, look up what was recorded for them, and compare repairs and both benchmarks. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
 
-[Watch the V5 hackathon demo, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v5/rewindlens-demo-v5.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) · [Earlier V3 demonstration](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
+[Watch the V6 hackathon demo, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v6/rewindlens-demo-v6.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6) · [Earlier V5 demonstration](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) · [Earlier V3 demonstration](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
 
 ## Recorded on real Virtax — 26 and 27 December 2026
 

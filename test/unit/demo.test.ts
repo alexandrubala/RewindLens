@@ -441,7 +441,7 @@ describe("what is published", () => {
     assert.match(PAGE, /content="default-src 'none'; script-src 'sha256-[^']+' 'sha256-[^']+'; style-src 'sha256-[^']+'; img-src data:; base-uri 'none'; form-action 'none'"/);
     for (const banned of [/<(?:script|img|iframe|video|audio|source|embed|object)[^>]*\ssrc=/i, /<link(?![^>]*rel="icon" href="data:)/i, /@import|url\((?!#)/i, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(/, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/, /localStorage|sessionStorage|document\.cookie|indexedDB/, /<form/i, /autoplay/i, /\sstyle="/i, /\son[a-z]+="/i]) assert.doesNotMatch(PAGE, banned);
     const links = [...PAGE.matchAll(/href="([^"#][^"]*)"/g)].map(([, href]) => href!).filter((href) => !href.startsWith("data:"));
-    assert.deepEqual([...new Set(links)].sort(), ["https://github.com/alexandrubala/RewindLens", "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5", "projection.json"]);
+    assert.deepEqual([...new Set(links)].sort(), ["https://github.com/alexandrubala/RewindLens", "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6", "projection.json"]);
   });
 
   test("it is what the private reports give, where they are at hand", (t) => {
