@@ -3,7 +3,7 @@ import { changedPaths, fileEntry, manifestOf, withFiles, type Manifest } from ".
 import { isUnder } from "../core/paths.ts";
 import { mapLimit } from "../core/pool.ts";
 import { problemOf, type CleanupReceipt, type ForkProvider, type Machine, type Point } from "../providers/provider.ts";
-import type { Candidate } from "./candidate.ts";
+import { MOST_CANDIDATES, type Candidate } from "./candidate.ts";
 import { onTape, type Emit } from "./events.ts";
 import { digestOfBody, type CandidateReport, type ReportBody } from "./report.ts";
 import type { Check, Step, Subject } from "./subject.ts";
@@ -13,7 +13,7 @@ export interface ExperimentOptions {
   readonly provider: ForkProvider;
   readonly subject: Subject;
   readonly candidates: readonly Candidate[];
-  /** How many candidate branches may exist and work at once. */
+  /** How many candidate branches may exist and work at once. The source is there beside them, and nothing else. */
   readonly maxParallel: number;
   readonly execTimeoutMs: number;
   readonly emit: Emit;
@@ -23,7 +23,8 @@ export interface ExperimentOptions {
 
 /**
  * Brings the source to its incident, captures it, proves the incident on an unrepaired control branch, then judges each
- * candidate on a branch of its own. Never rejects for what happens along the way: that is in the report, as a problem.
+ * candidate on a branch of its own, which is removed before the next takes its place. A branch that cannot be removed ends the
+ * making of others, or a run could fill a cluster with what it fails to remove. Never rejects for what happens along the way: that is in the report, as a problem.
  */
 export async function runExperiment(given: ExperimentOptions): Promise<{ body: ReportBody; cleanup: CleanupReceipt }> {
   const tape = onTape(given.emit);
@@ -31,12 +32,23 @@ export async function runExperiment(given: ExperimentOptions): Promise<{ body: R
   const { provider, subject, candidates, emit, maxParallel, signal } = options;
   if (new Set(candidates.map((candidate) => candidate.id)).size !== candidates.length) throw new Error("candidate ids must differ");
   if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new RangeError("maxParallel must be a whole number of at least 1");
+  if (candidates.length > MOST_CANDIDATES) throw new RangeError(`one run takes at most ${MOST_CANDIDATES} candidates, and not ${candidates.length}`);
 
   const problems: string[] = [];
   let baseline: ReportBody["baseline"] = null;
   let control: ReportBody["control"] = null;
   let judged: (CandidateReport | undefined)[] = [];
   let cleanup: CleanupReceipt = { removed: [], left: [] };
+  const removed: string[] = [];
+  const full = new AbortController();
+  const release: Release = async (name, branch) => {
+    const receipt = await provider.release(name).catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: name, why: messageOf(error) }] }));
+    emit("branch.released", receipt, branch);
+    removed.push(...receipt.removed);
+    if (receipt.left.length === 0) return;
+    problems.push(`branch ${branch} could not be removed when it was judged, so no other was begun: ${receipt.left.map(({ id, why }) => `${id}: ${why}`).join("; ")}`);
+    full.abort(new Error("a branch could not be removed"));
+  };
 
   emit("run.started", { subject: subject.id, candidates: candidates.map(({ id }) => id), maxParallel, provider: provider.info });
   try {
@@ -51,18 +63,24 @@ export async function runExperiment(given: ExperimentOptions): Promise<{ body: R
     emit("point.captured", { point: point.id, of: source.id });
 
     tape.signal.throwIfAborted();
-    const unrepaired = await forkOf(options, point, "control", captured);
-    const results = await runScenarios(options, unrepaired, "control", captured);
+    let results: ScenarioResult[];
+    try {
+      results = await runScenarios(options, await forkOf(options, point, "control", captured), "control", captured);
+    } finally {
+      await release("control", "control");
+    }
     const controlProblems = judgeControl(results);
     emit("control.judged", { reproduced: controlProblems.length === 0, problems: controlProblems }, "control");
     control = { reproduced: controlProblems.length === 0, scenarios: results };
     problems.push(...controlProblems);
 
     if (control.reproduced) {
-      judged = await mapLimit(candidates, maxParallel, (candidate) => judgeOne(options, point, captured, candidate), signal === undefined ? tape.signal : AbortSignal.any([signal, tape.signal]));
+      const stop = AbortSignal.any([tape.signal, full.signal, ...(signal === undefined ? [] : [signal])]);
+      judged = await mapLimit(candidates, maxParallel, (candidate) => judgeOne(options, point, captured, candidate, release), stop);
     }
 
     tape.signal.throwIfAborted();
+    full.signal.throwIfAborted();
     // The control and every candidate have run by now. A fork made this late still has to be the captured moment.
     const sourceUnchanged = (await provider.evidence(source)).fingerprint === captured.fingerprint;
     const late = await provider.evidence(await provider.fork(point, "recheck"));
@@ -75,7 +93,8 @@ export async function runExperiment(given: ExperimentOptions): Promise<{ body: R
     problems.push(messageOf(error));
     emit("run.failed", { message: messageOf(error) });
   } finally {
-    cleanup = await provider.cleanup().catch((error: unknown) => ({ removed: [], left: [{ id: "unknown", why: messageOf(error) }] }));
+    const last = await provider.cleanup().catch((error: unknown): CleanupReceipt => ({ removed: [], left: [{ id: "unknown", why: messageOf(error) }] }));
+    cleanup = { removed: [...new Set([...removed, ...last.removed])], left: last.left };
     emit("cleanup.finished", cleanup);
   }
 
@@ -109,7 +128,10 @@ export async function runExperiment(given: ExperimentOptions): Promise<{ body: R
   return { body: conclude(), cleanup };
 }
 
-async function judgeOne(options: ExperimentOptions, point: Point, baseline: Manifest, candidate: Candidate): Promise<CandidateReport> {
+/** Removes the machine of this name, which is that of this branch. Never rejects. */
+type Release = (name: string, branch: string) => Promise<void>;
+
+async function judgeOne(options: ExperimentOptions, point: Point, baseline: Manifest, candidate: Candidate, release: Release): Promise<CandidateReport> {
   const { provider, subject, emit } = options;
   const finish = (report: CandidateReport): CandidateReport => {
     emit("candidate.judged", { verdict: report.verdict, reasons: [...report.reasons] }, candidate.id);
@@ -119,8 +141,9 @@ async function judgeOne(options: ExperimentOptions, point: Point, baseline: Mani
   if (outside.length > 0) {
     return finish(unjudged(candidate, "invalid", `may only change ${subject.editable.join(", ")}, but changes ${outside.join(", ")}`, baseline));
   }
+  const name = `candidate-${candidate.id}`;
   try {
-    const machine = await forkOf(options, point, `candidate-${candidate.id}`, baseline, candidate.id);
+    const machine = await forkOf(options, point, name, baseline, candidate.id);
     await provider.write(machine, candidate.files);
     emit("candidate.patched", { files: [...candidate.files.keys()], provenance: candidate.provenance.kind }, candidate.id);
     const scenarios = await runScenarios(options, machine, candidate.id, baseline);
@@ -139,6 +162,8 @@ async function judgeOne(options: ExperimentOptions, point: Point, baseline: Mani
     });
   } catch (error) {
     return finish(unjudged(candidate, "error", messageOf(error), baseline));
+  } finally {
+    await release(name, candidate.id);
   }
 }
 

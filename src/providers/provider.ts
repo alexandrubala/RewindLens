@@ -74,6 +74,11 @@ export interface ForkProvider {
   exec(machine: Machine, request: ExecRequest): Promise<ExecResult>;
   /** Reads the workspace back from outside the command that ran in it. */
   evidence(machine: Machine): Promise<Manifest>;
+  /**
+   * Removes the machine that was forked under this name and what was made for it, also when making it failed halfway. The
+   * source, the points and every other branch stay. Does not reject: what is still there is in the receipt.
+   */
+  release(name: string): Promise<CleanupReceipt>;
   /** Removes everything this provider made, and nothing else. Safe to call twice. */
   cleanup(): Promise<CleanupReceipt>;
 }

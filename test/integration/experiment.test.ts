@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileEntry } from "../../src/core/manifest.ts";
 import type { ForkLabEvent } from "../../src/experiment/events.ts";
+import type { ForkProvider } from "../../src/providers/provider.ts";
 import { digestOfBody } from "../../src/experiment/report.ts";
 import { checkoutSubject } from "../../src/subjects/checkout.ts";
 import { altered, candidate, experiment, mock, originalCheckout, replaceOnce } from "../support/index.ts";
@@ -199,4 +200,66 @@ test("a patch is reported with the digests of the file before and after", async 
     { path: "app/extra.mjs", before: null, after: fileEntry("x", Buffer.from("export {};")).sha256 },
   ]);
   assert.equal(body.candidates[0]!.verdict, "not-fixed");
+});
+
+/** Counts the machines that are there: from when one is asked for until it is seen to be gone. */
+function counting(provider: ForkProvider) {
+  const there = new Set<string>();
+  const seen = { most: 0, made: [] as string[], released: [] as string[] };
+  const add = (name: string) => {
+    there.add(name);
+    seen.made.push(name);
+    seen.most = Math.max(seen.most, there.size);
+  };
+  const counted = altered(provider, {
+    provision: (name, files) => (add(name), provider.provision(name, files)),
+    fork: (point, name) => (add(name), provider.fork(point, name)),
+    release: async (name) => {
+      const receipt = await provider.release(name);
+      if (receipt.left.length === 0) there.delete(name);
+      seen.released.push(name);
+      return receipt;
+    },
+  });
+  return { counted, seen };
+}
+
+test("a branch is gone before the next takes its place, whatever became of it", async (t) => {
+  const provider = await mock(t);
+  const candidates = await Promise.all(["one", "two", "three", "four", "five"].map(async (id) => candidate(id, { "app/checkout.mjs": await originalCheckout() })));
+  for (const maxParallel of [1, 2]) {
+    const fresh = maxParallel === 1 ? provider : await mock(t);
+    const { counted, seen } = counting(altered(fresh, { write: async (machine, files) => (machine.name === "candidate-two" ? Promise.reject(new Error("the disk is full")) : fresh.write(machine, files)) }));
+    const { body, cleanup } = await experiment(counted, { candidates, maxParallel });
+    // The source is there all the time.
+    assert.equal(seen.most, 1 + maxParallel);
+    assert.deepEqual([...seen.released].sort(), ["candidate-five", "candidate-four", "candidate-one", "candidate-three", "candidate-two", "control"]);
+    assert.equal(verdicts(body)["two"], "error");
+    // What was removed on the way is in the receipt as well.
+    assert.deepEqual([cleanup.removed.length, cleanup.left], [9, []]);
+  }
+});
+
+test("a branch that cannot be removed ends the making of others, and nothing is accepted", async (t) => {
+  for (const [stuck, notRun] of [["candidate-dedupe-by-amount", ["log-only", "root-cause"]], ["control", ["dedupe-by-amount", "log-only", "root-cause"]]] as const) {
+    const provider = await mock(t);
+    const { counted, seen } = counting(altered(provider, { release: async (name) => (name === stuck ? { removed: [], left: [{ id: `mock-machine-${name}`, why: "it is in use" }] } : provider.release(name)) }));
+    const { body, cleanup } = await experiment(counted, { maxParallel: 1 });
+    assert.equal(body.outcome, "inconclusive");
+    assert.deepEqual([body.accepted, body.candidates.filter(({ verdict }) => verdict === "not-run").map(({ id }) => id)], [[], notRun]);
+    assert.match(body.problems.join("\n"), /could not be removed when it was judged, so no other was begun: mock-machine-\S+: it is in use/);
+    assert.equal(seen.made.at(-1), stuck);
+    // The end of the run tries once more.
+    assert.deepEqual(cleanup.left, []);
+    assert.ok(cleanup.removed.includes(`mock-machine-${stuck}`));
+  }
+});
+
+test("more candidates than a run takes are refused before anything is made", async (t) => {
+  const provider = await mock(t);
+  const { counted, seen } = counting(provider);
+  const text = await originalCheckout();
+  const candidates = Array.from({ length: 65 }, (_, n) => candidate(`c${n}`, { "app/checkout.mjs": text }));
+  await assert.rejects(experiment(counted, { candidates }), /one run takes at most 64 candidates, and not 65/);
+  assert.deepEqual(seen.made, []);
 });

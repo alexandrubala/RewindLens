@@ -22,11 +22,16 @@ export interface Candidate {
   readonly files: FileSet;
 }
 
+/** Each takes a machine, a disk and a network for as long as it is judged. */
+export const MOST_CANDIDATES = 64;
+const MOST_FILES = 64;
+
 /** Loads every `<directory>/<id>/candidate.json`, in the order of the ids. */
 export async function loadCandidates(directory: string): Promise<Candidate[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(byCodeUnit);
   if (names.length === 0) throw new Error(`no candidates in ${directory}`);
+  if (names.length > MOST_CANDIDATES) throw new Error(`${names.length} candidates in ${directory}, and one run takes at most ${MOST_CANDIDATES}`);
   return await Promise.all(names.map((name) => loadCandidate(join(directory, name))));
 }
 
@@ -39,6 +44,7 @@ export async function loadCandidate(directory: string): Promise<Candidate> {
 
   const listed = manifest["files"];
   if (!Array.isArray(listed) || listed.length === 0) throw new Error(`${where}: files must list at least one file`);
+  if (listed.length > MOST_FILES) throw new Error(`${where}: it lists ${listed.length} files, and a candidate has at most ${MOST_FILES}`);
   const files = new Map<string, Uint8Array>();
   for (const item of listed) {
     const file = object(item, `${where}: files`);

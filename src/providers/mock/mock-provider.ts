@@ -139,15 +139,24 @@ export class MockProvider implements ForkProvider {
     return manifestOf(entries);
   }
 
+  async release(name: string): Promise<CleanupReceipt> {
+    const id = `mock-machine-${name}`;
+    const directory = this.#directories.get(id);
+    if (directory === undefined) return { removed: [], left: [] };
+    try {
+      await removeTree(directory);
+    } catch (error) {
+      return { removed: [], left: [{ id, why: String(error) }] };
+    }
+    this.#directories.delete(id);
+    return { removed: [id], left: [] };
+  }
+
   async cleanup(): Promise<CleanupReceipt> {
     if (this.#closed) return { removed: [], left: [] };
     const ids = [...this.#directories.keys()];
     try {
-      // On macOS `rm` has been seen to report success and leave an empty directory. The disk is asked, not the call.
-      for (let attempt = 0; attempt < 3 && existsSync(this.#root); attempt++) {
-        await rm(this.#root, { recursive: true, force: true, maxRetries: 3 });
-      }
-      if (existsSync(this.#root)) throw new Error("it is still there after its removal");
+      await removeTree(this.#root);
     } catch (error) {
       return { removed: [], left: ids.map((id) => ({ id, why: String(error) })) };
     }
@@ -172,6 +181,12 @@ export class MockProvider implements ForkProvider {
     if (directory === undefined) throw new Error(`no such machine or point: ${id}`);
     return directory;
   }
+}
+
+/** On macOS `rm` has been seen to report success and leave an empty directory. So the disk is asked, not the call. */
+async function removeTree(directory: string): Promise<void> {
+  for (let attempt = 0; attempt < 3 && existsSync(directory); attempt++) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  if (existsSync(directory)) throw new Error("it is still there after its removal");
 }
 
 /** Uses the file system's own copy-on-write where it has one (APFS, btrfs), and a plain copy elsewhere. */

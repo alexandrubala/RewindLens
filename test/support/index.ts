@@ -50,6 +50,7 @@ export function altered(provider: ForkProvider, changes: Partial<ForkProvider>):
     write: (...args) => provider.write(...args),
     exec: (...args) => provider.exec(...args),
     evidence: (...args) => provider.evidence(...args),
+    release: (...args) => provider.release(...args),
     cleanup: () => provider.cleanup(),
     ...changes,
   };

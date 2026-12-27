@@ -94,6 +94,11 @@ export class VirtaxProvider implements ForkProvider {
     return await manifestIn(this.#client, this.#run, this.#machine(machine), WORKSPACE, AS_ROOT);
   }
 
+  async release(name: string): Promise<CleanupReceipt> {
+    for (const [id, machine] of this.#machines) if (machine.name === `forklab-${name}`) this.#machines.delete(id);
+    return await this.#run.release(name);
+  }
+
   async cleanup(): Promise<CleanupReceipt> {
     return await this.#run.cleanup();
   }

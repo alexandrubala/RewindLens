@@ -803,6 +803,9 @@ candidates/                        repairs
 - **Nor to each other.** Machines on one Virtax network always reach each other, whatever their egress rules. So each machine
   gets a network of its own, made with it and removed with it. A machine that the cluster shows on any other network, or with a
   way out, is not used.
+- **A branch makes room for the next.** In the earlier experiment too, a candidate's machine is removed as soon as it has been
+  judged, with its disk and its network, so there are never more than `--parallel` of them and the source. One that cannot be
+  removed ends the making of others, and the run accepts nothing. A run takes at most 64 candidates.
 - **Virtax cleanup goes by label**, so it also finds a machine whose creation ended in `outcome-unknown`. It checks the
   label again before each removal, and stops machines that never started, which the cluster would go on trying to start.
 - **A machine that does not start is a failure with a reason:** the one the cluster gives.

@@ -72,6 +72,11 @@ test("the whole experiment runs over the SDK's protocol, labelled as not live", 
   assert.match(body.provider.label, /^NOT LIVE/);
   assert.ok(events.every(({ live }) => !live));
   assert.deepEqual(cleanup.left, []);
+  // Each of the four branches went with its disk and its network as soon as it was judged.
+  const released = events.flatMap((event) => (event.type === "branch.released" ? [[event.branch, event.data.removed.map((id) => id.slice(0, 3)).sort().join(), event.data.left.length]] : []));
+  assert.deepEqual(released.sort(), ["control", "dedupe-by-amount", "log-only", "root-cause"].map((branch) => [branch, "dsk,mch,net", 0]));
+  // Those, the source and the late fork with theirs, and the point.
+  assert.equal(cleanup.removed.length, 6 * 3 + 1);
 });
 
 test("no machine is given a way out, forks included", async (t) => {

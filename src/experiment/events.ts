@@ -23,6 +23,8 @@ export interface EventData {
   "scenario.finished": { result: ScenarioResult; durationMs: number; stderr: string };
   "control.judged": { reproduced: boolean; problems: string[] };
   "candidate.judged": { verdict: Verdict; reasons: string[] };
+  /** A branch that has been judged makes room for the next. */
+  "branch.released": CleanupReceipt;
   "baseline.rechecked": { sourceUnchanged: boolean; lateForkMatches: boolean };
   "cleanup.finished": CleanupReceipt;
   "run.failed": { message: string };
