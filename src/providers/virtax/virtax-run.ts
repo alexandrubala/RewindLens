@@ -1,15 +1,13 @@
-import { setTimeout as sleep } from "node:timers/promises";
-import { failed, type Client, type Disk, type Machine, type Network, type OciMachine, type OciPoint } from "virtax";
+import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } from "virtax";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
+import { CALL_MS, Calls, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
 import { assertProven } from "./proven-image.ts";
+import { sweep, type Kind, type Labelled } from "./sweep.ts";
 
 export const RUN_LABEL = "forklab-run";
 export const NET = "eth0";
 /** Every operation inside a machine is done as one user, so files and commands agree on who owns what. */
 export const AS_ROOT = { user: "root" } as const;
-
-/** Refusals the Virtax docs answer with "ask again a moment later". Nothing was made or removed when one comes back. */
-const MOMENTARY = ["wrong-phase", "not-ready", "disk-not-let-go", "disk-in-use", "network-in-use"];
 
 export interface Resource {
   readonly type: "network" | "disk" | "machine" | "point";
@@ -36,6 +34,8 @@ export interface Observer {
   image?(image: ResolvedImage): void;
   /** Why a machine does not run yet, in the cluster's own words. */
   waiting?(machine: string, why: string): void;
+  /** A call that failed or had to be asked again. */
+  call?(record: CallRecord): void;
 }
 
 export interface VirtaxRunOptions {
@@ -46,6 +46,10 @@ export interface VirtaxRunOptions {
   readonly waitMs?: number;
   /** How long a momentary refusal is asked again. */
   readonly retryMs?: number;
+  /** Longest wait for the answer to one call that does not itself wait for a machine, disk or point. */
+  readonly callMs?: number;
+  /** For removing everything at the end, and nothing of it is taken from the time that the run has. */
+  readonly teardownMs?: number;
   readonly observe?: Observer;
   /** Gives up waiting. Cleanup does not listen to it. */
   readonly signal?: AbortSignal;
@@ -63,8 +67,9 @@ export interface VirtaxRunOptions {
 export class VirtaxRun {
   readonly labels: Readonly<Record<string, string>>;
   readonly #client: Client;
+  readonly #calls: Calls;
   readonly #waitMs: number;
-  readonly #retryMs: number;
+  readonly #teardownMs: number;
   readonly #observe: Observer;
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
@@ -75,9 +80,10 @@ export class VirtaxRun {
     this.#client = options.client;
     this.labels = { [RUN_LABEL]: options.runId };
     this.#waitMs = options.waitMs ?? 120_000;
-    this.#retryMs = options.retryMs ?? 30_000;
+    this.#teardownMs = options.teardownMs ?? TEARDOWN_MS;
     this.#observe = options.observe ?? {};
     this.#signal = options.signal;
+    this.#calls = new Calls({ callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: options.signal, observe: (record) => this.#observe.call?.(record) });
     this.#provenDigest = options.provenDigest;
   }
 
@@ -86,24 +92,34 @@ export class VirtaxRun {
     const client = this.#client;
     await this.#ownNetwork();
     // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
-    const disk = await this.#disk(`${name}.image-disk`, () => client.disk.fromImage(image, this.#named(`${name}-boot`)));
-    const from = await client.image.oci(disk, { signal: this.#deadline() });
-    const digest = from.digest ?? null;
-    this.#observe.image?.({ reference: from.reference ?? null, digest });
-    if (this.#provenDigest !== undefined) assertProven(image, digest, this.#provenDigest);
+    const disk = await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described));
+    const from = await this.#imageOn(disk, image);
     const [program, ...args] = command;
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
     const devices = [await this.#net()];
-    return await this.#start(name, () => client.machine.create({ ...this.#named(name), from, command: [program], args, devices }));
+    return await this.#start(name, (described) => client.machine.create({ ...described, from, command: [program], args, devices }));
+  }
+
+  /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
+  async imageDisk(name: string, image: string): Promise<{ readonly disk: Disk; readonly from: OciImage }> {
+    const disk = await this.#disk(name, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => this.#client.disk.fromImage(image, described));
+    return { disk, from: await this.#imageOn(disk, image) };
+  }
+
+  /** For what else is asked of the cluster and changes nothing when it is asked twice. */
+  async ask<Result>(stage: string, ask: () => Promise<Result>): Promise<Result> {
+    return await this.#calls.ask(stage, ask);
+  }
+
+  /** For what must not be done twice. */
+  async once<Result>(stage: string, ask: () => Promise<Result>): Promise<Result> {
+    return await this.#calls.once(stage, ask);
   }
 
   /** Captures memory, processors and disks at one instant, and waits until any worker could start from it. */
   async capture(machine: Machine, name: string): Promise<OciPoint> {
-    const point = await this.#timed(`${name}.capture`, () =>
-      this.#patiently(() => this.#client.machine.capture(machine, this.#named(name))),
-    );
-    this.#created("point", point);
-    const ready = await this.#timed(`${name}.ready`, () => this.#client.waitForReady(point, { signal: this.#deadline() }));
+    const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
+    const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
     return ready;
   }
@@ -114,10 +130,10 @@ export class VirtaxRun {
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
-    const disk = await this.#disk(`${name}.disk-copy`, () => this.#patiently(() => client.disk.copy(frozen, this.#named(`${name}-boot`))));
-    const from = await client.image.point(point, { disk, signal: this.#deadline() });
+    const disk = await this.#disk(`${name}-boot`, `${name}.disk-copy`, `${name}.disk.copy`, (described) => client.disk.copy(frozen, described));
+    const from = await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
     const devices = [await this.#net()];
-    return await this.#start(name, () => client.machine.create({ ...this.#named(name), from, devices }));
+    return await this.#start(name, (described) => client.machine.create({ ...described, from, devices }));
   }
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
@@ -141,125 +157,80 @@ export class VirtaxRun {
     };
   }
 
-  /**
-   * Finds what to remove by the run's label and not by what this object remembers, so a machine whose creation ended in
-   * `outcome-unknown` is found too. The label is checked again on each thing before it is removed, and the cluster is
-   * asked once more at the end: what it still lists is reported as left.
-   */
+  /** Removes everything that carries the run's label, and nothing else. Safe to call twice. */
   async cleanup(): Promise<CleanupReceipt> {
-    const client = this.#client;
-    const labels = this.labels;
-    const removed: string[] = [];
-    const left = new Map<string, string>();
-    const sweep = async <Thing extends Labelled>(kind: string, list: () => Promise<Thing[]>, remove: (thing: Thing) => Promise<unknown>) => {
-      for (const thing of await this.#own(kind, list, left)) {
-        try {
-          await this.#patiently(() => remove(thing), "or while the cluster cannot answer");
-          removed.push(thing.id);
-        } catch (error) {
-          // Gone already, as after a removal whose answer was lost.
-          if (failed(error, "missing")) removed.push(thing.id);
-          else left.set(thing.id, messageOf(error));
-        }
-      }
-    };
-    const machines = () => client.machine.list({ labels });
-    const points = () => client.point.list({ labels });
-    const networks = () => client.network.list({ labels });
-    await sweep("machine", machines, async (machine) => {
-      // A machine its worker cannot start is `stopped` and still wanted `running`: it has to be stopped as well.
-      if (machine.phase !== "stopped" || machine.wanted !== "stopped") {
-        await client.machine.stop(machine, { force: true, wait: true, signal: AbortSignal.timeout(this.#waitMs) });
-      }
-      await client.machine.remove(machine);
-    });
-    await sweep("point", points, (point) => client.point.remove(point));
-    // A point's own frozen disks go with it, so only the run's boot disks are left by now.
-    await sweep("disk", () => client.disk.list({ labels, frozen: false }), (disk) => client.disk.remove(disk));
-    await sweep("network", networks, (network) => client.network.remove(network));
-
-    const listings: [string, () => Promise<Labelled[]>][] = [
-      ["machine", machines],
-      ["point", points],
-      ["disk", () => client.disk.list({ labels })],
-      ["network", networks],
-    ];
-    for (const [kind, list] of listings) {
-      for (const { id } of await this.#own(kind, list, left)) {
-        if (!left.has(id)) left.set(id, `the cluster still lists this ${kind} after its removal`);
-      }
-    }
-    return { removed: removed.filter((id) => !left.has(id)), left: [...left].map(([id, why]) => ({ id, why })) };
+    return await this.#sweep(() => true);
   }
 
-  /** Lists what carries the run's label. A server that ignored the filter must not cost anyone a machine. */
-  async #own<Thing extends Labelled>(kind: string, list: () => Promise<Thing[]>, left: Map<string, string>): Promise<Thing[]> {
-    const wanted = this.labels[RUN_LABEL];
-    try {
-      return (await this.#patiently(list, "or while the cluster cannot answer")).filter((thing) => thing.labels?.[RUN_LABEL] === wanted);
-    } catch (error) {
-      left.set(`any ${kind} labelled ${RUN_LABEL}=${wanted}`, messageOf(error));
-      return [];
-    }
+  /** Removes what was made for the machine of this name, also when making it failed halfway or gave no answer. */
+  async release(name: string): Promise<CleanupReceipt> {
+    const made: Partial<Record<Kind, string>> = { machine: named(name), disk: named(`${name}-boot`) };
+    // The disk that a point froze may have the name of the one it was made from.
+    return await this.#sweep((kind, thing) => made[kind] !== undefined && thing.name === made[kind] && thing.frozen !== true);
   }
 
-  async #disk(operation: string, make: () => Promise<Disk>): Promise<Disk> {
+  async #sweep(wanted: (kind: Kind, thing: Labelled) => boolean): Promise<CleanupReceipt> {
+    return await sweep({ client: this.#client, calls: this.#calls.forTeardown(this.#teardownMs), labels: this.labels, waitMs: this.#waitMs }, wanted);
+  }
+
+  /** The one way to make something. Never asked for twice unless the first surely made nothing. */
+  async #make<Thing extends Labelled>(type: Kind, name: string, stage: string, ask: (described: Described) => Promise<Thing>): Promise<Thing> {
+    const thing = await this.#calls.once(stage, () => ask({ name: named(name), labels: this.labels }));
+    this.#observe.created?.({ type, id: thing.id, name: thing.name ?? "" });
+    return thing;
+  }
+
+  async #disk(name: string, operation: string, stage: string, ask: (described: Described) => Promise<Disk>): Promise<Disk> {
     return await this.#timed(operation, async () => {
-      const disk = await make();
-      this.#created("disk", disk);
-      return await this.#client.waitForReady(disk, { signal: this.#deadline() });
+      const disk = await this.#make("disk", name, stage, ask);
+      try {
+        return await this.#calls.wait(`${name}.disk.ready`, this.#waitMs, (signal) => this.#client.waitForReady(disk, { signal }));
+      } catch (error) {
+        if (!(error instanceof TookTooLong)) throw error;
+        const last = await this.#calls.ask(`${name}.disk.get`, () => this.#client.disk.get(disk)).catch(() => undefined);
+        throw new Error(`disk ${named(name)} (${disk.id}): it was not ready within ${this.#waitMs} ms; ${reasonOf(last?.waiting)}`);
+      }
     });
   }
 
-  async #start(name: string, create: () => Promise<OciMachine>): Promise<OciMachine> {
-    return await this.#timed(`${name}.start`, async () => {
-      // Not asked again when it fails: after `outcome-unknown` a second call could make a second machine.
-      const machine = await create();
-      this.#created("machine", machine);
-      return await this.#untilRunning(machine, name);
-    });
+  /** What a disk was made from, which has to be what the smoke test passed on. */
+  async #imageOn(disk: Disk, image: string): Promise<OciImage> {
+    const from = await this.#calls.wait("image.oci", this.#waitMs, (signal) => this.#client.image.oci(disk, { signal }));
+    const digest = from.digest ?? null;
+    this.#observe.image?.({ reference: from.reference ?? null, digest });
+    if (this.#provenDigest !== undefined) assertProven(image, digest, this.#provenDigest);
+    return from;
+  }
+
+  async #start(name: string, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
+    return await this.#timed(`${name}.start`, async () => await this.#untilRunning(await this.#make("machine", name, `${name}.machine.create`, create), name));
   }
 
   /** Follows the machine and not only its phase, so that a failure says what the cluster says. */
   async #untilRunning(machine: OciMachine, name: string): Promise<OciMachine> {
-    const signal = this.#deadline();
     let why: string | undefined;
     try {
-      for await (const now of this.#client.machine.watch(machine, { signal })) {
-        if (now.waiting !== undefined && now.waiting !== why) this.#observe.waiting?.(now.id, now.waiting);
-        why = now.waiting ?? why;
-        if (now.phase === "running" && now.kind === "oci") return now;
-        if (now.calledOff !== undefined) throw new Error(`machine ${name} (${now.id}) was called off: ${now.calledOff.why}`);
-        if (now.phase === "stopped" && now.wanted === "stopped") {
-          const ended = now.kind === "oci" && now.ended !== undefined ? ` (${JSON.stringify(now.ended)})` : "";
-          throw new Error(`machine ${name} (${now.id}) stopped by itself${ended}`);
+      const running = await this.#calls.wait(`${name}.machine.running`, this.#waitMs, async (signal) => {
+        for await (const now of this.#client.machine.watch(machine, { signal })) {
+          if (now.waiting !== undefined && now.waiting !== why) this.#observe.waiting?.(now.id, now.waiting);
+          why = now.waiting ?? why;
+          if (now.phase === "running" && now.kind === "oci") return now;
+          if (now.calledOff !== undefined) throw new Error(`machine ${name} (${now.id}) was called off: ${now.calledOff.why}`);
+          if (now.phase === "stopped" && now.wanted === "stopped") {
+            const ended = now.kind === "oci" && now.ended !== undefined ? ` (${JSON.stringify(now.ended)})` : "";
+            throw new Error(`machine ${name} (${now.id}) stopped by itself${ended}`);
+          }
         }
-      }
+        return undefined;
+      });
+      if (running !== undefined) return running;
     } catch (error) {
-      if (!signal.aborted) throw error;
+      if (!(error instanceof TookTooLong)) throw error;
     }
     this.#signal?.throwIfAborted();
     // Its reason can change without an event, so it is read once more.
-    const last = await this.#client.machine.get(machine).catch(() => undefined);
-    const reason = last?.waiting ?? why;
-    throw new Error(
-      `machine ${name} (${machine.id}) did not run within ${this.#waitMs} ms; ` +
-        (reason === undefined ? "the cluster gives no reason" : `the cluster says: ${reason}`),
-    );
-  }
-
-  /** Asks again for a while when the refusal is one that passes by itself. */
-  async #patiently<Result>(ask: () => Promise<Result>, alsoUnavailable?: "or while the cluster cannot answer"): Promise<Result> {
-    const deadline = performance.now() + this.#retryMs;
-    for (let pause = 100; ; pause = Math.min(pause * 2, 2000)) {
-      try {
-        return await ask();
-      } catch (error) {
-        const passes = failed(error) && (MOMENTARY.includes(error.failure.code) || (alsoUnavailable && error.failure.class === "unavailable"));
-        if (!passes || performance.now() + pause > deadline) throw error;
-        await sleep(pause);
-      }
-    }
+    const last = await this.#calls.ask(`${name}.machine.get`, () => this.#client.machine.get(machine)).catch(() => undefined);
+    throw new Error(`machine ${name} (${machine.id}) did not run within ${this.#waitMs} ms; ${reasonOf(last?.waiting ?? why)}`);
   }
 
   async #timed<Result>(operation: string, work: () => Promise<Result>): Promise<Result> {
@@ -270,21 +241,9 @@ export class VirtaxRun {
     return result;
   }
 
-  #created(type: Resource["type"], thing: { id: string; name?: string | undefined }): void {
-    this.#observe.created?.({ type, id: thing.id, name: thing.name ?? "" });
-  }
-
-  #named(name: string): { name: string; labels: Readonly<Record<string, string>> } {
-    return { name: `forklab-${name}`, labels: this.labels };
-  }
-
   /** One for the whole run, however many ask at once. One that could not be made is asked for again by the next boot. */
   async #ownNetwork(): Promise<Network> {
-    const make = async () => {
-      const network = await this.#timed("network.create", () => this.#client.network.create(this.#named("net")));
-      this.#created("network", network);
-      return network;
-    };
+    const make = () => this.#timed("network.create", () => this.#make("network", "net", "network.create", (described) => this.#client.network.create(described)));
     const asked = (this.#network ??= make());
     try {
       return await asked;
@@ -299,17 +258,15 @@ export class VirtaxRun {
     if (this.#network === undefined) throw new Error("nothing has been provisioned yet");
     return this.#client.machine.device.net({ name: NET, network: await this.#network, egress: false });
   }
-
-  #deadline(): AbortSignal {
-    const limit = AbortSignal.timeout(this.#waitMs);
-    return this.#signal === undefined ? limit : AbortSignal.any([limit, this.#signal]);
-  }
 }
 
-interface Labelled {
-  readonly id: string;
-  readonly labels?: Readonly<Record<string, string>> | undefined;
+interface Described {
+  readonly name: string;
+  readonly labels: Readonly<Record<string, string>>;
 }
+
+const named = (name: string): string => `forklab-${name}`;
+const reasonOf = (waiting: string | undefined): string => (waiting === undefined ? "the cluster gives no reason" : `the cluster says: ${waiting}`);
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

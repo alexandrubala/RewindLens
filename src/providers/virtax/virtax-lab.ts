@@ -1,9 +1,8 @@
-import { failed, type Client, type OciMachine, type OciPoint } from "virtax";
+import type { OciMachine, OciPoint } from "virtax";
 import { tasksAdapter, type Adapter } from "../../causal/adapter.ts";
 import type { Branch, CapturedPoint, Job, Lab } from "../../causal/lab.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
-import { patiently } from "./patiently.ts";
-import { messageOf, RUN_LABEL, VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
+import { VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
 
 const PORT = 8080;
 
@@ -27,10 +26,7 @@ export class VirtaxLab implements Lab {
   readonly info: ProviderInfo;
   readonly forks = "memory";
   readonly adapter: Adapter;
-  readonly #client: Client;
   readonly #image: string;
-  readonly #waitMs: number;
-  readonly #retryMs: number;
   readonly #run: VirtaxRun;
   readonly #machines = new Map<string, OciMachine>();
   readonly #points = new Map<string, OciPoint>();
@@ -47,10 +43,7 @@ export class VirtaxLab implements Lab {
       capturesMemory: real && options.memoryProven === true,
     };
     this.adapter = options.adapter ?? tasksAdapter;
-    this.#client = options.client;
     this.#image = options.image;
-    this.#waitMs = options.waitMs ?? 120_000;
-    this.#retryMs = options.retryMs ?? 30_000;
     this.#run = new VirtaxRun({
       ...options,
       observe: {
@@ -88,54 +81,12 @@ export class VirtaxLab implements Lab {
    * machine whose start failed or whose creation gave no answer, and never touches another branch, a point or another run.
    */
   async release(name: string): Promise<CleanupReceipt> {
-    const removed: string[] = [];
-    const left: { id: string; why: string }[] = [];
-    try {
-      for (const machine of await this.#machinesOf(name)) {
-        await this.#untilGone(async () => {
-          // A machine its worker cannot start is `stopped` and still wanted `running`.
-          if (machine.phase !== "stopped" || machine.wanted !== "stopped") {
-            await this.#client.machine.stop(machine, { force: true, wait: true, signal: AbortSignal.timeout(this.#waitMs) });
-          }
-          await this.#client.machine.remove(machine);
-        });
-        removed.push(machine.id);
-      }
-      for (const disk of await this.#disksOf(name)) {
-        await this.#untilGone(() => this.#client.disk.remove(disk));
-        removed.push(disk.id);
-      }
-      for (const { id } of [...(await this.#machinesOf(name)), ...(await this.#disksOf(name))]) left.push({ id, why: "the cluster still lists it after its removal" });
-    } catch (error) {
-      left.push({ id: `branch ${name}`, why: messageOf(error) });
-    }
     this.#machines.delete(name);
-    return { removed: removed.filter((id) => !left.some((each) => each.id === id)), left };
+    return await this.#run.release(name);
   }
 
   async cleanup(): Promise<CleanupReceipt> {
     return await this.#run.cleanup();
-  }
-
-  async #machinesOf(name: string) {
-    const { labels } = this.#run;
-    const listed = await patiently(this.#retryMs, () => this.#client.machine.list({ labels }));
-    return listed.filter((machine) => machine.labels?.[RUN_LABEL] === labels[RUN_LABEL] && machine.name === `forklab-${name}`);
-  }
-
-  async #disksOf(name: string) {
-    const { labels } = this.#run;
-    const listed = await patiently(this.#retryMs, () => this.#client.disk.list({ labels, frozen: false }));
-    return listed.filter((disk) => disk.labels?.[RUN_LABEL] === labels[RUN_LABEL] && disk.name === `forklab-${name}-boot`);
-  }
-
-  async #untilGone(remove: () => Promise<void>): Promise<void> {
-    try {
-      await patiently(this.#retryMs, remove);
-    } catch (error) {
-      // Gone already, as after a removal whose answer was lost.
-      if (!failed(error, "missing")) throw error;
-    }
   }
 
   #known(name: string, machine: OciMachine): Branch {

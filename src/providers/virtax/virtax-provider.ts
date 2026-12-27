@@ -50,7 +50,7 @@ export class VirtaxProvider implements ForkProvider {
 
   async provision(name: string, files: FileSet): Promise<Machine> {
     const machine = this.#known(await this.#run.boot(name, this.#image, ["sleep", "infinity"]), name);
-    await this.#client.machine.fs.mkdir(this.#machine(machine), WORKSPACE, AS_ROOT);
+    await this.#run.once("fs.mkdir", () => this.#client.machine.fs.mkdir(this.#machine(machine), WORKSPACE, AS_ROOT));
     await this.write(machine, files);
     return machine;
   }
@@ -75,9 +75,10 @@ export class VirtaxProvider implements ForkProvider {
       const segments = path.split("/").slice(0, -1);
       for (let depth = 1; depth <= segments.length; depth++) {
         const directory = posix.join(WORKSPACE, ...segments.slice(0, depth));
-        if (!(await fs.exists(target, directory, AS_ROOT))) await fs.mkdir(target, directory, AS_ROOT);
+        const there = await this.#run.ask("fs.exists", () => fs.exists(target, directory, AS_ROOT));
+        if (!there) await this.#run.once("fs.mkdir", () => fs.mkdir(target, directory, AS_ROOT));
       }
-      await fs.write(target, posix.join(WORKSPACE, path), bytes, AS_ROOT);
+      await this.#run.ask("fs.write", () => fs.write(target, posix.join(WORKSPACE, path), bytes, AS_ROOT));
     }
   }
 
@@ -94,11 +95,11 @@ export class VirtaxProvider implements ForkProvider {
     const target = this.#machine(machine);
     const entries: ManifestEntry[] = [];
     const walk = async (directory: string): Promise<void> => {
-      for (const entry of await fs.list(target, directory, AS_ROOT)) {
+      for (const entry of await this.#run.ask("fs.list", () => fs.list(target, directory, AS_ROOT))) {
         const absolute = posix.join(directory, entry.name);
         const path = posix.relative(WORKSPACE, absolute);
         if (entry.type === "directory") await walk(absolute);
-        else if (entry.type === "file") entries.push(fileEntry(path, await fs.read(target, absolute, AS_ROOT)));
+        else if (entry.type === "file") entries.push(fileEntry(path, await this.#run.ask("fs.read", () => fs.read(target, absolute, AS_ROOT))));
         else if (entry.type === "symlink") {
           const link = entry.symlink ?? "";
           entries.push({ path, type: "symlink", size: Buffer.byteLength(link), sha256: sha256(link) });
