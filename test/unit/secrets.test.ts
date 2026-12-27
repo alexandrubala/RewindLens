@@ -124,6 +124,10 @@ test("a value is found by its name in a raw text, however the text is written", 
     [`//registry.example/:_authToken=${WORD}`, "_authToken"],
     [`Server=db;User Id=app;Password=${WORD};`, "Password"],
     [`host=db user=app password=${WORD} dbname=orders`, "password"],
+    [`- name: DB_PASSWORD\n  value: ${WORD}\n`, "DB_PASSWORD"],
+    [`FROM node\nENV DB_PASSWORD ${WORD}\n`, "DB_PASSWORD"],
+    [`MYSQL_PWD=${WORD}`, "MYSQL_PWD"],
+    [`DB_PASSWORD_PROD=${WORD}\n`, "DB_PASSWORD_PROD"],
     [`<server><id>a</id><password>${WORD}</password></server>`, "password"],
     [`GET / HTTP/1.1\nX-Api-Key: ${WORD}`, "X-Api-Key"],
     [`{"apiKey":"${WORD}"}`, "apiKey"],
@@ -155,14 +159,14 @@ test("an address, a head of a request and a login are found in a raw text", () =
 
 test("code that holds a value is refused, and code that speaks of one is not", () => {
   for (const text of [
-    `const dbPassword = "${WORD}";`, `const token: string = '${WORD}';`, `export const settings = { apiKey: \`${WORD}\` };`, `config["password"] = "${WORD}";`,
+    `const dbPassword = "${WORD}";`, `const token: string = '${WORD}';`, `export const settings = { apiKey: \`${WORD}\` };`, `config["password"] = "${WORD}";`, `$password = '${WORD}';`, `['password' => '${WORD}']`,
     `const password = process.env.DB_PASSWORD ?? "${WORD}";`, `const ran = spawn("sh", ["-c", "PGPASSWORD=${WORD} psql"]);`, `const text = "{\\"apiKey\\":\\"${WORD}\\"}";`,
   ]) refusedAs(text, /^has a value under the name /);
   for (const text of [
     "const password = process.env.DB_PASSWORD;", "const token = await globalThis.rewindSecret;", "interface User {\n  password: string;\n  token?: string;\n}", "function login(user, password) {\n  return check(user, password);\n}",
     "const headers = { authorization: `Bearer ${token}` };", "const url = `/v1?token=${encodeURIComponent(token)}`;", 'const kind = is ? token : "none";', 'return pass ? "pass" : "FAIL";', "const kinds = { token: 'token', secret: 'secret' };", 'if (token === "x") throw new Error("no token: give one");',
     "type Credentials = 'omit' | 'include';", "create table users (id text primary key, password text not null);", "update users set password = $1 where token = $2;", 'const token = "";', "const idempotencyKey = 'k-1';",
-    "DB_PASSWORD=\n", "DB_PASSWORD=${DB_PASSWORD}", "DB_PASSWORD=${DB_PASSWORD:?has to be set}", 'PGPASSWORD="$DB_PASSWORD" psql', "PGPASSWORD=$password psql", "TOKEN=$(cat /run/token)", "password: <your password>", "password: {{ db_password }}", "password: # from the vault",
+    "PWD=/home/app\nOLDPWD=/", "const text = tokens.map(token => 'x');", "- name: DB_PASSWORD\n  valueFrom: vault", "DB_PASSWORD=\n", "DB_PASSWORD=${DB_PASSWORD}", "DB_PASSWORD=${DB_PASSWORD:?has to be set}", 'PGPASSWORD="$DB_PASSWORD" psql', "PGPASSWORD=$password psql", "TOKEN=$(cat /run/token)", "password: <your password>", "password: {{ db_password }}", "password: # from the vault",
     "DB_PASSWORD=[redacted]", '{"password":"[redacted]","token":"***","cookie":""}', '{"body":{"token":"{token}"}}', "The password was reset, and the token had run out.", "tokens: 3\nkeyboard: x",
   ]) assert.equal(secretIn(text), null, text);
 });

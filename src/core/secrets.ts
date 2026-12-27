@@ -26,12 +26,13 @@ const NAMED = new RegExp(
     "secret|client[-_]?secret",
     "(?:api|private|access|secret|signing|encryption|master|account)[-_]?key(?:[-_]?base)?",
     "(?:access|auth|refresh|bearer|session|id)[-_]?token|token",
-    "credentials?|authorization|cookie",
+    "credentials?|authorization|cookie|(?<=[-_.])pwd",
   ].join("|")})$`,
   "i",
 );
 const words = (name: string) => name.replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2");
-const isNamed = (name: string) => NAMED.test(words(name));
+/** Without the sign that some languages begin a variable with, and without what tells one of several apart, as in `DB_PASSWORD_PROD`. */
+const isNamed = (name: string) => NAMED.test(words(name).replace(/^[$@]/, "").replace(/[-_.]?(?:\d{1,3}|(?<=[-_.])(?:prod|production|staging|stage|dev|development|test|live))$/i, ""));
 
 /** What somebody has put in the place of a secret. It is the same for everybody, so nothing is given away by it. */
 const TAKEN_OUT = /^(?:\*{3,}|x{3,}|[<[(]?redacted[>\])]?)$/i;
@@ -70,7 +71,7 @@ const LINE = String.raw`^[ \t]*(?:(?:export|set|ENV|ARG)[ \t]+|-[ \t]+)?`;
  * `is ? token : "none"` is not meant, nor a type that is one of some words, nor a sentence that ends with such a name.
  */
 const QUOTED = new RegExp(
-  String.raw`(?<!\?[ \t]{1,4}|\btype[ \t]{1,4})(?:(?<quote>\\{0,16}["'\x60])(?<inside>[\w.$-]{1,120})\k<quote>\]?|(?<![\w.$-]|\?[ \t]{1,4}["'\x60])(?<name>[\w.$-]{1,120}))\??\s{0,8}(?::[ \t]{0,8}[A-Za-z][\w.<>[\] |]{0,60}=|[:=])\s{0,8}(?=(?<by>\\{0,16}["'\x60])(?<value>(?:(?!\k<by>)[^\n]){0,400}))`,
+  String.raw`(?<!\?[ \t]{1,4}|\btype[ \t]{1,4})(?:(?<quote>\\{0,16}["'\x60])(?<inside>[\w.$-]{1,120})\k<quote>\]?|(?<![\w.$-]|\?[ \t]{1,4}["'\x60])(?<name>[\w.$-]{1,120}))\??\s{0,8}(?::[ \t]{0,8}[A-Za-z][\w.<>[\] |]{0,60}=|:=|[:=]|(?<=["'\x60]\s{0,8})=>)\s{0,8}(?=(?<by>\\{0,16}["'\x60])(?<value>(?:(?!\k<by>)[^\n]){0,400}))`,
   "g",
 );
 /** `process.env.DB_PASSWORD ?? "x"`: what is taken when nothing else is given. */
@@ -81,6 +82,10 @@ const ALONE = new RegExp(String.raw`${LINE}(?<name>[\w.$-]{1,120})=(?<value>[^\s
 const SETTING = new RegExp(String.raw`${LINE}["']?(?<name>[\w.$-]{1,120})["']?[ \t]{0,40}[:=][ \t]{0,40}(?<value>[^\s"'\x60#{[][^\n]{0,400})`, "gm");
 /** `password=x` among other words, as in a connection string or before a command. */
 const INLINE = new RegExp(String.raw`${NAME}=(?=(?<value>\$\{[^}\n]{0,200}\}|[^\s;&"'\x60]{1,400}))`, "g");
+/** `ENV DB_PASSWORD x`, the older way to write that in a Dockerfile. */
+const IN_IMAGE = /^[ \t]*ENV[ \t]+(?<name>[\w.-]{1,120})[ \t]+(?=(?<value>[^\s=][^\n]{0,400}))/gim;
+/** A variable whose name and value stand on two lines, as in the description of a pod. */
+const LISTED = /\bname:[ \t]*["']?(?<name>[\w.-]{1,120})["']?[ \t]*\r?\n[ \t]*value:[ \t]*["']?(?<value>[^\s"'][^\n"']{0,400})/g;
 /** The same in code, where it stands in a text: `"PGPASSWORD=x psql"`. */
 const INLINE_IN_CODE = new RegExp(String.raw`(?<!\b(?:const|let|var)[ \t]{1,8}|,[ \t]{0,8})${NAME}=(?=(?<value>[^\s;,&"'\x60()[\]{}]{1,400})(?:[\s"'\x60&\\]|$))`, "g");
 const FLAG = /(?:^|\s)--?(?<name>[A-Za-z][\w-]{0,120})[ \t]+(?=(?<value>[^\s-][^\s]{0,400}))/g;
@@ -109,7 +114,7 @@ function nameIn(text: string, code: boolean): string | null {
   };
   const loud = (name: string) => /^[A-Z][A-Z0-9_]*$/.test(name) && isNamed(name);
   const always = first(QUOTED) ?? first(FALLBACK, (name) => loud(name.replace(/^.*\./, ""))) ?? first(ALONE, code ? loud : isNamed) ?? first(INLINE_IN_CODE, loud) ?? first(QUERY) ?? first(HEADER) ?? first(IN_SQL, () => true, false);
-  return always ?? (code ? undefined : first(SETTING) ?? first(INLINE) ?? first(FLAG) ?? first(ELEMENT)) ?? null;
+  return always ?? (code ? undefined : first(SETTING) ?? first(LISTED) ?? first(IN_IMAGE) ?? first(INLINE) ?? first(FLAG) ?? first(ELEMENT)) ?? null;
 }
 
 /** What kinds of secret stand in this text by their form alone, and never which. `known` are values that are secret whatever they look like. */

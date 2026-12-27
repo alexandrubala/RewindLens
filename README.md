@@ -576,8 +576,8 @@ in it is refused before anything is sent:
 - **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
   and SHA-256, whose image it is, and what was not looked into.
 
-**That is no scan of everything.** A password without a form or a telling name goes unnoticed, and so does what is packed, encoded
-or encrypted. Of an image only what it sets for its environment and its command is looked at, which the cluster says once it
+**That is no scan of everything.** A password goes unnoticed that has no known form and no telling name right beside it, as in
+`setPassword("…")` or `curl -u name:…`, and so does what is packed, encoded or encrypted. Of an image only what it sets for its environment and its command is looked at, which the cluster says once it
 has fetched it: with a secret there, no machine starts, but the cluster has the image already. Its files are not looked at, and
 nor is what the application draws or loads while it runs. See [what to put on a cluster](SECURITY.md#what-to-put-on-a-cluster).
 
