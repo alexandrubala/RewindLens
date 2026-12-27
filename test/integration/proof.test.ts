@@ -8,6 +8,7 @@ import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
+import { journalOf } from "../support/index.ts";
 import { inventory, simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
 const IMAGE = DEFAULT_IMAGE;
@@ -72,8 +73,9 @@ test("a smoke test whose image could be another one tomorrow says so itself", as
 
 test("a configured client is no proof of memory, and a proof does not make a fake live", async (t) => {
   const { client } = await simulatedCluster(t);
+  const journal = await journalOf(t, "r");
   const info = (cluster: "real" | "vendor-fake", memoryProven?: boolean) => {
-    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
+    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, journal, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
     return { live, capturesMemory };
   };
   assert.deepEqual(info("real"), { live: true, capturesMemory: false });
@@ -85,7 +87,7 @@ test("a configured client is no proof of memory, and a proof does not make a fak
 test("cleanup spares what is not the run's, even when the cluster ignores the label it was asked for", async (t) => {
   const { client } = await simulatedCluster(t);
   const command = ["node", "-e", ""];
-  await new VirtaxRun({ client, runId: "theirs" }).boot("source", IMAGE, command);
+  await new VirtaxRun({ client, cluster: "vendor-fake", runId: "theirs" }).boot("source", IMAGE, command);
   const before = await inventory(client);
   const everything = <Kind extends "machine" | "point" | "disk" | "network">(kind: Kind) =>
     new Proxy(client[kind], {
@@ -102,7 +104,7 @@ test("cleanup spares what is not the run's, even when the cluster ignores the la
       return typeof value === "function" ? value.bind(from) : value;
     },
   });
-  const ours = new VirtaxRun({ client: careless, runId: "ours" });
+  const ours = new VirtaxRun({ client: careless, cluster: "vendor-fake", runId: "ours" });
   await ours.boot("source", IMAGE, command);
   const { removed, left } = await ours.cleanup();
   assert.equal(removed.length, 3);

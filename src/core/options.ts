@@ -21,6 +21,7 @@ const OPTIONS = {
   candidates: { type: "string" },
   reviewed: { type: "string" },
   confirm: { type: "string" },
+  "not-made": { type: "string" },
   "own-data": { type: "boolean" },
   cpus: { type: "string" },
   memory: { type: "string" },
@@ -47,7 +48,7 @@ const TAKES = {
   publish: ["reviewed"],
   smoke: ["live", "image", "wait", ...SIZE, "timeout", "json"],
   leftovers: ["provider"],
-  recover: ["confirm"],
+  recover: ["confirm", "not-made"],
   stored: [],
 } as const satisfies Record<string, readonly Option[]>;
 

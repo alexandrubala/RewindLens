@@ -9,9 +9,10 @@ import { control, type Control, type ControlOptions } from "virtax/testing";
 export interface Fault {
   /**
    * `unheard`: the call arrives and nothing is done about it, ever. `unanswered`: it is done, and the answer is lost.
-   * `late`: it is done only after `ms`, when its caller may be gone, and the answer is lost.
+   * `late`: it is done only after `ms`, when its caller may be gone, and the answer is lost. `slow`: that too, and it is answered.
+   * `no-route`: the NOT_FOUND of something in between, which knows nothing of machines. `empty`: a list with nothing in it.
    */
-  readonly how: "unheard" | "unanswered" | "late";
+  readonly how: "unheard" | "unanswered" | "late" | "slow" | "no-route" | "empty";
   readonly ms?: number;
   /** Which of the calls, by what is asked. All of them, unless given. */
   readonly only?: (request: any) => boolean;
@@ -51,8 +52,10 @@ export async function faultyCluster(t: TestContext, options: Pick<ControlOptions
     if (fault === undefined || fault.only?.(call.request) === false || count >= (fault.times ?? Infinity)) return act(callback);
     used.set(fault, count + 1);
     if (fault.how === "unanswered") return act(() => {});
-    if (fault.how === "late") {
-      const timer = setTimeout(() => (waiting.delete(timer), act(() => {})), fault.ms ?? 0);
+    if (fault.how === "empty") return act((error, _answer, ...rest) => callback!(error, {}, ...rest));
+    if (fault.how === "no-route") return callback!({ code: 5, details: "there is nothing at this path" });
+    if (fault.how === "late" || fault.how === "slow") {
+      const timer = setTimeout(() => (waiting.delete(timer), act(fault.how === "slow" ? callback : () => {})), fault.ms ?? 0);
       waiting.add(timer);
     }
     return undefined;

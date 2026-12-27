@@ -83,8 +83,19 @@ function sorted(error: unknown): Pick<CallRecord, "class" | "code"> {
 
 const isMomentary = (error: unknown): boolean => MOMENTARY.includes(failureOf(error)?.code ?? "");
 
-/** The thing is not there. That is how a removal ends whose first answer was lost. */
+/** Something is not there. That is how a removal ends whose first answer was lost, and it still has to be seen that the thing is gone. */
 export const isMissing = (error: unknown): boolean => failureOf(error)?.class === "missing";
+
+/**
+ * The cluster says that it has no such machine, disk, point or network. The class alone does not say so: the SDK gives it to
+ * every NOT_FOUND, also to one from something in between, or about something else.
+ */
+export function isNoSuch(error: unknown, kind: "machine" | "point" | "disk" | "network", id: string): boolean {
+  const failure = failureOf(error);
+  if (failure?.class !== "missing" || failure.code !== `no-such-${kind}`) return false;
+  const named = (failure as unknown as Readonly<Record<string, unknown>>)[kind];
+  return named === undefined || named === "" || named === id;
+}
 
 export function outcomeOf(error: unknown): Outcome {
   if (error instanceof CallFailed) return error.record.outcome === "answered" ? "unknown" : error.record.outcome;

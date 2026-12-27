@@ -16,7 +16,7 @@ const SOON = { timeout: 30_000 };
 
 function runOn({ client }: FaultyCluster, options: Partial<VirtaxRunOptions> = {}) {
   const calls: CallRecord[] = [];
-  return { calls, run: new VirtaxRun({ client, runId: "run-1", ...QUICK, observe: { call: (record) => void calls.push(record) }, ...options }) };
+  return { calls, run: new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-1", ...QUICK, observe: { call: (record) => void calls.push(record) }, ...options }) };
 }
 
 describe("a call that is never answered", () => {

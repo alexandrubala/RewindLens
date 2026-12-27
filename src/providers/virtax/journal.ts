@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fsyncSync, futimesSync, openSync } from "node:fs";
+import { closeSync, constants, fsyncSync, openSync } from "node:fs";
+import { dirname } from "node:path";
 import { writeAll } from "../../core/write-all.ts";
 import type { Kind } from "./sweep.ts";
 
@@ -12,6 +13,8 @@ export interface ProcessId {
   /** As the system tells it, or null where it does not. */
   readonly startedAt: string | null;
   readonly host: string;
+  /** In which space its number counts, on a system where containers have such spaces of their own, and null elsewhere. */
+  readonly space: string | null;
 }
 
 export interface JournalHeader {
@@ -37,27 +40,63 @@ export type JournalLine = { readonly at: string } & (
   | { readonly n: number; readonly made: string }
   | { readonly n: number; readonly refused: true }
   | { readonly n: number; readonly unanswered: true }
-  /** Not on the cluster any more, or shown never to have been there. */
+  /** The cluster was asked for this very thing by its id, and said that there is none. */
   | { readonly n: number; readonly gone: true }
+  /** Never seen, and never made by somebody's word, which stands here with what they gave as evidence. It is not the same as `gone`. */
+  | { readonly n: number; readonly vouched: string }
+  /** The run's own word that it asks for nothing more, while something is still open. */
+  | { readonly ended: true }
   | { readonly closed: true }
+  /** Somebody recovers the run, in the place of `after`. Of two that name the same one, the first in the file has it. */
+  | { readonly claim: string; readonly after: string | null; readonly by: ProcessId }
+  | { readonly released: string }
 );
 
 /** `asked` is the state in which a process that is killed leaves its last calls, and says no more than `unanswered` does. */
 export interface Entry extends Asked {
   readonly n: number;
   readonly askedAt: string;
-  readonly state: "asked" | "made" | "unanswered" | "refused" | "gone";
+  readonly state: "asked" | "made" | "unanswered" | "refused" | "gone" | "vouched";
   readonly id: string | null;
 }
 
 /** What follows from the lines of a journal, while it is written and when it is read again. */
 export class Entries {
   readonly #entries = new Map<number, Entry>();
-  closed = false;
+  #closed = false;
+  #ended = false;
+  #holder: { readonly token: string; readonly by: ProcessId } | null = null;
+
+  /** Whether nothing is open. A journal that calls itself closed over something open is not. */
+  get closed(): boolean {
+    return this.#closed && this.open().length === 0;
+  }
+
+  /** Whether the run has said that it asks for nothing more. */
+  get ended(): boolean {
+    return this.#ended || this.#closed;
+  }
+
+  /** Who recovers the run, or did so when it was killed. */
+  get holder(): { readonly token: string; readonly by: ProcessId } | null {
+    return this.#holder;
+  }
 
   apply(line: JournalLine): void {
     if ("closed" in line) {
-      this.closed = true;
+      this.#closed = true;
+      return;
+    }
+    if ("ended" in line) {
+      this.#ended = true;
+      return;
+    }
+    if ("claim" in line) {
+      if (line.after === (this.#holder?.token ?? null)) this.#holder = { token: line.claim, by: line.by };
+      return;
+    }
+    if ("released" in line) {
+      if (line.released === this.#holder?.token) this.#holder = null;
       return;
     }
     if ("ask" in line) {
@@ -68,7 +107,16 @@ export class Entries {
     }
     const entry = this.#entries.get(line.n);
     if (entry === undefined) throw new Error(`entry ${line.n} was never begun`);
-    this.#entries.set(line.n, "made" in line ? { ...entry, state: "made", id: line.made } : { ...entry, state: "refused" in line ? "refused" : "unanswered" in line ? "unanswered" : "gone" });
+    // An answer that comes after the thing was found and removed makes nothing of it again.
+    if ("made" in line && entry.state === "gone" && entry.id === line.made) return;
+    // What nobody ever saw cannot be seen to be gone, however long ago it was asked for.
+    if ("gone" in line && entry.id === null) return;
+    this.#entries.set(line.n, "made" in line ? { ...entry, state: "made", id: line.made } : { ...entry, state: "refused" in line ? "refused" : "unanswered" in line ? "unanswered" : "vouched" in line ? "vouched" : "gone" });
+  }
+
+  /** What was closed on somebody's word alone. */
+  vouched(): Entry[] {
+    return [...this.#entries.values()].filter(({ state }) => state === "vouched");
   }
 
   /** Whatever is on the cluster, or may be. */
@@ -90,25 +138,30 @@ export type WriteLine = (line: string, durable: boolean) => void;
 /**
  * Every thing that a run makes on a cluster, written down before it is asked for. A label finds what was made; only this
  * knows what may still come, and that a thing with the right label is really this run's. By itself it keeps all of that in
- * memory. `fileJournal` also keeps it for whoever comes after a run that was killed.
+ * memory, which is for tests. `fileJournal` also keeps it for whoever comes after a run that was killed, and no run on a real
+ * cluster begins without that.
  */
 export class Journal {
   readonly owner: string | null;
+  /** The file it is in, or null for one that ends with its process. */
+  readonly path: string | null;
   readonly #entries = new Entries();
   readonly #write: WriteLine | undefined;
   readonly #end: (() => void) | undefined;
   #broken: string | undefined;
+  #over = false;
   #count = 0;
 
-  constructor(kept?: { readonly owner: string; readonly write: WriteLine; readonly end?: () => void }) {
+  constructor(kept?: { readonly owner: string; readonly path?: string; readonly write: WriteLine; readonly end?: () => void }) {
     this.owner = kept?.owner ?? null;
+    this.path = kept?.path ?? null;
     this.#write = kept?.write;
     this.#end = kept?.end;
   }
 
   /** Has to come before the call. It throws when the intent cannot be kept, and then nothing may be asked for. */
   begin(asked: Asked): Begun {
-    if (this.#entries.closed) throw new Error("this run has ended, and makes nothing more");
+    if (this.#entries.ended) throw new Error("this run has ended, and makes nothing more");
     if (this.#broken !== undefined) throw new Error(`what this run makes cannot be written down any more, so nothing more is made: ${this.#broken}`);
     // Two things with one name could not be told apart when an answer is lost.
     const same = this.#entries.open().find(({ run, kind, name }) => run === asked.run && kind === asked.kind && name === asked.name);
@@ -138,17 +191,28 @@ export class Journal {
     if (entry !== undefined) this.#note({ at: now(), n: entry.n, gone: true });
   }
 
-  /** Closes the file. The journal itself is closed only when nothing is left open: otherwise `recover` still has to see to it. */
+  /** Why what is in the file is not all that happened, or null. `recover` goes by the file, so there more is open than here. */
+  problem(): string | null {
+    return this.#broken ?? null;
+  }
+
+  /**
+   * Closes the file. The journal itself is closed only when nothing is left open. Otherwise it says that the run is over, and
+   * `recover` still has to see to the rest.
+   */
   end(): Entry[] {
+    if (this.#over) return this.open();
     const left = this.open();
-    if (left.length === 0 && !this.#entries.closed) this.#note({ at: now(), closed: true });
+    if (!this.#entries.ended) this.#note(left.length === 0 ? { at: now(), closed: true } : { at: now(), ended: true });
+    // An answer that comes later still counts in memory. The number of the file may be another file's by then.
+    this.#over = true;
     this.#end?.();
     return left;
   }
 
   /** A line that cannot be written stops whatever would be made next, and never what is being removed. */
   #note(line: JournalLine, first = false): boolean {
-    if (this.#broken === undefined) {
+    if (this.#broken === undefined && !this.#over) {
       try {
         this.#write?.(`${JSON.stringify(line)}\n`, first);
       } catch (error) {
@@ -163,10 +227,7 @@ export class Journal {
 
 const now = (): string => new Date().toISOString();
 
-/** How often a run that goes on says so, for a computer that cannot look at its process. */
-const BEAT_MS = 60_000;
-
-/** A journal in a new file that only its owner can read. */
+/** A journal in a new file that only its owner can read. It is there for good, name and all, before anything is asked for. */
 export function fileJournal(path: string, header: Omit<JournalHeader, "journal" | "owner" | "startedAt">): Journal {
   const owner = randomUUID();
   const file = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
@@ -174,22 +235,18 @@ export function fileJournal(path: string, header: Omit<JournalHeader, "journal" 
     writeAll(file, line);
     if (durable) fsyncSync(file);
   };
-  const beat = setInterval(() => {
-    try {
-      futimesSync(file, new Date(), new Date());
-    } catch {
-      // The next line that is written says what is wrong with the file.
-    }
-  }, BEAT_MS).unref();
-  const end = () => {
-    clearInterval(beat);
-    closeSync(file);
-  };
+  const end = () => closeSync(file);
   try {
     write(`${JSON.stringify({ journal: "forklab.journal/1", ...header, owner, startedAt: now() } satisfies JournalHeader)}\n`, true);
+    const directory = openSync(dirname(path), constants.O_RDONLY);
+    try {
+      fsyncSync(directory);
+    } finally {
+      closeSync(directory);
+    }
   } catch (error) {
     end();
     throw error;
   }
-  return new Journal({ owner, write, end });
+  return new Journal({ owner, path, write, end });
 }

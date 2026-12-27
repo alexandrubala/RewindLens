@@ -11,7 +11,7 @@ const SOON = { timeout: 30_000 };
 
 async function filled(t: TestContext, files: Record<string, string | null | { readonly link: string }>) {
   const cluster = await faultyCluster(t);
-  const run = new VirtaxRun({ client: cluster.client, runId: "run-1", waitMs: 5000 });
+  const run = new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", runId: "run-1", waitMs: 5000 });
   const machine = await run.boot("source", DEFAULT_IMAGE, ["sleep", "infinity"]);
   const there = cluster.fake.files(machine.id);
   const modified = { seconds: 0, nanos: 0 };

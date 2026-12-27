@@ -74,7 +74,8 @@ and finds out which events the failure needs.
   node src/cli.ts leftovers [options]      list what carries the label of any run, here in Docker or on a cluster. It removes nothing
   node src/cli.ts recover [<run>]          list the runs of this computer that ended without seeing all of theirs removed from a
                                            cluster, or show what is still there of one. It removes only what its plan names, and
-                                           only for: --confirm <digest of that plan>
+                                           only for: --confirm <digest of that plan>. What had no answer stays open, unless you
+                                           can show that it was never made: --not-made "<how you know>" beside it
   node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
@@ -291,9 +292,16 @@ const JOURNALS = join(DATA, "journals");
 const openJournal = async ({ fileJournal, thisProcess }: Awaited<ReturnType<typeof loadLive>>, runId: string, { apiSha256, build }: { apiSha256: string; build: string }): Promise<Journal> =>
   fileJournal(join(await privateDirectory(JOURNALS), `${runId}.jsonl`), { run: runId, apiSha256, build, process: thisProcess() });
 
+/** Whether a journal of this process ended with something open. Then the exit code says so, whatever became of the run besides. */
+let unfinished = false;
+
 function endJournal(journal: Journal, runId: string): void {
   const open = journal.end();
-  if (open.length > 0) warn(`NOT FINISHED  ${open.length} of what this run asked for may still be on the cluster. To see it: node src/cli.ts recover ${runId}`);
+  const problem = journal.problem();
+  if (open.length === 0 && problem === null) return;
+  unfinished = true;
+  const what = open.length > 0 ? `${open.length} of what this run asked for may still be on the cluster` : `the journal of this run could not be written to the end: ${problem}`;
+  warn(oneLine(`NOT FINISHED  ${what}. To see it: node src/cli.ts recover ${runId}`));
 }
 
 /**
@@ -377,7 +385,7 @@ async function openVirtax<Made>(
         },
       };
     } catch (error) {
-      journal?.end();
+      if (journal !== undefined) endJournal(journal, runId);
       await client.close();
       throw error;
     }
@@ -688,25 +696,30 @@ async function recover(args: string[]): Promise<number> {
   const live = await loadLive();
   const found = live.unfinishedIn(JOURNALS);
   if (run === undefined) {
-    if (values.confirm !== undefined) throw new UsageError("--confirm goes with the run that the plan is of");
+    if (values.confirm !== undefined || values["not-made"] !== undefined) throw new UsageError("--confirm goes with the run that the plan is of, and --not-made goes with both");
     say(live.formatUnfinished(found, process.env["VIRTAX_API"]?.trim() ? apiSha256Of(process.env["VIRTAX_API"]) : null));
     return found.unfinished.length + found.unreadable.length === 0 ? EXIT.ok : EXIT.leftovers;
   }
+  if (values["not-made"] !== undefined && values.confirm === undefined) throw new UsageError("--not-made goes with --confirm and the digest of the plan that it is about");
   const journal = found.unfinished.find(({ header }) => header.run === run);
   if (journal === undefined) throw new UsageError(`there is no unfinished run ${run} here. The list of them: node src/cli.ts recover`);
   const settings = clusterSettings();
   live.assertRecoverable(journal, settings.apiSha256);
   const { client } = await live.openCluster(settings);
   try {
-    const plan = await live.planFor(journal, client);
     if (values.confirm === undefined) {
+      const plan = await live.planFor(journal, client);
       say(live.formatPlan(plan));
-      return plan.remove.length + plan.unseen.length === 0 ? EXIT.ok : EXIT.leftovers;
+      return plan.remove.length + plan.unseen.length + plan.stays.length === 0 ? EXIT.ok : EXIT.leftovers;
     }
-    if (values.confirm !== live.digestOfPlan(plan)) throw new UsageError(`nothing was removed, since this is not the plan that was confirmed. As it is now:\n${live.formatPlan(plan)}`);
-    const { removed, left, closed } = await live.carryOut(plan, journal, client);
-    say(`Removed    ${removed.length} of ${plan.remove.length}\n${closed ? "Finished   nothing of this run is left, or expected any more" : "NOT FINISHED  ask again: node src/cli.ts recover " + run}`);
-    return reportLeftovers({ removed, left }) || !closed ? EXIT.leftovers : EXIT.ok;
+    const { removed, left, wanted, vouched, stays, closed } = await live.carryOut({ path: journal.path, digest: values.confirm, apiSha256: settings.apiSha256, client, notMade: values["not-made"] });
+    say([
+      `Removed    ${removed.length} of ${wanted}. A thing counts as removed when the cluster, asked for it by its id, has none such`,
+      ...(vouched === 0 ? [] : [`On your word  ${vouched} asked for without an answer. Nothing here has seen that it was never made. The journal has what you gave for it`]),
+      ...stays.map(({ kind, id, why }) => oneLine(`STAYS      ${kind} ${id}: ${why}`)),
+      closed ? "Finished   nothing that the journal of this run knows is left" : `NOT FINISHED  ask again: node src/cli.ts recover ${run}`,
+    ].join("\n"));
+    return reportLeftovers({ removed, left }) || !closed || stays.length > 0 ? EXIT.leftovers : EXIT.ok;
   } finally {
     await client.close();
   }
@@ -926,6 +939,7 @@ try {
   warn(`rewindlens: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = error instanceof UsageError ? EXIT.usage : EXIT.inconclusive;
 }
+if (unfinished) process.exitCode = EXIT.leftovers;
 // All is cleaned up and closed by now. A connection the SDK is still trying to open, as to an address behind a firewall,
 // would keep the process for another minute. The output is let out first, however slowly it is read.
 process.stdout.write("", () => process.stderr.write("", () => setTimeout(() => process.exit(), 1000).unref()));

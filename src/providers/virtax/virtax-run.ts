@@ -49,6 +49,11 @@ export interface Observer {
 
 export interface VirtaxRunOptions {
   readonly client: Client;
+  /**
+   * `vendor-fake` is the in-memory control plane of `virtax/testing`, for tests. Anything else counts as a real cluster, where
+   * nothing is made without a journal in a file.
+   */
+  readonly cluster: "real" | "vendor-fake";
   /** Unique to this run. Everything made carries it as a label, and cleanup removes only what carries it. */
   readonly runId: string;
   /** Longest wait for one machine, disk or point. The SDK's own waits have no limit. */
@@ -61,7 +66,10 @@ export interface VirtaxRunOptions {
   readonly teardownMs?: number;
   /** How long the cluster is asked again for something that was asked for and gave no answer, before it is reported as unknown. */
   readonly settleMs?: number;
-  /** One for all that has the same label, also where several of these make it one after another. Kept in memory unless given. */
+  /**
+   * One for all that has the same label, also where several of these make it one after another. A real cluster takes one in a
+   * file, or whatever a killed run leaves could not be told from other people's. Only the vendor's fake does with none.
+   */
   readonly journal?: Journal;
   readonly observe?: Observer;
   /** Gives up waiting. Cleanup does not listen to it. */
@@ -109,6 +117,9 @@ export class VirtaxRun {
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
     this.#runId = options.runId;
+    if (options.cluster !== "vendor-fake" && typeof options.journal?.path !== "string") {
+      throw new Error("no run on a cluster without a journal in a file: if it were killed, nobody could say what it had made. Nothing was made");
+    }
     this.#journal = options.journal ?? new Journal();
     const { owner } = this.#journal;
     this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }), ...(options.expires === undefined ? {} : { [EXPIRES_LABEL]: options.expires }) };
@@ -219,21 +230,24 @@ export class VirtaxRun {
 
   /**
    * What was asked for without an answer may come late. The cluster is asked again for it for a while, and when it has not come
-   * by then, that is said: it is reported as left, since nobody can say that it is not there.
+   * by then, that is said: it is reported as left, since nobody can say that it is not there. Whatever the journal still has open
+   * is in the receipt, for whichever reason, and so is a journal that could not be written to the end.
    */
   async #remove(wanted: (kind: Kind, thing: Labelled) => boolean, concerned: (entry: Entry) => boolean): Promise<CleanupReceipt> {
     const calls = this.#calls.forTeardown(this.#teardownMs);
     const seen = (kind: Kind, { id, name }: Labelled) => this.#journal.seen(this.#runId, kind, id, name ?? "");
+    const open = () => this.#journal.open(this.#runId).filter(concerned);
     const once = async () => {
-      const receipt = await sweep({ client: this.#client, calls, labels: this.labels, waitMs: this.#waitMs, seen }, (kind, thing) => {
+      const known = open().flatMap(({ kind, id }) => (id === null ? [] : [{ kind, id }]));
+      const receipt = await sweep({ client: this.#client, calls, labels: this.labels, waitMs: this.#waitMs, settleMs: this.#settleMs, seen, known }, (kind, thing) => {
         const mine = wanted(kind, thing);
         if (mine) this.#lastSeen(kind, thing);
         return mine;
       });
-      for (const id of receipt.removed) this.#journal.gone(this.#runId, id);
+      for (const id of [...receipt.removed, ...receipt.gone]) this.#journal.gone(this.#runId, id);
       return receipt;
     };
-    const awaited = () => this.#journal.open(this.#runId).filter((entry) => entry.id === null && concerned(entry));
+    const awaited = () => open().filter(({ id }) => id === null);
     let { removed, left } = await once();
     const until = performance.now() + this.#settleMs;
     for (let pause = 250; awaited().length > 0 && performance.now() + pause <= until; pause = Math.min(pause * 2, 2000)) {
@@ -242,8 +256,14 @@ export class VirtaxRun {
       removed = [...removed, ...again.removed];
       left = again.left;
     }
-    const unknown = awaited().map(({ kind, name }) => ({ id: `${kind} ${name}`, why: `it was asked for without an answer. The cluster has not listed it for ${this.#settleMs} ms, and it may still come` }));
-    return { removed: [...new Set(removed)], left: [...left, ...unknown] };
+    const told = new Set(left.map(({ id }) => id));
+    const unknown = open().flatMap(({ kind, id, name }) =>
+      id === null ? [{ id: `${kind} ${name}`, why: `it was asked for without an answer. The cluster has not listed it for ${this.#settleMs} ms, and it may still come` }]
+      : told.has(id) ? []
+      : [{ id, why: `nothing has shown that this ${kind} is gone` }]);
+    const problem = this.#journal.problem();
+    const unwritten = problem === null ? [] : [{ id: `the journal of ${this.#runId}`, why: `what became of the things in it could not be written there, so they are still open in it: ${problem}` }];
+    return { removed: [...new Set(removed)], left: [...left, ...unknown, ...unwritten] };
   }
 
   /** What the list that a removal goes by says anyway, once for each thing. */

@@ -67,7 +67,7 @@ test("a trace with a secret or with undeclared data never reaches the cluster", 
 
 test("the code that talks to the cluster refuses a secret too, before anything is made for it", { timeout: 60_000 }, async (t) => {
   const { client } = await faultyCluster(t);
-  const run = new VirtaxRun({ client, runId: "run-1", waitMs: 5000, secrets: [KEY] });
+  const run = new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-1", waitMs: 5000, secrets: [KEY] });
   for (const command of [["node", "-e", `connect("${CANARY}")`], ["sh", "-c", `echo ${Buffer.from(KEY).toString("hex")}`]]) {
     await assert.rejects(run.boot("source", DEFAULT_IMAGE, command), (error: Error) => /the command of machine source holds what looks like/.test(error.message) && !error.message.includes(CANARY));
   }
@@ -82,7 +82,7 @@ test("the code that talks to the cluster refuses a secret too, before anything i
 
 test("everything of a run says until when it was needed, and what is overdue is named", { timeout: 60_000 }, async (t) => {
   const { client } = await faultyCluster(t);
-  const run = new VirtaxRun({ client, runId: "run-1", waitMs: 5000, expires: "2026-12-28T10:00:00.000Z" });
+  const run = new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-1", waitMs: 5000, expires: "2026-12-28T10:00:00.000Z" });
   await run.capture(await run.boot("source", DEFAULT_IMAGE, ["sleep", "infinity"]), "point");
   const found = await labelledOn(client, "forklab-run");
   assert.ok(found.length >= 4 && found.every(({ expires }) => expires === "2026-12-28T10:00:00.000Z"));

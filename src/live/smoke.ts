@@ -200,6 +200,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   };
   const runOf = (id: string) => new VirtaxRun({
     client,
+    cluster: connection.live ? "real" : "vendor-fake",
     runId: id,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),

@@ -16,7 +16,7 @@ const SOON = { timeout: 30_000 };
 async function machineWith(t: TestContext, player: Player, signal?: AbortSignal) {
   const { options, told } = played(player);
   const cluster = await faultyCluster(t, options);
-  const run = new VirtaxRun({ client: cluster.client, runId: "run-1", waitMs: 5000, ...(signal === undefined ? {} : { signal }) });
+  const run = new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", runId: "run-1", waitMs: 5000, ...(signal === undefined ? {} : { signal }) });
   const machine = await run.boot("source", DEFAULT_IMAGE, ["sleep", "infinity"]);
   const exec = (options: { timeoutMs: number; input?: string; mostBytes?: number; wordMs?: number }) => execInGuest(cluster.client, machine, ["true"], { user: "root", signal, ...options });
   return { ...cluster, told, run, machine, exec };

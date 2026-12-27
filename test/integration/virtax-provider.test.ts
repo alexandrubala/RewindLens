@@ -8,7 +8,7 @@ import type { FileSet } from "../../src/core/manifest.ts";
 import { MockProvider } from "../../src/providers/mock/mock-provider.ts";
 import type { ForkProvider } from "../../src/providers/provider.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
-import { altered, experiment, temporary } from "../support/index.ts";
+import { altered, experiment, journalOf, temporary } from "../support/index.ts";
 
 const WORKSPACE = "/forklab/";
 
@@ -122,7 +122,7 @@ test("cleanup removes everything of its run and nothing of anyone else's", async
 
 test("only a provider told that its cluster is real calls itself live", async (t) => {
   const { client } = await cluster(t);
-  const real = new VirtaxProvider({ client, cluster: "real", image: "x", runId: "r" });
+  const real = new VirtaxProvider({ client, cluster: "real", journal: await journalOf(t, "r"), image: "x", runId: "r" });
   assert.equal(real.info.live, true);
   assert.equal(provider(client, "r").info.live, false);
 });

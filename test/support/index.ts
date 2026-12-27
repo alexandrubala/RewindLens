@@ -9,6 +9,7 @@ import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { runExperiment, type ExperimentOptions } from "../../src/experiment/run.ts";
 import { MockProvider } from "../../src/providers/mock/mock-provider.ts";
 import type { ForkProvider } from "../../src/providers/provider.ts";
+import type { Journal } from "../../src/providers/virtax/journal.ts";
 import { checkoutSubject } from "../../src/subjects/checkout.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../..");
@@ -34,6 +35,15 @@ export async function temporary(t: TestContext): Promise<string> {
     for (let attempt = 0; attempt < 3 && existsSync(directory); attempt++) await rm(directory, { recursive: true, force: true });
   });
   return directory;
+}
+
+/** A journal in a file of its own, without which nothing is made on a real cluster. Its cluster and its build are made up. */
+export async function journalOf(t: TestContext, run = "run-1"): Promise<Journal> {
+  const { fileJournal } = await import("../../src/providers/virtax/journal.ts");
+  const { thisProcess } = await import("../../src/providers/virtax/recovery.ts");
+  const journal = fileJournal(join(await temporary(t), `${run}.jsonl`), { run, apiSha256: "a".repeat(64), build: "made-up", process: thisProcess() });
+  t.after(() => void journal.end());
+  return journal;
 }
 
 export async function mock(t: TestContext): Promise<MockProvider> {

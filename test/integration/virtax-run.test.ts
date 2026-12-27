@@ -31,7 +31,7 @@ async function cluster(t: TestContext, { digest, refuse = 0, answers }: { digest
   });
   const image = digest === undefined ? client.image : altered(client.image, { oci: async (from: `dsk_${string}`, options: object) => ({ ...(await client.image.oci(from, options)), digest }) });
   const watched = altered(client, { network, image }) as Client;
-  return { client: watched, asked: () => asked, run: (options: Partial<VirtaxRunOptions> = {}) => new VirtaxRun({ client: watched, runId: "run-1", waitMs: 5000, retryMs: 500, ...options }) };
+  return { client: watched, asked: () => asked, run: (options: Partial<VirtaxRunOptions> = {}) => new VirtaxRun({ client: watched, cluster: "vendor-fake", runId: "run-1", waitMs: 5000, retryMs: 500, ...options }) };
 }
 const kinds = async (client: Client) => (await inventory(client)).map((id) => String(id).slice(0, 3)).sort();
 
@@ -132,18 +132,18 @@ test("a machine is asked for with its size, and one of another size is not used"
       for await (const now of client.machine.watch(...given)) yield change(now);
     } }) });
   const options = { runId: "run-9", waitMs: 5000 };
-  const usual = new VirtaxRun({ ...options, client: watched() });
+  const usual = new VirtaxRun({ ...options, cluster: "vendor-fake", client: watched() });
   const source = await usual.boot("source", DEFAULT_IMAGE, COMMAND);
   await usual.fork(await usual.capture(source, "p"), "fork");
   // A fork cannot be given a size. It has that of the point.
   assert.deepEqual(asked, [{ cpus: 1, memory: 2 ** 30 }, { cpus: undefined, memory: undefined }]);
   await usual.cleanup();
 
-  const larger = new VirtaxRun({ ...options, client: watched(), size: { cpus: 2, memoryBytes: 2 ** 31 } });
+  const larger = new VirtaxRun({ ...options, cluster: "vendor-fake", client: watched(), size: { cpus: 2, memoryBytes: 2 ** 31 } });
   assert.deepEqual(await larger.boot("source", DEFAULT_IMAGE, COMMAND).then(({ cpus, memory }) => ({ cpus, memory })), { cpus: 2, memory: 2 ** 31 });
   await larger.cleanup();
 
-  const other = new VirtaxRun({ ...options, client: watched((made) => ({ ...made, memory: 2 ** 29 })) });
+  const other = new VirtaxRun({ ...options, cluster: "vendor-fake", client: watched((made) => ({ ...made, memory: 2 ** 29 })) });
   await assert.rejects(other.boot("source", DEFAULT_IMAGE, COMMAND), /machine source \(mch_\w+\) has 1 processors and 536870912 bytes of memory, and not 1 and 1073741824/);
   await other.cleanup();
   assert.deepEqual(await inventory(client), []);
@@ -151,7 +151,7 @@ test("a machine is asked for with its size, and one of another size is not used"
 
 test("a run never has more machines than it may, and one that is released makes room", async (t) => {
   const { client } = await cluster(t);
-  const run = new VirtaxRun({ client, runId: "run-9", waitMs: 400, maxMachines: 2 });
+  const run = new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-9", waitMs: 400, maxMachines: 2 });
   const point = await run.capture(await run.boot("source", DEFAULT_IMAGE, COMMAND), "p");
   await run.fork(point, "one");
   await assert.rejects(run.fork(point, "two"), /two was not made: this run has 2 machines/);
@@ -168,14 +168,17 @@ test("what the cluster says of its storage is told once for each moment, and wha
   const seen: StorageSeen[] = [];
   let calls = 0;
   const counted = altered(client, { disk: altered(client.disk, { get: async (disk: `dsk_${string}`) => (calls++, await client.disk.get(disk)) }), point: altered(client.point, { get: async (point: `pnt_${string}`) => (calls++, await client.point.get(point)) }) });
-  const run = new VirtaxRun({ client: counted, runId: "run-9", waitMs: 5000, observe: { storage: (each) => void seen.push(each) } });
+  const run = new VirtaxRun({ client: counted, cluster: "vendor-fake", runId: "run-9", waitMs: 5000, observe: { storage: (each) => void seen.push(each) } });
   const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
   const point = await run.capture(source, "p");
   const fork = await run.fork(point, "fork");
-  await run.release("fork");
-  await run.cleanup();
   // It is all from answers that were asked for anyway.
   assert.equal(calls, 0);
+  await run.release("fork");
+  // What was removed is asked for once, to see that it is gone, and never to describe it.
+  assert.equal(calls, 1);
+  await run.cleanup();
+  assert.equal(calls, 3);
   assert.deepEqual(seen.map(({ kind, moment, name }) => [kind, moment, name]), [
     ["disk", "ready", "forklab-source-boot"], ["point", "ready", "forklab-p"], ["disk", "ready", "forklab-fork-boot"],
     ["machine", "removal", "forklab-fork"], ["disk", "removal", "forklab-fork-boot"],
@@ -192,7 +195,7 @@ test("what the cluster says of its storage is told once for each moment, and wha
 
 test("nothing is started from a point or a copy that is in doubt, also where the cluster would let that be", async (t) => {
   const { client } = await cluster(t);
-  const run = new VirtaxRun({ client, runId: "run-9", waitMs: 5000 });
+  const run = new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-9", waitMs: 5000 });
   const source = await run.boot("source", DEFAULT_IMAGE, COMMAND);
   const good = await run.capture(source, "p");
   await assert.rejects(run.fork({ ...good, doubtful: "a layer it shares was told whole" }, "one"), /point forklab-p \(pnt_\w+\) is in doubt, and nothing is started from it: a layer it shares was told whole/);
@@ -209,7 +212,7 @@ test("nothing is started from a point or a copy that is in doubt, also where the
       const ready: object = await client.waitForReady(thing as never, options);
       return armed && thing.id.startsWith(method === "point" ? "pnt_" : "dsk_") ? { ...ready, ...answer } : ready;
     } });
-    const other = new VirtaxRun({ client: odd, runId: "run-9", waitMs: 5000 });
+    const other = new VirtaxRun({ client: odd, cluster: "vendor-fake", runId: "run-9", waitMs: 5000 });
     const from = await other.boot("source", DEFAULT_IMAGE, COMMAND);
     const act = async () => {
       const point = await other.capture(from, "p");

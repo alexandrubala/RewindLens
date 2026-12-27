@@ -51,7 +51,7 @@ test("nothing found is said, and so is a Docker that is not there", async (t) =>
 
 test("on a cluster everything with a run's label is found, of any run, and nothing else, and it all stays", async (t) => {
   const { client } = await simulatedCluster(t);
-  const boot = async (runId: string) => await new VirtaxRun({ client, runId }).boot("source", "docker.io/library/node:22-alpine", ["node"]);
+  const boot = async (runId: string) => await new VirtaxRun({ client, cluster: "vendor-fake", runId }).boot("source", "docker.io/library/node:22-alpine", ["node"]);
   await boot("run-a");
   const machine = await boot("run-b");
   await client.network.create({ name: "somebody-elses", labels: { team: "other" } });
