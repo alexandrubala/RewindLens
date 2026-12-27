@@ -42,6 +42,8 @@ export interface ContainerLabOptions {
   readonly image?: string;
   /** Unique to this run. Everything made carries it as a label, and cleanup asks for that label once more. */
   readonly runId: string;
+  /** Longest wait for one answer of Docker, other than to a start or a job. */
+  readonly askingMs?: number;
 }
 
 /**
@@ -55,9 +57,11 @@ export class ContainerLab extends RebuiltLab {
   protected readonly startMs = 60_000;
   readonly #image: string;
   readonly #runId: string;
+  readonly #askingMs: number;
 
-  constructor({ adapter, image = LOCAL_GUEST_IMAGE, runId }: ContainerLabOptions) {
+  constructor({ adapter, image = LOCAL_GUEST_IMAGE, runId, askingMs = ASKING_MS }: ContainerLabOptions) {
     super(adapter);
+    this.#askingMs = askingMs;
     this.#image = usable("image reference", IMAGE, image);
     this.#runId = usable("run id", NAME, runId);
   }
@@ -69,7 +73,7 @@ export class ContainerLab extends RebuiltLab {
 
   protected serve(name: string) {
     const id = `rewindlens-${this.#runId}-${usable("name of a branch", NAME, name)}`;
-    return { id, spawn: (app: string): ChildProcess => spawn("docker", ContainerLab.runArguments(id, this.#runId, this.#image, this.adapter.serve(PORT, app)), { stdio: ["pipe", "pipe", "pipe"] }) };
+    return { id, spawn: (app: string): ChildProcess => spawn("docker", ContainerLab.runArguments(id, this.#runId, this.#image, this.adapter.serve(PORT, app, true)), { stdio: ["pipe", "pipe", "pipe"] }) };
   }
 
   protected ask({ id }: Branch): ChildProcess {
@@ -101,15 +105,20 @@ export class ContainerLab extends RebuiltLab {
    */
   async #clear(wanted: (name: string) => boolean): Promise<{ removed: string[]; left: string[] }> {
     const seen = new Set<string>();
+    // Docker may hang. Then this ends too, and says what it does not know to be gone.
+    const limit = { timeout: this.#askingMs, killSignal: "SIGKILL" } as const;
+    const until = performance.now() + 3 * this.#askingMs;
     for (let tries = 0; ; tries++) {
-      const { stdout } = await run("docker", ["ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.Names}}", "--filter", `label=${CONTAINER_LABEL}=${this.#runId}`]);
+      const { stdout } = await run("docker", ["ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.Names}}", "--filter", `label=${CONTAINER_LABEL}=${this.#runId}`], limit).catch((error: unknown) => {
+        throw (error as { killed?: boolean }).killed ? new Error(`Docker did not answer within ${this.#askingMs} ms`) : error;
+      });
       const found = stdout.split("\n").filter((line) => line !== "").map((line) => line.split(" ") as [container: string, name: string]).filter(([, name]) => wanted(name));
-      if (found.length === 0 || tries === 20) return { removed: [...seen].filter((name) => !found.some((each) => each[1] === name)), left: found.map(([, name]) => name) };
+      if (found.length === 0 || tries === 20 || performance.now() > until) return { removed: [...seen].filter((name) => !found.some((each) => each[1] === name)), left: found.map(([, name]) => name) };
       if (tries > 0) await sleep(250);
       for (const [container, name] of found) {
         seen.add(name);
         // It may be on its way out already, as after its command ended by itself. What counts is what is listed next.
-        await run("docker", ["rm", "--force", "--volumes", container]).catch(() => {});
+        await run("docker", ["rm", "--force", "--volumes", container], limit).catch(() => {});
       }
     }
   }

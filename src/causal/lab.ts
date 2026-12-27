@@ -57,9 +57,9 @@ export interface Lab {
   cleanup(): Promise<CleanupReceipt>;
 }
 
-export const serviceCommand = (port: number, app: string): string[] => ["node", "--input-type=module", "-e", SERVICE, String(port), app];
+export const serviceCommand = (port: number, app: string, locked = false): string[] => ["node", "--input-type=module", "-e", SERVICE, String(port), app, ...(locked ? ["locked"] : [])];
 export const REPLAY_COMMAND = ["node", "--input-type=module", "-e", REPLAY];
-export const replayInput = (port: number, job: Job): string => JSON.stringify({ port, readyMs: 20_000, job });
+export const replayInput = (port: number, job: Job, secret?: string): string => JSON.stringify({ port, readyMs: 20_000, job, secret });
 
 export interface ReplayedStep {
   readonly id: string;

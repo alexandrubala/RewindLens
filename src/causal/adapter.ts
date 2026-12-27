@@ -18,11 +18,15 @@ export interface Adapter {
   /**
    * The machine's own command, for Node. It hosts the application and takes jobs, at this port of the loopback interface or
    * at a place that only `ask` can reach. Once it takes them it says `{"listening":<port>}`, with this port in either case.
+   *
+   * `locked` where that interface is not the machine's own, as on this computer, whose other programs and web pages can
+   * reach it as well. The program then finds a secret in `await globalThis.rewindSecret`, which it takes from there before
+   * the application runs, and does no job without it.
    */
-  serve(port: number, app: string): string[];
+  serve(port: number, app: string, locked?: boolean): string[];
   /** The command, for Node, that hands over one job from inside the machine. It reads `question` from standard input. */
   readonly ask: readonly string[];
-  question(port: number, job: Job): string;
+  question(port: number, job: Job, secret?: string): string;
   /** Why this event could never be sent to the application, or null. Asked before any machine is made. */
   problemWith?(event: TraceEvent): string | null;
 }

@@ -6,6 +6,14 @@ import type { Trace } from "../causal/trace.ts";
 import type { Vocabulary } from "./reading.ts";
 import { vocabularyOf } from "./words.ts";
 
+/** The host of the applications made of suspended functions. It says nothing of its own about any of them. */
+const TASKS: readonly string[] = [
+  // As it ran on the cluster in December 2026.
+  "947aad2890bc4770aa216641ce54e21dde2f626b51f96f5b06fa4ab5732c8f20",
+  // It takes a job from nobody but whoever started it. What it reports is the same.
+  "b7aeaa053336f876ec3a1ba59e1beed143d12b5e706bd285cd71c4d9385df474",
+];
+
 /**
  * The four incidents of this repository, whose every word was made up and read before it was written here. `words` is a digest
  * of all that a report can take from one of them: the application, the trace, and what is said of the repairs. `guests` are
@@ -15,9 +23,9 @@ import { vocabularyOf } from "./words.ts";
  * that. Whoever changes a fixture reads it again, and then changes its digest here. A test says which one is due.
  */
 const REVIEWED: Readonly<Record<string, { readonly words: string; readonly guests: readonly string[] }>> = {
-  checkout: { words: "6f9fe79754d15a8691d2e4836a18e506a67117ba705bd57c5a40f288f764b04b", guests: ["947aad2890bc4770aa216641ce54e21dde2f626b51f96f5b06fa4ab5732c8f20"] },
-  inventory: { words: "2387e9bed356528b0bbc866676ae00aefa487352c218a90a2b1c1b0aede4afff", guests: ["947aad2890bc4770aa216641ce54e21dde2f626b51f96f5b06fa4ab5732c8f20"] },
-  payouts: { words: "c88df18b9b0620d069c48b5e7fb602082ae0a06f0965638b1a0d496520bece50", guests: ["947aad2890bc4770aa216641ce54e21dde2f626b51f96f5b06fa4ab5732c8f20"] },
+  checkout: { words: "6f9fe79754d15a8691d2e4836a18e506a67117ba705bd57c5a40f288f764b04b", guests: TASKS },
+  inventory: { words: "2387e9bed356528b0bbc866676ae00aefa487352c218a90a2b1c1b0aede4afff", guests: TASKS },
+  payouts: { words: "c88df18b9b0620d069c48b5e7fb602082ae0a06f0965638b1a0d496520bece50", guests: TASKS },
   orders: {
     words: "6efa396e50ed83345d289e1a6d8f3a168cbe2f9dfd36d752dbf3a456b3b08e9e",
     guests: [

@@ -32,7 +32,7 @@ export class MockLab extends RebuiltLab {
     // No permission to read or write any file.
     return {
       id: `mock-process-${++this.#count}`,
-      spawn: (app: string): ChildProcess => spawn(process.execPath, [...LIMITS, "--import", END_WITH_PARENT, ...this.adapter.serve(0, app).slice(1)], BARE),
+      spawn: (app: string): ChildProcess => spawn(process.execPath, [...LIMITS, "--import", END_WITH_PARENT, ...this.adapter.serve(0, app, true).slice(1)], BARE),
     };
   }
 

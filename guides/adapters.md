@@ -18,11 +18,18 @@ stopped at chosen places. See [What has to be said about it](#what-has-to-be-sai
 | - | - |
 | `id`, `sha256` | A name, and a digest of all that runs in the machine besides the application's own code. Both are in every report |
 | `needs` | What the image has to hold besides Node 22. MOCK has only Node, and refuses an adapter that needs more |
-| `serve(port, app)` | The machine's own command, starting with `node`. It hosts the application and takes jobs, at that port of 127.0.0.1 or in a place of its own. Once it takes them it prints `{"listening":<port>}` |
-| `ask` | The command that hands over one job, run inside the machine as root. It gets `question(port, job)` on standard input |
+| `serve(port, app, locked)` | The machine's own command, starting with `node`. It hosts the application and takes jobs, at that port of 127.0.0.1 or in a place of its own. Once it takes them it prints `{"listening":<port>}` |
+| `ask` | The command that hands over one job, run inside the machine as root. It gets `question(port, job, secret)` on standard input |
 | `problemWith(event)` | Optional. Why this event could never be sent. Asked before any machine is made |
 
 An incident names its adapter in `adapter`. Without one it is `tasks`.
+
+**On MOCK, 127.0.0.1 is that of your own computer,** where every program and every web page can knock, and a job can bring code.
+So `serve` is told `locked` there. The program then takes a secret from `await globalThis.rewindSecret` before it loads the
+application, deletes it there, and does no job without it. `question` gets the same secret. It comes through standard input, is
+drawn for each process, and stands in no command, environment, event or report. `fixtures/rewind/service.mjs` does that, and
+takes nothing but `POST` with `application/json`, without an `Origin` and up to 4 MiB. An adapter that listens in a place that
+nobody else can enter, as `http-postgres` does, needs none of it.
 
 ### What goes in and what comes out
 

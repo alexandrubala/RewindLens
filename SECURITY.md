@@ -61,6 +61,8 @@ still works and can still be repaired. It runs in local containers.
   around the machine is the vendor's.
 - **MOCK keeps nobody out.** The applications of `checkout`, `inventory` and `payouts` share a process with their host, on MOCK
   and in a machine. Code written to deceive could forge their books. On MOCK, Node's permission model does not block the network.
+  What is kept out are web pages, other users and other programs of this computer that do not go looking: the host takes a
+  job only with a secret that was drawn for that process and handed over through a pipe.
 - **An application owns its own data.** It can write what it likes into its tables, make a view that shows one role something
   else than another, or answer a request with a lie. The invariants judge what is in the database, whoever put it there.
 - **An application can always spoil its own run.** It can hang, end, fill its memory or start processes up to the limit. That

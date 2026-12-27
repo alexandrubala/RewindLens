@@ -1,18 +1,35 @@
 import type { ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { tasksAdapter, type Adapter } from "../../causal/adapter.ts";
 import type { Branch, CapturedPoint, Job, Lab } from "../../causal/lab.ts";
 import type { CleanupReceipt, ExecResult, ProviderInfo } from "../provider.ts";
 
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+/** The line that names the port is much shorter. */
+const MOST_LINE = 4096;
 
-/** Ends what it is loaded into when RewindLens goes away, however it goes: its end of this pipe closes with it. */
-export const END_WITH_PARENT = `data:text/javascript,${encodeURIComponent('process.stdin.on("end", () => process.exit(0)).resume();')}`;
+/**
+ * Ends what it is loaded into when RewindLens goes away, however it goes: its end of this pipe closes with it. The first line
+ * that comes in is the secret of this one process, and is kept for whoever takes it.
+ */
+export const END_WITH_PARENT = `data:text/javascript,${encodeURIComponent(`
+let said = "";
+globalThis.rewindSecret = new Promise((take) => process.stdin.setEncoding("utf8").on("data", (chunk) => {
+  if (said === null) return;
+  said += chunk;
+  if (!said.includes("\\n")) return;
+  take(said.split("\\n")[0]);
+  said = null;
+}).on("end", () => process.exit(0)));
+`)}`;
 
 interface Running {
   readonly branch: Branch;
   readonly app: string;
   readonly child: ChildProcess;
   readonly port: number;
+  /** Known to this process and to the application's host alone. It never stands in a command, an environment, an event or a report. */
+  readonly secret: string;
   /** Every job so far, which is all it takes to get another process to the same state. */
   readonly jobs: Job[];
 }
@@ -44,8 +61,9 @@ export abstract class RebuiltLab implements Lab {
     if (this.#running.has(name)) throw new Error(`there is a branch ${name} already`);
     const { id, spawn } = this.serve(name);
     const branch = { id, name };
-    const half = { branch, app, child: spawn(app), port: 0, jobs: [] };
+    const half = { branch, app, child: spawn(app), port: 0, secret: randomBytes(32).toString("hex"), jobs: [] };
     this.#running.set(name, half);
+    half.child.stdin?.on("error", () => {}).write(`${half.secret}\n`);
     const port = await listeningPort(half.child, name, this.startMs);
     this.#running.set(name, { ...half, port });
     return branch;
@@ -70,7 +88,7 @@ export abstract class RebuiltLab implements Lab {
   }
 
   async send(branch: Branch, job: Job, timeoutMs: number): Promise<ExecResult> {
-    const { port, jobs } = this.#of(branch);
+    const { port, secret, jobs } = this.#of(branch);
     // Looking changes nothing, so it is nothing to do again.
     if (job.events.length > 0 || job.patch !== null) jobs.push(job);
     const child = this.ask(branch);
@@ -85,7 +103,7 @@ export abstract class RebuiltLab implements Lab {
     child.stdout!.setEncoding("utf8").on("data", (chunk) => collect(chunk, "stdout"));
     child.stderr!.setEncoding("utf8").on("data", (chunk) => collect(chunk, "stderr"));
     child.stdin!.on("error", () => {});
-    child.stdin!.end(this.adapter.question(port, job));
+    child.stdin!.end(this.adapter.question(port, job, secret));
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
@@ -137,15 +155,19 @@ async function listeningPort(child: ChildProcess, name: string, startMs: number)
     };
     child.on("error", (error) => fail(error.message));
     child.on("close", (code) => fail(`it ended with ${code === null ? "a signal" : `code ${code}`}: ${errors.trim().slice(-300)}`));
-    child.stdin?.on("error", () => {});
     child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (errors = (errors + chunk).slice(-4000)));
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
-      output += chunk;
-      const line = /^\{"listening":(\d+)\}$/m.exec(output);
-      if (line === null) return;
+    const hear = (chunk: string) => {
+      const lines = (output + chunk).split("\n");
+      // Only a line that is still going on is kept, and no more of it than tells that it is none of interest.
+      output = lines.pop()!.slice(0, MOST_LINE);
+      const port = lines.map((line) => /^\{"listening":(\d+)\}\r?$/.exec(line)?.[1]).find((found) => found !== undefined);
+      if (port === undefined) return;
       clearTimeout(timer);
-      resolve(Number(line[1]));
-    });
+      // Whatever it says from now on is let through and kept nowhere, so that it can neither fill this process nor block.
+      child.stdout!.off("data", hear).resume();
+      resolve(Number(port));
+    };
+    child.stdout!.setEncoding("utf8").on("data", hear);
   });
 }
 
