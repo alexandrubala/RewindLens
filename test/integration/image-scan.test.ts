@@ -42,10 +42,12 @@ interface Made {
   readonly layers?: readonly Buffer[];
   readonly config?: object;
   readonly history?: readonly object[];
+  /** What each layer is said to be, where that is not an archive. */
+  readonly types?: readonly string[];
   /** Before it is written: a chance to do what a careless or a hostile hand would. */
   readonly change?: (blobs: Map<string, Buffer>, digests: { layers: string[]; config: string; manifest: string }) => void;
 }
-async function archive(t: TestContext, { layers = [], config = {}, history = [], change = () => {} }: Made): Promise<string> {
+async function archive(t: TestContext, { layers = [], types = [], config = {}, history = [], change = () => {} }: Made): Promise<string> {
   const blobs = new Map<string, Buffer>();
   const put = (bytes: Buffer) => {
     const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -53,7 +55,7 @@ async function archive(t: TestContext, { layers = [], config = {}, history = [],
     return { digest, size: bytes.length };
   };
   const json = (value: object) => put(Buffer.from(JSON.stringify(value)));
-  const stored = layers.map((bytes) => ({ mediaType: "application/vnd.oci.image.layer.v1.tar", ...put(bytes) }));
+  const stored = layers.map((bytes, at) => ({ mediaType: types[at] ?? "application/vnd.oci.image.layer.v1.tar", ...put(bytes) }));
   const set = json({ os: "linux", architecture: "amd64", config, history });
   const manifest = json({ schemaVersion: 2, config: set, layers: stored });
   change(blobs, { layers: stored.map(({ digest }) => digest), config: set.digest, manifest: manifest.digest });
@@ -95,6 +97,13 @@ test("every place of an image is looked at, packed in either way, and nothing fo
   }
 });
 
+test("what a layer is called decides nothing: an archive that is called a statement is read as an archive", async (t) => {
+  const type = "application/vnd.in-toto+json";
+  const scan = await scanImage(await archive(t, { layers: [tar(["root/.npmrc", "x"]), Buffer.from(JSON.stringify({ predicate: { note: TOKEN } }))], types: [type, type] }));
+  assert.deepEqual([scan.unseen, scan.findings.map(({ where }) => where)], [[], ["root/.npmrc", `a statement about the image (${type})`]]);
+  quiet(formatScan(scan));
+});
+
 test("a long file is looked at in pieces, and what lies across two of them is found", async (t) => {
   // The archive is read a MiB at a time, and the file begins behind its header. One of these lies where two looks meet.
   for (let at = 1; at <= 6; at++) {
@@ -133,6 +142,7 @@ test("a part that is not what its digest says, is missing, or cannot be read to 
     ["a packed layer that ends early", { layers: [gzipSync(tar(["app/a", "x".repeat(5000)])).subarray(0, 60)] }, /could not be read to its end/],
     ["something behind the end of a layer", { layers: [Buffer.concat([layer, Buffer.from(TOKEN)])] }, /could not be read to its end: something follows its end/],
     ["an entry of an unknown kind", { layers: [tar(["app/a", TOKEN, "S"])] }, /neither a file, a folder nor a link/],
+    ["a layer that is called a statement and is none", { layers: [Buffer.from(`{ ${TOKEN}`)], types: ["application/vnd.in-toto+json"] }, /could not be read to its end: the statement is no JSON/],
     ["a layer that is no archive", { layers: [Buffer.from("x".repeat(2048))] }, /it is no tar archive, or a damaged one/],
   ];
   for (const [what, made, reason] of cases) {

@@ -147,7 +147,7 @@ const OUTSIDE = canonicalJson({ ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { ho
 const isProbe = (input: Record<string, unknown>): boolean => {
   const { nonce, port, readyMs, increment, marker, mark, outside, reach } = input;
   return only(input, "nonce", "port", "readyMs", "increment", "marker", "mark", "outside", "reach") && isUuid(nonce) && port === PORT && isCount(readyMs, 600_000) && isCount(increment, 100) &&
-    marker === "/forklab/marker.txt" && (mark === null || (typeof mark === "string" && /^(?:written by the source|changed by fork-a) of [\w.-]{1,200}\n$/.test(mark))) &&
+    marker === "/forklab/marker.txt" && (mark === null || (typeof mark === "string" && /^(?:written by the source|changed by fork-a) of (?:\d{8}T\d{6}Z-[0-9a-f]{8}|[a-z]{1,8}-\d{1,4})\n$/.test(mark))) &&
     (outside === null || canonicalJson(outside) === OUTSIDE) &&
     Array.isArray(reach) && reach.length <= 10 && reach.every((each) => isRecord(each) && only(each, "name", "host", "port") && /^[a-z-]{1,20}$/.test(String(each["name"])) && /^[0-9a-f.:]{2,45}$/.test(String(each["host"])) && isCount(each["port"], 65_535));
 };
@@ -203,6 +203,8 @@ export const approval: Approval = {
     } catch {
       return refuse(`what ${name} was to read`);
     }
+    // It is the text that goes there, and not what was read from it: with a name in it twice, only the last is seen here.
+    if (given !== null && JSON.stringify(given) !== input) return refuse(`what ${name} was to read`);
     if ((given !== null && !isRecord(given)) || !INPUTS[name](given as Record<string, unknown> | null, wordsOf(command))) return refuse(`what ${name} was to read`);
   },
   file: (path, bytes) => void (hasFile(path, bytes) || refuse("a file for a machine")),

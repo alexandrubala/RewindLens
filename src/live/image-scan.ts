@@ -331,8 +331,10 @@ export async function scanImage(path: string, secrets: readonly string[] = []): 
         if (isPersonal && ++personalFiles && personal.length < 5) personal.push(`layer ${at}: ${shownPath(name)}`);
       };
       // What was built is not all that is in here: how it was built can be too, and that is no archive.
-      if (/json/.test(mediaType)) await look(`a statement about the image (${mediaType.slice(0, 80)})`, counted as AsyncGenerator<Buffer>);
-      else {
+      if (/json/.test(mediaType) && start[0] === 0x7b) {
+        jsonAt(place, "the statement");
+        await look(`a statement about the image (${mediaType.slice(0, 80)})`, counted as AsyncGenerator<Buffer>);
+      } else {
         for await (const { name: given, type, size, content } of entriesOf(counted)) {
           if (!/^[0-7]$/.test(type)) throw new Error("it has something in it that is neither a file, a folder nor a link");
           const name = given.replace(/^(?:\.?\/)+/, "").replace(/\/+$/, "");
