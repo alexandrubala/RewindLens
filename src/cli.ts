@@ -99,14 +99,16 @@ and finds out which events the failure needs.
   node src/cli.ts attest <smoke.json>      sign the evidence of a smoke test that passed, so that a run can know who made it:
                                            --key <private key> --out <file> [--once]. It asks no cluster for anything
   node src/cli.ts keygen <file>            make a key to sign with, and its public half beside it. No file is written over
+  node src/cli.ts scan-image <archive>     look for secrets in every layer of an image that docker save wrote to a file here, also in what a
+                                           later layer removed. It asks nobody, changes nothing, and lets no image into a cluster
   node src/cli.ts service <what> [options] jobs of several tenants on this computer, each with a token, limits and credits of its own.
                                            It says what it takes. It runs the incidents above on mock alone, and never on a cluster
   node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
-  --trace <file>        a recorded trace of your own for that application (default the incident's own). Its data counts as
-                        real unless it says "synthetic": true
+  --trace <file>        a recorded trace of your own for that application (default the incident's own), with mock or container.
+                        A cluster is given the incident's own events, or some of them, and no other
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
   --time <ms>           longest time for all of it (default 600000). It begins before the cluster is asked for anything.
                         When it is up nothing new is begun, every call that is under way is ended, and everything is removed, which
@@ -132,9 +134,9 @@ Options for diagnose, reproduce, benchmark and run
   --trust <file>        with virtax: the public key that has to have signed that proof, which is then the file that attest wrote. Without
                         it the proof is checked all the same, and nothing says who made it
   --parallel <n>        branches at once, 1 to ${MOST_CONCURRENT}, and 1 to 16 for run (default 2, and 1 for benchmark)
-  --own-data            with virtax: this trace, or these candidates, are not declared to be made up, and you may put them on that
-                        cluster. A snapshot keeps all memory and disks. What looks like a key or a password is refused all the same
-                        That a trace says "synthetic": true is somebody's word too. Nobody checks it here, and no data is made anonymous
+  --own-data            refused with virtax since version 6. A snapshot keeps all memory and disks, and nobody's word can take data out of it
+                        again. A cluster is given the traces, repairs and candidates of this repository, each by the digest it was
+                        read with, or a part of them. Anything else runs with mock or container. No data is made anonymous here
   --candidates <dir>    for run: where the candidates are (default candidates/)
 
 Options for smoke
@@ -166,11 +168,11 @@ Options for all that run something
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
   --cpus <n>            with a cluster: processors of each machine that boots, 1 to ${SIZES.cpus.most} (default 1). A fork has those of the source
   --memory <MiB>        with a cluster: its memory, ${SIZES.memoryMiB.least} to ${SIZES.memoryMiB.most} (default 1024)
-  --image <reference>   with container: an image that is already here. With a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
+  --image <reference>   with container: an image that is already here. With a cluster: one of the two that are known here, by its digest
                         (default ${DEFAULT_IMAGE}).
                         ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
-  --own-image           with a cluster: --image is not one of the two that are known here by their digest, and you know what its files
-                        and its environment hold and may put them there. It is not scanned. This is apart from --own-data
+  --own-image           refused with a cluster since version 6: it takes the two images that are known here by their digest, and no
+                        other for anybody's word. What is in one that you have as an archive: scan-image
   --json                write events to standard output as JSON lines, and the summary to standard error
   --raw-log             also keep every event as it was, with whatever the application printed, in a file of its own that is for you
                         alone and ends at 16 MiB. The log and --json leave such words out, and say only how much there was
@@ -186,11 +188,13 @@ anything. If that copy cannot be written, nothing is asked for. Whether the two 
 
 Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
-  1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed
+  1  the trace does not give the failure; or conclusive, none was accepted; or a check of the smoke test failed; or
+     scan-image found something to be read
   2  refused, and nothing was done          4  something could not be removed or may be there, or
                                              leftovers, recover, reconcile or reap found any
   3  inconclusive, or ended early, or       5  verify found a difference
-     verify could not compare the two`;
+     verify could not compare the two, or
+     scan-image could not see all of it`;
 
 interface RunOptions {
   readonly candidates: string;
@@ -988,6 +992,18 @@ async function reapCommand(args: string[]): Promise<number> {
   });
 }
 
+/** What is in an image that is a file here. It says so, and decides nothing: a cluster is given the images that are known, and no other. */
+async function scanImageCommand(args: string[]): Promise<number> {
+  const { positionals } = parseOptions("scan-image", args);
+  const [path, ...extra] = positionals;
+  if (path === undefined || extra.length > 0) throw new UsageError("scan-image takes one archive, as `docker save <image> --output <file>` writes it");
+  const key = process.env["VIRTAX_API_KEY"];
+  const { formatScan, scanImage } = await import("./live/image-scan.ts");
+  const scan = await scanImage(resolve(path), key === undefined || key === "" ? [] : [key]);
+  say(formatScan(scan));
+  return scan.unseen.length > 0 ? EXIT.inconclusive : scan.findings.length > 0 ? EXIT.checkFailed : EXIT.ok;
+}
+
 /** For whoever signs what another computer, or another person, has to be able to believe. */
 async function keygen(args: string[]): Promise<number> {
   const { positionals } = parseOptions("keygen", args);
@@ -1217,7 +1233,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, reap: reapCommand, keygen, attest, stored, service,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, reap: reapCommand, "scan-image": scanImageCommand, keygen, attest, stored, service,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

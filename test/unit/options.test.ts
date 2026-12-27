@@ -21,6 +21,7 @@ const TAKEN: Record<Command, string> = {
   keygen: "",
   attest: "key out once",
   service: "token out credits incident time parallel not-made json",
+  "scan-image": "",
   stored: "",
 };
 const given = (option: Option) => (["exact", "own-data", "own-image", "pin", "compare-disk", "live", "once", "remove", "from-copy", "raw-log", "json"].includes(option) ? [`--${option}`] : [`--${option}`, "7"]);
@@ -39,7 +40,7 @@ test("a command takes its own options, and refuses every other with the name of 
   }
   // Every option there is stands in the list above, or one could be added that nobody tries here.
   assert.deepEqual([...ALL_OPTIONS].sort(), [...OPTIONS].sort());
-  assert.equal(refused, 16 * 42 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
+  assert.equal(refused, 17 * 42 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
 });
 
 test("what is not given has its usual value, and is not taken for given", () => {

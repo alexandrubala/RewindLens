@@ -71,6 +71,7 @@ const TAKES = {
   reap: ["every", "times", "most", "remove"],
   keygen: [],
   attest: ["key", "out", "once"],
+  "scan-image": [],
   stored: [],
   service: ["token", "out", "credits", "incident", "time", "parallel", "not-made", "json"],
 } as const satisfies Record<string, readonly Option[]>;
@@ -99,7 +100,7 @@ export function parseOptions(command: Command, args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   onlyThese(parsed.values, TAKES[command], command);
-  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen", "attest", "service"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen", "attest", "scan-image", "service"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
   const { values: given, positionals } = parsed;
   return { given, values: { ...DEFAULTS, ...given }, positionals };
 }
