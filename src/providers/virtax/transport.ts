@@ -47,6 +47,8 @@ interface Grpc {
 const until = new AsyncLocalStorage<number>();
 /** Ends the calls that begin here when it is aborted, at the server too. */
 const calledOff = new AsyncLocalStorage<AbortSignal>();
+/** How far what is sent on the calls that begin here has got. */
+const sending = new AsyncLocalStorage<Sent>();
 /** Whether a call that nobody gave a deadline is refused. */
 let boundedOnly = false;
 /** How many more messages the calls that begin here may be sent, and whether there was one too many. */
@@ -82,14 +84,14 @@ async function install(): Promise<typeof DEADLINES> {
     if (typeof watchWith !== "function" || typeof dialWith !== "function" || typeof apiPort !== "number") throw new Error("it has no watchWith or no dialWith");
     wire = { dialWith, apiPort };
     const grpc = createRequire(sdk)("@grpc/grpc-js") as Grpc;
-    const [heldBack, counted, ended] = [holdingBack(grpc), counting(grpc), ending(grpc)];
+    const [heldBack, counted, ended, followed] = [holdingBack(grpc), counting(grpc), ending(grpc), following(grpc)];
     watchWith({
       opening() {
-        const [at, limit, off] = [until.getStore(), room.getStore(), calledOff.getStore()];
+        const [at, limit, off, sent] = [until.getStore(), room.getStore(), calledOff.getStore(), sending.getStore()];
         if (at === undefined && boundedOnly) throw new Error("a call to the cluster was begun without a time limit, so it was not sent");
         return {
           ...(at === undefined ? {} : { deadline: new Date(at) }),
-          interceptors: [...(at === undefined ? [] : [heldBack(at)]), ...(limit === undefined ? [] : [counted(limit)]), ...(off === undefined ? [] : [ended(off)])],
+          interceptors: [...(at === undefined ? [] : [heldBack(at)]), ...(limit === undefined ? [] : [counted(limit)]), ...(off === undefined ? [] : [ended(off)]), ...(sent === undefined ? [] : [followed(sent)])],
         };
       },
       started() {},
@@ -169,6 +171,39 @@ function ending({ InterceptingCall, Metadata, status }: Grpc) {
   };
 }
 
+/** What became of the messages that this side sends on one call. */
+export interface Sent {
+  /** All of them have left, and so has the word that there are no more, before the other side ended the call. */
+  whole: boolean;
+  over: boolean;
+}
+
+/**
+ * Sees whether everything was sent. gRPC takes the next message only when the one before has left, and the end only after the
+ * last. So an end that comes through here while the call goes on says that nothing before it was dropped.
+ */
+function following({ InterceptingCall }: Grpc) {
+  return (sent: Sent) => (options: unknown, next: (options: unknown) => unknown) =>
+    new InterceptingCall(next(options), {
+      start(metadata: unknown, _: Listener, go: (metadata: unknown, listener: object) => void) {
+        go(metadata, {
+          onReceiveStatus(status: unknown, pass: (status: unknown) => void) {
+            sent.over = true;
+            pass(status);
+          },
+        });
+      },
+      halfClose(go: () => void) {
+        if (!sent.over) sent.whole = true;
+        go();
+      },
+      cancel(go: () => void) {
+        sent.over = true;
+        go();
+      },
+    });
+}
+
 /** What `work` gives, or null when the cluster sent more than this many messages for it. For answers that the SDK gathers whole. */
 export async function atMost<Result>(messages: number, work: () => Promise<Result>): Promise<Result | null> {
   if (!DEADLINES.enforced) throw new Error(`how much the cluster sends cannot be limited: ${DEADLINES.why}`);
@@ -193,4 +228,11 @@ export function answeredBy<Result>(at: number, work: () => Promise<Result>): Pro
  */
 export function endedBy<Result>(signal: AbortSignal | undefined, work: () => Promise<Result>): Promise<Result> {
   return signal === undefined ? work() : calledOff.run(signal, work);
+}
+
+/** Follows what is sent on the one call that `work` begins. The SDK says of a message that it dropped what it says of one that it sent. */
+export function followed<Result>(work: () => Promise<Result>): { readonly sent: Readonly<Sent>; readonly result: Promise<Result> } {
+  if (!DEADLINES.enforced) throw new Error(`whether what is sent arrives cannot be known: ${DEADLINES.why}`);
+  const sent = { whole: false, over: false };
+  return { sent, result: sending.run(sent, work) };
 }

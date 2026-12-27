@@ -1,7 +1,7 @@
 // SIMULATED. How a command in a machine ends, and how much of it is believed: over the vendor's protocol, with commands that are
 // played by the test. How the agent in a real machine kills a command, nothing here can tell.
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { replay } from "../../src/causal/lab.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { problemOf } from "../../src/providers/provider.ts";
@@ -9,7 +9,7 @@ import { execInGuest } from "../../src/providers/virtax/guest-exec.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { faultyCluster } from "../support/faulty-cluster.ts";
-import { played, type Player } from "../support/played-commands.ts";
+import { played, type Command, type Player } from "../support/played-commands.ts";
 
 const SOON = { timeout: 30_000 };
 
@@ -141,4 +141,83 @@ test("a machine that never takes the command does not hold it for longer than th
   const began = performance.now();
   await assert.rejects(exec({ timeoutMs: 200, wordMs: 100 }), /has no result: it gave no answer within 200 ms/);
   assert.ok(performance.now() - began < 2500);
+});
+
+/** More than fits on the way to a command that reads none of it. The server here takes 16 pieces ahead, of 1 MiB at most. */
+const LONG = "x".repeat(32 * 1024 * 1024);
+
+describe("a command that ends well without having been given its input", () => {
+  test("has no result, whatever it wrote", SOON, async (t) => {
+    let command!: Command;
+    const { exec } = await machineWith(t, { start: (played) => ((command = played).stopReading(), played.output("all done"), void setTimeout(() => played.exit(0), 200)) });
+    const began = performance.now();
+    await assert.rejects(exec({ timeoutMs: 10_000, input: LONG }), /^Error: a command in machine mch_\w+ has no result: it ended with code 0 before the 33554432 bytes of its input were sent, so it did not do what it was asked$/);
+    assert.ok(performance.now() - began < 5000, "it waited for an input that nobody reads");
+    assert.ok(!command.given().ended && command.given().bytes < LONG.length);
+  });
+
+  test("and at once, while the SDK calls written what it has dropped", SOON, async (t) => {
+    const { exec, client, machine } = await machineWith(t, { start: (command) => (command.stopReading(), command.exit(0)) });
+    await assert.rejects(exec({ timeoutMs: 10_000, input: LONG }), /before the 33554432 bytes of its input were sent/);
+    // This is why its word is not taken: the command is over, and both of these are as good as done.
+    const process = await client.machine.spawn(machine, ["true"]);
+    await process.exit;
+    await process.write("a question");
+    await process.end();
+  });
+
+  test("and through the whole lab: the replay fails, and is not judged", SOON, async (t) => {
+    const { options } = played({ start: (command) => (command.stopReading(), command.output("REWIND-REPLAY"), command.exit(0)) });
+    const { client } = await faultyCluster(t, options);
+    const lab = new VirtaxLab({ client, cluster: "vendor-fake", image: DEFAULT_IMAGE, runId: "run-1", waitMs: 5000 });
+    const branch = await lab.start("one", "app");
+    const events = [{ id: LONG }];
+    await assert.rejects(replay(lab, branch, { events, patch: null, strict: true, seed: 1 } as never, 10_000), /of its input were sent, so it did not do what it was asked/);
+    assert.deepEqual((await lab.cleanup()).left, []);
+  });
+
+  test("keeps the reason, where there is one", SOON, async (t) => {
+    const { client, machine } = await machineWith(t, { start: (command) => void setTimeout(() => command.exit(0), 100) });
+    const spawn = async (...given: Parameters<typeof client.machine.spawn>) => ({ ...(await client.machine.spawn(...given)), write: () => Promise.reject(new Error("broken pipe")) });
+    const broken = { machine: { spawn } } as unknown as typeof client;
+    await assert.rejects(execInGuest(broken, machine, ["true"], { user: "root", timeoutMs: 5000, input: "a question" }), /it ended with code 0 before the 10 bytes of its input were sent, so it did not do what it was asked: broken pipe$/);
+  });
+});
+
+describe("a command that was given all of its input", () => {
+  test("has the result it says, however long the input is", SOON, async (t) => {
+    const { exec } = await machineWith(t, { start: () => {}, allRead: (command) => (command.output(String(command.given().bytes)), command.exit(0)) });
+    for (const input of ["a question", LONG]) assert.deepEqual(await exec({ timeoutMs: 10_000, input }), { code: 0, stdout: String(input.length), stderr: "", timedOut: false, signal: null });
+  });
+
+  test("and one that has none to be given does not have to wait for it", SOON, async (t) => {
+    const { exec } = await machineWith(t, { start: (command) => command.exit(0) });
+    for (const input of [undefined, ""]) assert.equal((await exec({ timeoutMs: 5000, ...(input === undefined ? {} : { input }) })).code, 0);
+  });
+});
+
+describe("a command that does not end well keeps its own word for it, with half its input unsent", () => {
+  for (const [how, player, expected] of [
+    ["a code", { start: (command) => (command.stopReading(), command.errors("no room"), command.exit(3)) }, { code: 3, stderr: "no room", timedOut: false, signal: null }],
+    ["a signal", { start: (command) => (command.stopReading(), command.exit("SEGV")) }, { code: null, timedOut: false, signal: "SEGV" }],
+    ["the end of its time", { start: (command) => command.stopReading(), timeIsUp: (command) => command.exit("KILL") }, { code: null, timedOut: true, signal: "KILL" }],
+    ["too much output", { start: (command) => (command.stopReading(), command.output(LONG.slice(0, 2000)), command.exit(0)) }, { code: null, tooMuchOutput: 1000 }],
+  ] as const satisfies readonly (readonly [string, Player, object])[]) {
+    test(how, SOON, async (t) => {
+      const { exec } = await machineWith(t, player);
+      const ran = await exec({ timeoutMs: 900, input: LONG, ...(how === "too much output" ? { mostBytes: 1000 } : {}) });
+      assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, ran[key as keyof typeof ran]])), expected);
+    });
+  }
+
+  test("a stop", SOON, async (t) => {
+    const stop = new AbortController();
+    const { exec, told } = await machineWith(t, { start: (command) => command.stopReading() }, stop.signal);
+    const running = exec({ timeoutMs: 20_000, input: LONG });
+    setTimeout(() => stop.abort(new Error("Ctrl-C")), 100);
+    const began = performance.now();
+    await assert.rejects(running, /^Error: Ctrl-C$/);
+    assert.ok(performance.now() - began < 3000);
+    await until(() => told.includes("caller gone"));
+  });
 });

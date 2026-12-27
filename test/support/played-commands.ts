@@ -10,6 +10,10 @@ export interface Command {
   /** Breaks the connection without a word of how the command ended. */
   vanish(): void;
   readonly gone: () => boolean;
+  /** Reads nothing of its input any more, so what is sent to it piles up on the way. */
+  stopReading(): void;
+  /** How much of its input it was given so far, and whether that was all of it. */
+  readonly given: () => { readonly bytes: number; readonly ended: boolean };
   /** Resolves once more can be written. */
   drained(): Promise<void>;
   readonly command: readonly string[];
@@ -18,6 +22,8 @@ export interface Command {
 }
 export interface Player {
   start(command: Command): void;
+  /** When it has read its input to the end. */
+  allRead?(command: Command): void;
   /** When the time is up that the machine was given for the command. Without it the command goes on. */
   timeIsUp?(command: Command): void;
 }
@@ -36,6 +42,7 @@ export function played(player: Player): { readonly options: Pick<ControlOptions,
       };
       call.sendMetadata?.(call.metadata.clone());
       let command: Command | undefined;
+      const given = { bytes: 0, ended: false };
       call.on("data", (request: any) => {
         if (request.start) {
           command = {
@@ -45,6 +52,8 @@ export function played(player: Player): { readonly options: Pick<ControlOptions,
             exit: (how) => (write({ exited: typeof how === "number" ? { code: how } : { signal: how } }), end()),
             vanish: end,
             gone: () => over,
+            stopReading: () => void call.pause(),
+            given: () => ({ ...given }),
             drained: () => new Promise((later) => call.once("drain", later)),
           };
           const timer = setTimeout(() => player.timeIsUp?.(command!), request.start.exec.timeout * 1000);
@@ -52,8 +61,13 @@ export function played(player: Player): { readonly options: Pick<ControlOptions,
           return player.start(command);
         }
         const typed = request.typed ?? {};
+        given.bytes += typed.bytes?.length ?? 0;
         if (typed.bytes) told.push(`input ${Buffer.from(typed.bytes).toString("utf8")}`);
-        else if (typed.end) told.push("end");
+        else if (typed.end) {
+          given.ended = true;
+          told.push("end");
+          player.allRead?.(command!);
+        }
         else if (typed.signal) told.push(`signal ${typed.signal.replace("SIGNAL_", "")}`);
       });
       call.on("cancelled", () => (told.push("caller gone"), (over = true), resolve()));
