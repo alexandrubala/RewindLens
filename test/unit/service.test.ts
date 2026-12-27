@@ -279,6 +279,23 @@ describe("a worker that is gone", () => {
     assert.deepEqual(taken.things.map(({ state }) => state), ["asked"]);
   });
 
+  test("a persisted cancellation wins over a worker result even before its next heartbeat; room is not released with a resource left", async (t) => {
+    const { store, broker, ana, id, lease } = await claimed(t);
+    store.asks(id, lease, "machine", "source", MACHINE);
+    store.made(id, lease, "machine", "source", "m-1");
+    broker.cancel(ana, id);
+    const over = store.finish(id, lease, { outcome: "diagnosed", problem: null, result: JSON.stringify({ outcome: "diagnosed" }), clean: false });
+    assert.deepEqual([over.state, over.outcome, over.problem, store.overview().held], ["unclean", "cancelled", "the job was cancelled", NEED]);
+    assert.equal(broker.result(ana, id), null);
+  });
+
+  test("a tenant shut out before finish cannot publish a successful result even before the next heartbeat", async (t) => {
+    const { store, id, lease } = await claimed(t);
+    store.disable("ana");
+    const over = store.finish(id, lease, { outcome: "diagnosed", problem: null, result: JSON.stringify({ outcome: "diagnosed" }), clean: true });
+    assert.deepEqual([over.state, over.outcome, over.problem, store.overview().held.machines], ["ended", "inconclusive", "its tenant was shut out", 0]);
+  });
+
   test("may go on for as long as it is heard of, and not past the end of its job", async (t) => {
     const { store, broker, ana, id, lease, pass } = await claimed(t);
     for (let i = 0; i < 5; i++) pass(LEASE - 1), store.beat(id, lease, LEASE, 5000);

@@ -349,8 +349,14 @@ export class Store {
       const found = this.#job(job);
       const left = this.#db.one("SELECT count(*) AS left FROM things WHERE job = ? AND state <> 'gone'", job)!["left"] as number;
       const used = Math.min(found.credits, found.amounts.cpus * Math.max(0, this.#now() - found.started!));
-      if (clean && left === 0) this.#end(found, { outcome, problem, result, charged: used });
-      else this.#unclean(found, outcome, problem ?? "not all of its things were seen removed", result);
+      // Cancellation or tenant disablement may arrive between heartbeats, even after the last replay.
+      // Resolve it in the same transaction as finish, rather than publishing a stale successful result.
+      const stopped = this.#db.one("SELECT j.cancel, t.disabled FROM jobs j JOIN tenants t ON t.id = j.tenant WHERE j.id = ?", job)!;
+      const final = stopped["cancel"] !== 0 ? { outcome: "cancelled", problem: "the job was cancelled", result: null }
+        : stopped["disabled"] !== 0 ? { outcome: "inconclusive", problem: "its tenant was shut out", result: null }
+        : { outcome, problem, result };
+      if (clean && left === 0) this.#end(found, { ...final, charged: used });
+      else this.#unclean(found, final.outcome, final.problem ?? "not all of its things were seen removed", final.result);
       this.#leases.release(lease);
       return this.#job(job);
     });

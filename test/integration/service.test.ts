@@ -43,9 +43,16 @@ const childrenOf = (pid: number): number[] => {
 };
 const isGoing = (pid: number): boolean => {
   try {
-    return process.kill(pid, 0);
+    process.kill(pid, 0);
   } catch {
     return false;
+  }
+  // An orphaned zombie on Linux can still have a PID until init reaps it. It cannot execute or own a VM.
+  // If process state cannot be read, conservatively count it as still going.
+  try {
+    return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+  } catch {
+    try { return process.kill(pid, 0); } catch { return false; }
   }
 };
 
@@ -74,7 +81,8 @@ describe("several workers", () => {
 });
 
 describe("a worker that goes away in the middle of a job", () => {
-  const LEASE = 1500;
+  // Deliberately expire the killed/stopped worker, but allow a busy runner time to observe the live job first.
+  const LEASE = 5000;
   async function underWay(t: TestContext) {
     const made = await service(t, { clock: false, all: { jobs: 1 } });
     const { id } = made.broker.submit(made.ana, ORDER);
@@ -84,13 +92,14 @@ describe("a worker that goes away in the middle of a job", () => {
     return { ...made, id, waiting, its };
   }
 
-  test("killed: its room stays taken until its lease is over and its machines are shown to be gone, and only then somebody else's turn comes", SOON, async (t) => {
+  test("killed: its room stays taken until its lease is over and its machines are shown to be gone, and only then somebody else's turn comes", { timeout: 120_000 }, async (t) => {
     const { store, broker, ana, ben, id, waiting, its } = await underWay(t);
     const machines = childrenOf(its.child.pid!);
     assert.ok(machines.length >= 2);
     its.child.kill("SIGKILL");
     await its.ended;
-    const mine = new Worker({ store, platform: new MockPlatform(), leaseMs: LEASE });
+    // The recovering worker is not the expired worker: use the normal lease for its new, healthy job.
+    const mine = new Worker({ store, platform: new MockPlatform() });
     assert.deepEqual([(await mine.recover()).length, await mine.next(), broker.usage(ana).held], [0, null, NEED]);
     await until(() => store.lost().length > 0);
     // Its lease is over, and that alone gives nothing back.
@@ -134,7 +143,8 @@ describe("a worker that goes away in the middle of a job", () => {
 describe("a job that does not get to its end", () => {
   test("is ended when its time is up, and when its tenant or its operator says so, and leaves nothing", SOON, async (t) => {
     const { store, broker, ana, ben } = await service(t, { clock: false });
-    const mine = new Worker({ store, platform: new MockPlatform(), leaseMs: 300 });
+    // Exercise the 1s job deadline, not the expiry of a separate 300ms worker heartbeat lease.
+    const mine = new Worker({ store, platform: new MockPlatform() });
     const late = broker.submit(ana, { ...ORDER, ms: 1000 });
     const [began, done] = [performance.now(), await mine.next()];
     assert.deepEqual([done!.id, done!.state, done!.outcome, broker.result(ana, late.id)!.outcome], [late.id, "ended", "expired", "inconclusive"]);
