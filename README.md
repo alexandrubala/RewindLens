@@ -142,7 +142,7 @@ It exits with 0 and prints, among other lines:
 
 ```text
 Full trace   13 events, gave the failure 2 times out of 2
-Witness      3 events. No shorter part of this trace gives the failure: all 40 shorter ones that can happen were replayed, each at least once
+Witness      3 events. No shorter part of this trace gives the failure: all 40 shorter ones that can happen were ruled out, each by 2 replays that agreed
   e03  payment.times-out O-1001
   e06  customer.submits O-1001 customer-a LAMP
   e09  risk.approves O-1001
@@ -276,7 +276,7 @@ What the repairs show, written in advance as fixtures:
 4. **Reduce** by delta debugging (ddmin). A group of events is tried together with what it depends on, and left out
    together with what depends on it, so nothing impossible is replayed. Answers are remembered.
 5. **Recheck** the witness and every deletion from it, until each has two agreeing replays.
-6. **Exact**, on request: every shorter admissible trace, shortest first.
+6. **Exact**, on request: every shorter admissible trace, shortest first, and each of them by two agreeing replays as well.
 7. **Fresh start:** the witness and the whole recording on an application that was never warmed up.
 8. **Repairs**, applied to the captured process without a restart. Each is judged on the witness, on the recording, on
    ordinary business such as a second genuine order, and on a clean test. All of it first runs unrepaired, and no repair is
@@ -304,7 +304,10 @@ An exception never counts as a reproduction, even if the books look right.
 - **`1-minimal`**: the witness gives the failure, and leaving out any one event, with whatever depends on it, does not.
   Claimed only when **every** such deletion was replayed twice, agreed, and gave an answer.
 - **`global-minimum`**: no shorter part of this trace gives the failure. Claimed only with `--exact`, and only when every
-  shorter admissible part was replayed and answered. Otherwise the report says up to which length that holds.
+  shorter admissible part was ruled out by at least two replays, each on a fork of its own, that agreed on the result and on
+  what was observed. The report has the count for each length. When one of them gave no such answer, because its replays
+  disagreed, one of them failed or the budget ended between the two, it is named, nothing is claimed about shorter traces,
+  and the outcome is `inconclusive` with exit code 3. What does hold, such as `1-minimal`, is still said.
 - **`reproduces`**: it gives the failure, and nothing more was shown. That is what a budget, a time limit, Ctrl-C or a
   failing cluster leave behind, and the outcome is then `inconclusive`.
 
@@ -313,8 +316,12 @@ And what no claim covers:
 - **Only parts of this trace, in this order**, from this state, with this seed. Not reorderings, and not events nobody
   recorded.
 - **There can be other witnesses.** The inventory trace has two commits, and either one will do.
-- **It rests on replays being deterministic.** Disagreement is noticed only where something is replayed twice: the full
-  trace, the witness and its deletions. Other traces are replayed once.
+- **Agreement is no probability.** Two equal replays show that no disagreement was seen in two. A trace that fails once in a
+  thousand times would most likely pass for clean. `--confirmations` asks for up to five, which finds more and proves no more.
+  Replays that no claim rests on, such as a step of the reduction that led nowhere, are made once.
+- **Reports from before that say less.** Up to version 6, and so in every live run recorded above, one replay was enough for a
+  shorter trace, and one that fails now and then could have passed for clean. Such a report has no `confidence` in its
+  settings. `verify` repeats it by the rules it was made with, and comes to its digest.
 - **It rests on the declared dependencies.** One that is missing shows up as `invalid`. One too many hides traces that
   could have happened.
 - **Needed is not guilty.** The customer's second click is needed for the double charge, and is not the bug.
@@ -330,7 +337,9 @@ the repairs, and it holds for every single call to a cluster too: what is under 
 left out, the result, the invariants broken, the seed, the branch's machine and disk, the instance id of the process, a
 digest of what was observed, the measured times of fork, replay and removal, and what the removal left.
 
-`verify` runs a MOCK diagnosis again. An equal digest is `Reproduced`. When one of the two runs was cut short by the time, by
+`verify` first counts the claim again from the replays in the report, by their results, observations and forks, and not by what
+its summary says. That runs nothing, so it holds for a report from a cluster too: a claim that does not follow is `DIFFERENT`.
+Then it runs a MOCK diagnosis again. An equal digest is `Reproduced`. When one of the two runs was cut short by the time, by
 Ctrl-C or by a replay without an answer, and nothing that both of them say is at odds, it is `NOT COMPARABLE`, with exit code
 3: neither a confirmation nor a difference. The same goes for a report from before budgets were charged like this, when its
 budget ran out at another place than it does now. Anything else is `DIFFERENT`, with exit code 5.
