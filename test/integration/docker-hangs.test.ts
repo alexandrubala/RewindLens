@@ -30,7 +30,8 @@ test("when Docker does not say what there is, the cleanup ends, and says what it
 
 test("when Docker lists a container and never removes it, the cleanup ends, and the container is in the receipt", { timeout: 30_000 }, async (t) => {
   const { asked } = await docker(t, 'if [ "$1" = ps ]; then echo "abc123 rewindlens-run-1-source"; else exec sleep 60; fi');
-  const { removed, left } = await new ContainerLab({ runId: "run-1", askingMs: 300 }).cleanup();
+  // A fast fake listing may be delayed by other test files under load; the removal still hangs for 60 seconds.
+  const { removed, left } = await new ContainerLab({ runId: "run-1", askingMs: 2000 }).cleanup();
   assert.deepEqual([removed, left], [[], [{ id: "rewindlens-run-1-source", why: "it is still listed after its removal" }]]);
   assert.ok((await asked()).some((line) => line === "rm --force --volumes abc123"));
 });
