@@ -1,0 +1,23 @@
+{
+  "schema": "rewind.trace/1",
+  "incident": "holds",
+  "title": "There is one lamp, and two customers have paid for it",
+  "seed": 1,
+  "failure": { "invariant": "no-oversell", "subject": "LAMP", "found": 2 },
+  "events": [
+    { "id": "h01", "action": "health.checked" },
+    { "id": "h02", "action": "checkout.submitted", "args": { "order": "H-202", "sku": "DESK", "quantity": 2 } },
+    { "id": "h03", "action": "checkout.submitted", "args": { "order": "H-203", "sku": "LAMP", "quantity": 1 } },
+    { "id": "h04", "action": "card.approved", "deps": ["h02"], "args": { "order": "H-202" } },
+    { "id": "h05", "action": "card.approved", "args": { "order": "H-201" } },
+    { "id": "h06", "action": "stock.delivered", "args": { "sku": "SHELF", "units": 3 } },
+    { "id": "h07", "action": "checkout.submitted", "args": { "order": "H-204", "sku": "LAMP", "quantity": 1 } },
+    { "id": "h08", "action": "order.settles", "deps": ["h04"], "args": { "order": "H-202" } },
+    { "id": "h09", "action": "catalog.viewed" },
+    { "id": "h10", "action": "order.settles", "deps": ["h05"], "args": { "order": "H-201" } },
+    { "id": "h11", "action": "card.approved", "deps": ["h07"], "args": { "order": "H-204" } },
+    { "id": "h12", "action": "price.changed", "args": { "sku": "LAMP", "price": 5900 } },
+    { "id": "h13", "action": "order.settles", "deps": ["h11"], "args": { "order": "H-204" } },
+    { "id": "h14", "action": "checkout.submitted", "args": { "order": "H-205", "sku": "LAMP", "quantity": 1 } }
+  ]
+}

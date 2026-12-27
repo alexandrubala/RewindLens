@@ -65,6 +65,18 @@ const SENTENCES: Readonly<Record<string, Sentences>> = {
     ],
     answers: ["order", "status", "confirmed", "confirmed before", "error", "sold out", "missing", "busy", "no such thing", "sku", "price", "buyable", "units", "ok"],
   },
+  holds: {
+    tasks: ["health check", "catalog", "checkout <name>", "cancellation of <name>", "delivery of <n> <name>", "price of <name>"],
+    notes: ["<task>: <n> <json>", "<task> waits at order:<name>:card, having read <json>", "<task> waits at order:<name>:paid, having read <json>", "<task> waits for a lock in the database"],
+    refusals: ["nothing was waiting at order:<name>:card", "nothing was waiting at order:<name>:paid"],
+    invariants: ["no-oversell", "stock-adds-up", "holds-are-of-orders"],
+    checks: ["paid", "on-hand", "answers", "invariants", "request-under-way", "card-is-being-checked", "the-last-one-is-held", "no-transaction-is-open", "one-paid"],
+    continuity: [
+      "application.process", "application.started", "postgres.process", "postgres.started", "postgres.system",
+      ...["shop-1", "shop-2"].flatMap((session) => ["backend", "connected", "last-statement-began", "transaction", "transaction-began", "transaction-id"].map((mark) => `${session}.${mark}`)),
+    ],
+    answers: ["order", "status", "pending", "paid", "cancelled", "error", "sold out", "too late", "busy", "no such thing", "sku", "price", "units", "ok"],
+  },
 };
 
 const LABELS: readonly string[] = [new MockLab().info.label, ContainerLab.label, "Virtax cluster"];

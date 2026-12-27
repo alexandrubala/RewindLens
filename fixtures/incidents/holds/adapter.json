@@ -1,0 +1,61 @@
+{
+  "schema": "rewind.http-postgres/1",
+  "id": "holds",
+  "app": {
+    "command": ["node", "server.mjs"],
+    "files": ["server.mjs"],
+    "repairable": "holds.mjs",
+    "port": 8081,
+    "health": "/health",
+    "reload": "/rewind"
+  },
+  "database": {
+    "name": "shop",
+    "role": "shop",
+    "setup": ["schema.sql"],
+    "sessions": ["shop-1", "shop-2"]
+  },
+  "actions": {
+    "health.checked": { "task": "health check", "request": ["GET", "/health"] },
+    "catalog.viewed": { "task": "catalog", "request": ["GET", "/catalog"] },
+    "checkout.submitted": {
+      "task": "checkout {order}",
+      "request": ["POST", "/checkouts"],
+      "body": { "order": "{order}", "sku": "{sku}", "quantity": "{quantity}" }
+    },
+    "card.approved": { "release": "order:{order}:card" },
+    "order.settles": { "release": "order:{order}:paid" },
+    "order.cancelled": { "task": "cancellation of {order}", "request": ["DELETE", "/orders/{order}"] },
+    "stock.delivered": { "task": "delivery of {units} {sku}", "request": ["POST", "/deliveries"], "body": { "sku": "{sku}", "units": "{units}" } },
+    "price.changed": { "task": "price of {sku}", "request": ["PUT", "/prices/{sku}"], "body": { "price": "{price}" } }
+  },
+  "observe": {
+    "stock": "SELECT sku, price, on_hand FROM stock",
+    "deliveries": "SELECT sku, sum(units)::int AS units FROM deliveries GROUP BY sku",
+    "orders": "SELECT id, status FROM orders",
+    "order_lines": "SELECT order_id, sku, quantity FROM order_lines",
+    "holds": "SELECT order_id, sku, quantity FROM holds"
+  },
+  "invariants": {
+    "no-oversell": [
+      "SELECT l.sku AS subject, sum(l.quantity)::int AS found",
+      "FROM order_lines l JOIN orders o ON o.id = l.order_id",
+      "WHERE o.status = 'paid'",
+      "GROUP BY l.sku",
+      "HAVING sum(l.quantity) > (SELECT coalesce(sum(d.units), 0) FROM deliveries d WHERE d.sku = l.sku)"
+    ],
+    "stock-adds-up": [
+      "SELECT s.sku AS subject, s.on_hand AS found",
+      "FROM stock s",
+      "WHERE s.on_hand <> (SELECT coalesce(sum(d.units), 0) FROM deliveries d WHERE d.sku = s.sku)",
+      "                 - (SELECT coalesce(sum(l.quantity), 0) FROM order_lines l JOIN orders o ON o.id = l.order_id",
+      "                    WHERE l.sku = s.sku AND o.status <> 'cancelled'",
+      "                      AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.order_id = l.order_id AND h.sku = l.sku))"
+    ],
+    "holds-are-of-orders": [
+      "SELECT h.order_id AS subject, h.quantity AS found",
+      "FROM holds h LEFT JOIN order_lines l ON l.order_id = h.order_id AND l.sku = h.sku",
+      "WHERE l.quantity IS DISTINCT FROM h.quantity"
+    ]
+  }
+}

@@ -91,10 +91,12 @@ describe("all that this program does goes through", { concurrency: 3 }, () => {
     assert.deepEqual([body.outcome, seen.sort()], ["conclusive", ["candidate-dedupe-by-amount", "candidate-log-only", "candidate-root-cause", "control", "incident", "recheck", "source"]]);
   });
 
-  test("the shop on PostgreSQL, every step of `run`, its files and candidates, the disk's reader and the look inside", async () => {
-    const { warmUp, ordinary, cleanRoom, app, interventions } = incidentOf("orders");
-    approval.machine(adapterOf(incidentOf("orders")).serve(8080, app));
-    for (const events of [job("orders").events, warmUp, ordinary.events, cleanRoom.events, []]) for (const patch of [null, ...interventions.map((each) => patched(app, each))]) approval.command(...askOf("orders", job("orders", { events, patch, onInapplicable: "skip" })), null);
+  test("the shops on PostgreSQL, every step of `run`, its files and candidates, the disk's reader and the look inside", async () => {
+    for (const id of ["orders", "holds"]) {
+      const { warmUp, ordinary, cleanRoom, app, interventions } = incidentOf(id);
+      approval.machine(adapterOf(incidentOf(id)).serve(8080, app));
+      for (const events of [job(id).events, warmUp, ordinary.events, cleanRoom.events, []]) for (const patch of [null, ...interventions.map((each) => patched(app, each))]) approval.command(...askOf(id, job(id, { events, patch, onInapplicable: "skip" })), null);
+    }
     const subject = await checkoutSubject();
     for (const { command, input } of [subject.incident, ...subject.oracle.scenarios]) approval.command(command, input(NONCE), null);
     for (const files of [subject.files, ...(await loadCandidates(join(ROOT, "candidates"))).map((each) => each.files)]) for (const [path, content] of files) approval.file(path, content);
@@ -234,6 +236,13 @@ test("what was read for one incident does not go with another, and a known file 
   assert.throws(() => approval.command(...askOf("checkout", job("checkout", { events: [...job("checkout").events, ...job("inventory").events] })), null), safely);
   // The question of one kind of application, asked of another.
   assert.throws(() => approval.command(...askOf("orders", job("checkout")), null), safely);
+  // Two shops that are asked in the very same way are still two: neither the events nor the repairs of one go with the other.
+  const holds = incidentOf("holds");
+  assert.deepEqual(adapterOf(holds).ask, adapterOf(incidentOf("orders")).ask);
+  assert.throws(() => approval.command(...askOf("orders", job("orders", { patch: patched(holds.app, holds.interventions[0]!) })), null), safely);
+  assert.throws(() => approval.command(...askOf("holds", job("holds", { events: [...job("holds").events, ...job("orders").events] })), null), safely);
+  assert.throws(() => approval.machine(adapterOf(holds).serve(8080, `${holds.app} `)), safely);
+  assert.throws(() => approval.command(...askOf("holds", job("holds", { events: [{ ...job("holds").events[6]!, args: { order: "H-204", sku: "LAMP", quantity: 2 } }] })), null), safely);
   assert.throws(() => approval.file("app/other.mjs", bytes(app)), safely);
   assert.throws(() => approval.image(DEFAULT_IMAGE.replace("public.ecr.aws", "registry.example")), /none of the images that are known here/);
   // A fixture that somebody has put real data into is unknown by that alone.

@@ -50,6 +50,7 @@ export const READ: Read = {
     inventory: "d8321b42d97db73e2e83998324780e38ef62852d4eca049ae5ba1e4d6cabb3e8",
     payouts: "c5a5e91b3f0a164d2888016d1ef0d74e6411322123f8bdcf734909a544ecb6b1",
     orders: "f26536ab8c1036eebb81fc6cc0f765ea7ee773988af46040dba64f7dddbf10d5",
+    holds: "93da55b05436effcdf345e73fb6673604030ac8dfc79ab9f179bcdaa21f1faae",
   },
   /** What the steps of `run` are given, by `stepOf`. */
   steps: [

@@ -15,9 +15,9 @@ const TASKS: readonly string[] = [
 ];
 
 /**
- * The four incidents of this repository, whose every word was made up and read before it was written here. `words` is a digest
+ * The five incidents of this repository, whose every word was made up and read before it was written here. `words` is a digest
  * of all that a report can take from one of them: the application, the trace, and what is said of the repairs. `guests` are
- * the digests of what runs beside the application. For `orders` that holds the shop's own data and the text of its answers.
+ * the digests of what runs beside the application. For `orders` and `holds` that is the shop's own data and the text of its answers too.
  *
  * They are written down and not worked out, so that somebody who puts real data into a fixture does not make it known by
  * that. Whoever changes a fixture reads it again, and then changes its digest here. A test says which one is due.
@@ -39,6 +39,7 @@ const REVIEWED: Readonly<Record<string, { readonly words: string; readonly guest
       "5da1f1ee4092f4682307e544a776873568954cc224ee7baad266c120723df5ab",
     ],
   },
+  holds: { words: "026aaaaa0b3faae37f8f633fb83e444781497d90f099f281f2c49c380b2bcbdb", guests: ["83168b44fdfa1256655f1b8d5c604391e507d780934f452ddd12e3bd2274e318"] },
 };
 
 const about = ({ id, title, hypothesis, provenance }: { id: string; title: string; hypothesis: string; provenance: string }) => ({ id, title, hypothesis, provenance });
@@ -57,7 +58,7 @@ export const wordsReadOf = (id: string): Vocabulary | null => (isReviewed(id) ? 
 /**
  * Where a report has words that nobody is known to have read: an application, a trace, a repair or an error of somebody's own.
  * They can hold a customer's name, an address or a secret in a form that no filter knows. None means that all of its words
- * come from the four incidents of this repository.
+ * come from the five incidents of this repository.
  *
  * This compares what a report is about as a whole. Each single text in what would be published is held against
  * `wordsReadOf` as well, by `release`, which alone decides.
