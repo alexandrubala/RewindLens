@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XxAcx0TCDxBJzQWPUF4/nG/KxB1mT2K+gHDUVKVSZ/o=' 'sha256-DA7m6iaJERe8UdsXkvTrrG6J6EjcBjSnCYoNhy4LDsA='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hPxPGSQqTO2ftwR+p58arQGEcFVil35pjUfACSj5DLk=' 'sha256-IawQ/4FCWbbbuRrwpJkRDZx44W6k+XsrGgtrPuyXzYU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -342,13 +342,13 @@ const RewindModel = (() => {
     shape({
       schema: anything, provider: PROVIDER, forks: oneOf("memory", "rebuilt"), incident: INCIDENT, trace: TRACE,
       captured: nullable(shape({ fingerprint: text, suspended: list(text), checks: list(CHECK) })),
-      settings: shape({ confirmRuns: count, maxRuns: count, maxMs: time, exact: flag }),
+      settings: shape({ confirmRuns: count, maxRuns: count, maxMs: time, exact: flag, confidence: optional(oneOf("strict")) }),
       search: nullable(shape({
         confirmed: flag, fullTrace: nullable(VERDICT), problem: nullable(text), witness: nullable(ids),
         stopped: nullable(shape({ by: oneOf("budget", "time", "cancelled"), why: text })),
         reductions: list(shape({ by: oneOf("subset", "complement", "deletion", "exact"), from: count, to: ids })),
         oneMinimal: shape({ proven: flag, missing: list(text), deletions: list(shape({ event: text, removed: ids, kept: ids, verdict: VERDICT, runs: count, reason: nullable(text) }), 200) }),
-        exact: nullable(shape({ exhaustedThrough: number, evaluated: count, inadmissible: count, unresolved: list(ids), globalMinimum: flag })),
+        exact: nullable(shape({ exhaustedThrough: number, evaluated: count, inadmissible: count, unresolved: list(ids), globalMinimum: flag, lengths: optional(list(shape({ events: count, admissible: count, ruledOut: count }), 200)), missing: optional(list(text)) })),
       })),
       claim: oneOf("global-minimum", "1-minimal", "reproduces", "none"),
       timeline: nullable(list(STEP, 200)),
@@ -415,7 +415,8 @@ const RewindModel = (() => {
     const { body, evidence } = found;
     checkProvider(found);
     const isPart = checkTrace(body.trace);
-    const { search, claim } = body;
+    const { search, claim, settings } = body;
+    if (settings.confidence === "strict" && settings.confirmRuns < 2) fail("the report", "calls itself strict and asks for fewer than 2 agreeing replays");
     if ((search?.witness ?? null) === null) {
       if (claim !== "none" || body.outcome === "diagnosed") fail("the report", "claims a diagnosis and has no witness");
     } else {
@@ -423,6 +424,10 @@ const RewindModel = (() => {
       if (claim === "none") fail("the report", "has a witness and no claim about it");
       if ((claim === "1-minimal" || claim === "global-minimum") && !search.oneMinimal.proven) fail("the report", "claims a minimal witness that its search did not prove");
       if (claim === "global-minimum" && !(search.exact?.globalMinimum && search.exact.unresolved.length === 0)) fail("the report", "claims a global minimum that its search did not prove");
+      if (claim === "global-minimum" && settings.confidence === "strict") {
+        const lengths = search.exact.lengths ?? [];
+        if (lengths.length !== search.witness.length || lengths.some(({ events, admissible, ruledOut }, index) => events !== index || ruledOut !== admissible)) fail("the report", "claims a global minimum and did not rule out every shorter length");
+      }
       if (body.outcome === "diagnosed" && claim === "reproduces") fail("the report", "claims a diagnosis without a minimal witness");
     }
     search?.reductions.forEach(({ to }, index) => isPart(to, `reduction ${index + 1}`));
@@ -520,7 +525,14 @@ const RewindModel = (() => {
       return search.witness.filter((each) => !gone.has(each));
     };
     const deletions = search.witness.map(without);
-    const again = (kept, verdictIsRight) => answers(kept).length >= settings.confirmRuns && verdictIsRight(kept);
+    /** Enough replays, all with the same verdict and observation, and each on a branch of its own. */
+    const agree = (kept, least) => {
+      const found = answers(kept);
+      return found.length >= least && found.every(({ verdict, fingerprint }) => verdict === found[0].verdict && fingerprint === found[0].fingerprint) && new Set(found.map(({ branch }) => branch.id)).size === found.length;
+    };
+    const again = (kept, verdictIsRight) => agree(kept, settings.confirmRuns) && verdictIsRight(kept);
+    // A report from before shorter traces were confirmed says so by naming no confidence. One replay each is all it has.
+    const least = settings.confidence === "strict" ? settings.confirmRuns : 1;
     const needed = again(search.witness, (kept) => answers(kept).every(({ verdict }) => verdict === "reproduces")) && deletions.every((kept) => again(kept, never));
 
     let shorter = null;
@@ -534,7 +546,7 @@ const RewindModel = (() => {
       shorter = { admissible: 0, answered: 0, reproduced: 0 };
       const visit = (from, kept) => {
         shorter.admissible++;
-        if (answers(kept).length > 0) shorter.answered++;
+        if (agree(kept, least)) shorter.answered++;
         if (!never(kept)) shorter.reproduced++;
         if (kept.length === search.witness.length - 1) return;
         // An event can only join when all it depends on is in already, so every trace reached here can happen.
@@ -542,7 +554,7 @@ const RewindModel = (() => {
       };
       if (search.witness.length > 0) visit(0, []);
     }
-    return { needed, shorter, none: shorter !== null && shorter.answered === shorter.admissible && shorter.reproduced === 0 };
+    return { needed, least, shorter, none: shorter !== null && shorter.answered === shorter.admissible && shorter.reproduced === 0 };
   }
 
   /** Repairs that one kind of test alone would have let through. */
@@ -696,7 +708,8 @@ const RewindApp = (() => {
       if (claim === "none") return outcome === "not-reproduced" ? `The recorded events do not give the declared failure. ${why.join(" ")}` : `There is no diagnosis. ${why.join(" ")}`;
       if (claim === "reproduces") return `These events give the failure. That each of them is needed was not shown: ${why.join(" ")}`;
       const each = `${plural(search.witness.length, "event")} of ${trace.events.length} ${search.witness.length === 1 ? "is" : "are"} enough to give the failure, and without any one of them it is gone.`;
-      if (claim === "global-minimum") return `${each} No shorter part of the recording gives it either: all ${search.exact.evaluated} that can happen were replayed${counted?.none ? "" : ", says the report"}.`;
+      if (claim === "global-minimum") return `${each} No shorter part of the recording gives it either: all ${counted?.shorter?.admissible ?? ""} that can happen were ${settings.confidence === "strict" ? `ruled out, each by ${settings.confirmRuns} replays that agreed` : "replayed"}${counted?.none ? "" : ", says the report"}.`.replace("all  that", "all that");
+      if (settings.confidence === "strict" && outcome === "inconclusive") return `${each} Whether some other, shorter part of the recording gives it is not known: ${why.join(" ")}`;
       return `${each} That some other, shorter part of the recording gives it was not ruled out.`;
     }
 
@@ -796,10 +809,11 @@ const RewindApp = (() => {
     }
 
     function proof(report) {
-      const { search, reset, captured, trace } = report.body;
+      const { search, reset, captured, trace, settings } = report.body;
       if (search?.witness == null) return null;
       const counted = M.recount(report);
-      const { shorter, needed } = counted;
+      const { shorter, needed, least } = counted;
+      const strict = settings.confidence === "strict" ? search.exact : null;
       return h("section", { "aria-labelledby": "proof-title" },
         h("header", null, h("h2", { id: "proof-title" }, "Why the short list holds"),
           captured?.suspended.length > 0 && h("p", null, "That moment is in the middle of something. Suspended there: ", captured.suspended.flatMap((task, index) => [index > 0 && ", ", mono(task)]), ".")),
@@ -807,7 +821,14 @@ const RewindApp = (() => {
           search.oneMinimal.deletions.map(({ removed, verdict, runs, reason }) => h("tr", null, h("td", null, mono(removed.join(" "))), h("td", null, tag(verdict)), h("td", null, runs), h("td", null, reason ?? "every invariant held"))))),
         h("p", null, h("strong", null, "Counted again on this page, from the replays in the file: "),
           needed ? "the witness gave the failure and no deletion did, each with enough replays that agree. " : "the replays in the file do not show that every event of the witness is needed. ",
-          shorter === null ? "There are too many shorter traces to count here." : `Of ${plural(shorter.admissible, "shorter trace")} that can happen, ${shorter.answered} ${shorter.answered === 1 ? "was" : "were"} replayed and ${shorter.reproduced === 0 ? "none" : shorter.reproduced} gave the failure.`),
+          shorter === null ? "There are too many shorter traces to count here." : `Of ${plural(shorter.admissible, "shorter trace")} that can happen, ${shorter.answered} ${shorter.answered === 1 ? "was" : "were"} replayed${least > 1 ? ` with at least ${least} replays that agree, each on a branch of its own,` : ""} and ${shorter.reproduced === 0 ? "none" : shorter.reproduced} gave the failure.`),
+        strict === null
+          ? search.exact !== null && h("p", { class: "muted" }, "This report is from before shorter traces were confirmed: one replay each was enough for them. A trace that fails only now and then could have passed for clean.")
+          : h("div", null, h("h3", null, "How sure each length is"),
+            scroll("Shorter traces by their length", table(null, `Traces shorter than the witness that can happen. Ruled out: ${settings.confirmRuns} replays, each on a branch of its own, agreed that it does not give the failure`, ["Events", { num: "Can happen" }, { num: "Ruled out" }, "Answer"],
+              (strict.lengths ?? []).map(({ events, admissible, ruledOut }) => h("tr", null, h("td", null, events), h("td", { class: "num" }, admissible), h("td", { class: "num" }, ruledOut), h("td", null, ruledOut === admissible ? tag("clean", "All ruled out") : tag("inconclusive", "Open")))))),
+            (strict.missing ?? []).length > 0 && h("div", null, h("p", null, h("strong", null, "No answer, so nothing is claimed about shorter traces:")), h("ul", { class: "plain" }, strict.missing.slice(0, 20).map((each) => h("li", null, each)))),
+            h("p", { class: "muted" }, "Agreement in so many replays means that no disagreement was seen in them. It is no probability.")),
         reset && h("div", null, h("h3", null, "The same events on a program that was just started"),
           h("div", { class: "three" },
             [["The witness", reset.strict, []], ["The witness, without what cannot happen there", reset.lenient, reset.lenient.skipped], [`All ${trace.events.length} events, without what cannot happen there`, reset.recorded, reset.recorded.skipped]].map(([name, { verdict, reason }, skipped]) =>

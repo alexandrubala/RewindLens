@@ -48,7 +48,7 @@ describe("what the page works out", () => {
   test("it counts the claim again from the replays, and comes to what the search came to", () => {
     const { exact, witness } = checkout.body.search!;
     assert.deepEqual([checkout.body.claim, witness!.length], ["global-minimum", 3]);
-    assert.deepEqual(model.recount(checkout), { needed: true, shorter: { admissible: exact!.evaluated, answered: exact!.evaluated, reproduced: 0 }, none: true });
+    assert.deepEqual(model.recount(checkout), { needed: true, least: 2, shorter: { admissible: exact!.evaluated, answered: exact!.evaluated, reproduced: 0 }, none: true });
     // With one replay taken out of the file, the count is no longer full.
     const less = copy(checkout);
     const gone = less.evidence.counterfactuals.findIndex((row: Any) => row.purpose === "exact" && row.kept.length === 2);
@@ -94,7 +94,7 @@ describe("what the page shows", () => {
   test("a diagnosis: MOCK, 13 to 3, each deletion, the repairs, the cleanup", () => {
     const page = show(JSON.stringify(checkout));
     const text = page.text();
-    for (const expected of ["MOCK", "No microVM ran", "matches both digests", "13", "3 events of 13 are enough", "all 40 that can happen were replayed", "Of 40 shorter traces that can happen, 40 were replayed and none gave the failure", "nothing was waiting for payment:O-1001", "one-reference-per-order", "Left behindnothing", "What this does not show"]) assert.ok(text.includes(expected), expected);
+    for (const expected of ["MOCK", "No microVM ran", "matches both digests", "13", "3 events of 13 are enough", "all 40 that can happen were ruled out, each by 2 replays that agreed", "Of 40 shorter traces that can happen, 40 were replayed with at least 2 replays that agree, each on a branch of its own, and none gave the failure", "nothing was waiting for payment:O-1001", "one-reference-per-order", "Left behindnothing", "What this does not show"]) assert.ok(text.includes(expected), expected);
     assert.ok(!text.includes("LIVE") && !/\b(undefined|NaN|false|null)\b/.test(text));
     assert.equal(page.problems.hidden, true);
     assert.deepEqual(page.main.all().filter(({ tag }) => tag === "td").filter(({ children }) => (children[0] as Any)?.tag === "button").map(({ textContent }) => textContent.slice(1)), [
@@ -267,7 +267,7 @@ describe("text that would like to be more than text", () => {
 
   test("whatever a report says is shown as it is written, in no element, attribute or link of its own", () => {
     // Every text of the report that has no fixed meaning, names of args included.
-    const fixed = new Set(["schema", "kind", "forks", "claim", "outcome", "verdict", "purpose", "by", "arm", "provenance", "fullTrace"]);
+    const fixed = new Set(["schema", "kind", "forks", "claim", "outcome", "verdict", "purpose", "by", "arm", "confidence", "provenance", "fullTrace"]);
     let count = 0;
     const poison = (value: Any, key: string): Any => {
       if (typeof value === "string") return fixed.has(key) || /^([0-9a-f]{64}|e\d\d|s\d+)$/.test(value) ? value : `${HOSTILE}${++count}`;

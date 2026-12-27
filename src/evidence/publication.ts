@@ -32,7 +32,7 @@ const PUBLICATION = shape({
   incident: shape({ id: said("incident"), title: said("incident title"), synthetic: flag, appSha256: digest, oracleSha256: digest, guestSha256: digest, adapter: optional(said("adapter")) }),
   trace: shape({ schema: oneOf("rewind.trace/1"), incident: said("incident"), title: said("trace title"), seed: count, failure: FAILURE, events: list(shape({ id: said("event"), action: said("action"), deps: EVENTS, args })) }),
   captured: nullable(shape({ suspended: list(said("task")), checks: list(shape({ id: said("check"), pass: flag })), continuity: list(said("continuity")) })),
-  settings: shape({ confirmRuns: count, maxRuns: count, maxMs: millis, exact: flag }),
+  settings: shape({ confirmRuns: count, maxRuns: count, maxMs: millis, exact: flag, confidence: optional(oneOf("strict")) }),
   search: nullable(
     shape({
       confirmed: flag,
@@ -42,7 +42,12 @@ const PUBLICATION = shape({
       witness: nullable(EVENTS),
       reductions: list(shape({ by: oneOf("subset", "complement", "deletion", "exact"), from: count, to: EVENTS })),
       oneMinimal: shape({ proven: flag, missing: list(said("missing")), deletions: list(shape({ event: said("event"), removed: EVENTS, kept: EVENTS, verdict: VERDICT, runs: count, reason: REASON })) }),
-      exact: nullable(shape({ exhaustedThrough: whole, evaluated: count, inadmissible: count, unresolved: list(EVENTS), globalMinimum: flag })),
+      exact: nullable(
+        shape({
+          exhaustedThrough: whole, evaluated: count, inadmissible: count, unresolved: list(EVENTS), globalMinimum: flag,
+          lengths: optional(list(shape({ events: count, admissible: count, ruledOut: count }))), missing: optional(list(said("missing"))),
+        }),
+      ),
     }),
   ),
   claim: oneOf("global-minimum", "1-minimal", "reproduces", "none"),
@@ -63,6 +68,8 @@ const PUBLICATION = shape({
   replays: list(
     shape({
       run: count, purpose: oneOf("baseline", "confirm", "reduce", "recheck", "exact", "reset", "intervention", "control"), removed: EVENTS, verdict: VERDICT, reason: REASON,
+      // Which replays were on one branch, and which observed the same, by numbers that mean nothing outside this list. With them anybody can count the claims again.
+      branch: optional(nullable(count)), observation: optional(nullable(count)),
       broken: nullable(list(FAILURE)), startedAsCaptured: nullable(flag), ms: shape({ fork: nullable(millis), replay: nullable(millis), release: nullable(millis) }),
     }),
   ),
@@ -110,6 +117,12 @@ function readWhole(report: DiagnosisReport): Read {
   const { captured } = body;
   const { counterfactuals } = evidence;
   const different = (values: readonly (string | null)[]) => new Set(values.filter((value) => value !== null)).size;
+  /** The names and digests themselves stay here. Each becomes the place where it came up first. */
+  const numbered = (values: readonly (string | null)[]) => {
+    const places = new Map([...new Set(values)].filter((value) => value !== null).map((value, index) => [value, index + 1]));
+    return values.map((value) => (value === null ? null : places.get(value)!));
+  };
+  const [branches, observations] = [numbered(counterfactuals.map(({ branch }) => branch.id)), numbered(counterfactuals.map(({ fingerprint }) => fingerprint))];
   const rehearsal = ({ failedChecks, error, ...rest }: RehearsalResult) => ({ ...rest, failedChecks: failedChecks.map(({ id }) => id), gaveAnAnswer: error === null });
 
   // What is worked out for the publication stands here. Whatever else a report has under these names, `PUBLICATION` takes or leaves.
@@ -135,7 +148,7 @@ function readWhole(report: DiagnosisReport): Read {
         removed: evidence.cleanup.removed.length,
         left: evidence.cleanup.left.length,
       },
-      replays: counterfactuals,
+      replays: body.settings.confidence === undefined ? counterfactuals.map((each) => ({ ...each, branch: undefined })) : counterfactuals.map((each, index) => ({ ...each, branch: branches[index], observation: observations[index] })),
     },
     "",
     reading,
