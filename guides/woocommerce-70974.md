@@ -25,6 +25,7 @@ It also says that orders sent at the very same moment never showed it. So the us
 | What runs | A small shop of our own, on a real PostgreSQL | The official WooCommerce 11.3.0 on WordPress 7.1.1 and MariaDB 11.8 |
 | Where it is | [`fixtures/incidents/holds`](../fixtures/incidents/holds), [`src/incidents/holds.ts`](../src/incidents/holds.ts) | [`scripts/upstream/woocommerce-70974`](../scripts/upstream/woocommerce-70974) |
 | Run by RewindLens | **Yes:** captured moment, search, repairs, report | **No.** No fork, no search, no report. A script with two gates |
+| Has run on | Local containers, and [real Virtax with captured memory](postgres-guest.md) as version 7 | Local containers only. **Never on Virtax** |
 | What it shows | That RewindLens takes such a race apart, down to three events, and tells repairs apart | That the order of steps which is modelled is the one that WooCommerce 11.3.0 has |
 | What it does not show | Anything about WooCommerce | Anything about RewindLens |
 

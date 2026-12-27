@@ -122,15 +122,27 @@ So an oracle that forgets a rule misses what breaks it. `fixes` means that these
 
 | File | What there is | What you know then |
 | - | - | - |
-| The evidence of a smoke test, after `attest` | A signature (Ed25519). With `--trust` a run accepts one key and no other | Who signed it, if you know whose key it is |
+| The evidence of a smoke test, after `attest` | A signature (Ed25519). With `--trust` a run accepts one key and no other | Who signed it, if you know whose key it is. It is **the operator who signs**, the person who ran the test, and not Virtax |
 | The same without `attest` | Digests, and checks that have to add up | That nothing was changed by accident. The run says `NOT SIGNED` |
 | Every diagnosis and benchmark | Digests, and a claim that can be counted again. **None of them is signed** | That it fits together, and not who made it |
 | [`docs/evidence.json`](../docs/evidence.json), [`docs/projection.json`](../docs/projection.json) | Taken field by field from private reports, whose digests they name | What we say was in them. **You cannot check it**, since the reports name machines and a cluster and are not public |
 
+Both smoke tests of version 7 were signed, and the signatures hold against the operator's key. The five runs after them name those very tests by digest. The signed files name the cluster and
+are private, so for you this is our word as well.
+
 A person with a Virtax cluster of their own can do the live part again: [Run it on a Virtax server](../README.md#run-it-on-a-virtax-server).
 
-## What was run by which version
+## What was run where, and by which version
 
-- **On Virtax:** versions up to 6, as listed in the [README](../README.md#recorded-on-real-virtax--26-and-27-december-2026). Those runs replayed most of the shorter traces **once**, and each test of a repair, each control and each fresh start **once**. That was the rule then, and `verify` still holds
-  such a report to it.
-- **Version 7, the strict rule for traces, repairs and controls, and the incident `holds`:** on MOCK and in local containers. No live run of it is recorded here.
+| | What ran | What it shows, and what not |
+| - | - | - |
+| **Real Virtax** 0.1.21, version 7 (`4de835e`) | `orders` twice and `holds` once on PostgreSQL 17.12, by the strict rule. Two signed smoke tests, a reproduction, and the prepared-disk benchmark | Captured memory, and the claims of version 7. All shops are synthetic |
+| **Real Virtax**, versions 6 and before | As listed in the [README](../README.md#recorded-on-real-virtax--26-and-27-december-2026) | Most of the shorter traces were replayed **once**, and so was each test of a repair, each control and each fresh start. That was the rule then, and `verify` still holds such a report to it |
+| **Local Docker** | `orders` and `holds` on the same PostgreSQL. And, apart from RewindLens, [WooCommerce 11.3.0](woocommerce-70974.md): the last unit was sold twice in 6 of 6 rounds with the gate after the status, and in 0 of 6 with the gate before it | No captured memory. **WooCommerce never ran on Virtax**, and `holds` is our model of the race and not its code |
+| **MOCK** | All that part 1 above starts | The search and its claims. No machine, no captured memory, no speed |
+
+**The speed** is of one synthetic workload: 1,000,000 journal entries, six pairs, two replays at once, on one host with hard disks. Starting again took [2.98 times as long as forking](prepared-disk-benchmark.md),
+by the median pair, and 2.60 times with the shared disk's preparing charged in full to each side. Neither is a promise for other work.
+
+**The tests** were counted on `4de835e` by the person who validated it and not by whoever wrote them: 1,230 of 1,230, one after the other in 1,014.98 seconds, none failed, cancelled or skipped.
+What this repository gained after that commit is not in the count.

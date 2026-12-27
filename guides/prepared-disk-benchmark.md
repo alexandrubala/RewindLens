@@ -4,17 +4,24 @@
 every replay, or to start again **from a disk that is ready and waiting**, and warm up each time?
 
 <!-- evidence:prepared -->
-**Version H (`afd0b72`) ran it on Virtax on 27 December 2026**, run `20261227T191222Z-6e95671b`: 6 pairs, a journal of 1,000,000 entries,
-108/108 replays as the diagnosis had them. The median was 18.460 s for the fork arm and 54.803 s for the restart arm, and
+**Version I (`4de835e`) ran it on Virtax on 27 December 2026**, run `20261227T215524Z-1731eb51`: 6 pairs, a journal of 1,000,000 entries,
+108/108 replays as the diagnosis had them. The median was 18.392 s for the fork arm and 54.912 s for the restart arm, and
 forking was faster in 6/6 pairs. Three figures follow, and they are not the same thing:
 
 - **2.98×** is the median of the ratios of the pairs. It is the one to cite, since the two arms of a pair ran next to each other.
-- 2.97× is the ratio of the two medians.
-- 2.59× is what is left for each replay when the preparing (25.991 s) and the removing (0.024 s) of the disk are charged in full to each arm.
+- 2.99× is the ratio of the two medians.
+- 2.60× is what is left for each replay when the preparing (25.929 s) and the removing (0.056 s) of the disk are charged in full to each arm.
 
 455 resources were removed, and 0 left. The other live result, 2.74×, is of the
 original mode, in which every restart made its disk from the image. Neither may be read as the other, and neither holds for other work.
-Earlier version B measured 1.79× paired, 1.81× ratio of medians and 1.60× including preparation. Version G measured 3.25× paired, 3.25× ratio of medians and 2.75× including preparation.
+
+Earlier versions made the same comparison. Their figures stay as they were recorded, and none of them speaks for the version above:
+
+| Version | Run | Median of the pairs | Ratio of the medians | With the preparing |
+| - | - | -: | -: | -: |
+| B `56698dd` | `20261226T223006Z-07c382ad` | 1.79× | 1.81× | 1.60× |
+| G `ff3da42` | `20261227T144933Z-01b750c8` | 3.25× | 3.25× | 2.75× |
+| H `afd0b72` | `20261227T191222Z-6e95671b` | 2.98× | 2.97× | 2.59× |
 
 A separate one-pair content check on version G compared 2,583 files and 165,029,374 bytes before and after the benchmark, with matching per-entry hashes. Volatile paths are excluded: this is not a whole-device hash. 18/18 replays matched; 165 removed, 0 left. One pair is not a timing comparison.
 <!-- /evidence:prepared -->

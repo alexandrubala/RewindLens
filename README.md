@@ -11,7 +11,7 @@ is still charged twice. Three other events are what it takes.
 ## Judge it in 60 seconds
 
 **[Open the recorded demo](https://alexandrubala.github.io/RewindLens/)** and press *See it in 30 seconds*: one open PostgreSQL transaction, captured and carried into its forks. Then pick events yourself. The page looks up what real Virtax runs
-of version 6 and earlier recorded, each with its version. Nothing runs in it, and where nothing was recorded it says so.
+of version 7 and of earlier ones recorded, each with its version. Nothing runs in it, and where nothing was recorded it says so.
 
 Then let it find a cause on your computer. It takes about 20 seconds, Node 22.24.0 or later in the 22 line, and no installation, key or network:
 
@@ -25,6 +25,14 @@ node src/cli.ts diagnose --exact --parallel 4
 | `all 40 shorter ones … ruled out, each by 2 replays that agreed` | Nothing shorter does it, and none of that rests on a single replay |
 | `one-reference-per-order … DOES-NOT-FIX` | A repair that passes a clean test and fails on the captured state. Each cell of that table is two replays that agreed as well |
 | `not live` | It ran on **MOCK**, which builds every fork anew. Only a cluster shows captured memory |
+
+Three things are told apart everywhere here, and none of them stands in for another:
+
+| | What ran | Memory captured |
+| - | - | - |
+| **Real Virtax** 0.1.21 | The shops of this repository, `orders` and `holds` on PostgreSQL 17.12 among them. All of them are synthetic | **Yes** |
+| **Local Docker** | The same two shops, and apart from them the official WooCommerce 11.3.0 with a gate and without RewindLens | No |
+| **MOCK** | What the command above starts. No machine at all | No |
 
 `node src/cli.ts verify .forklab/diagnoses/<run>` counts the claim again from the single replays, and diagnoses a second time. With `--budget 60` the same diagnosis ends as
 `INCONCLUSIVE`, since what was not shown is not claimed. **[guides/review.md](guides/review.md)** has all of this step by step, with what to expect and what you would have to take our word for.
@@ -58,14 +66,17 @@ The four on the left are Virtax's. The comparison is what RewindLens adds, and i
 - **What vouches for the evidence:** smoke tests can be signed. Diagnoses and benchmarks have digests only, which show a change and not who made them.
 
 <!-- evidence:summary -->
-> **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** The checks of memory, disk, isolation and
-> egress passed. `checkout` went from 13 events to exactly 3, `inventory` from 12 to 4 (1-minimal), and `orders`, on a real
-> PostgreSQL, from 14 to exactly 3, where 104/104 forks had all 17 marks of the captured moment.
-> Starting again took 2.74× as long as forking when every start made its disk from the image, and 2.98× as long
-> when both arms copied a disk that was prepared once. These are two comparisons with different opponents, each of one trace on
-> one host. They are no promise for other work. All incidents are synthetic. Version `afd0b72` ran signed smoke checks,
-> the PostgreSQL diagnosis and the prepared-disk comparison. The local **MOCK** provider builds state anew, and is
-> no evidence of captured memory or of speed.
+> **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** Version 7 asks each shorter selection and each
+> test of a repair for two replays that agree, on forks of their own. With it `orders`, on a real PostgreSQL, went from 14 events to
+> exactly 3, in two whole runs with the same conclusions: 70 shorter selections ruled out by 140 replays, and 22/22 tests of repairs, controls and fresh starts confirmed by 44. 184/184 forks had all 17 marks of the captured moment.
+> `holds`, our own small model of a race that others reported against WooCommerce, went from 14 to exactly 3, and two of its five repairs
+> hold. WooCommerce itself did not run on Virtax.
+> Earlier versions, with one replay for most shorter selections, took `checkout` from 13 events to exactly 3 and `inventory` from 12 to 4 (1-minimal).
+> Version 7 made and removed 2,235 resources in seven runs, and left none.
+> **Speed, for one synthetic workload:** starting again took 2.98× as long as forking on version 7, where both arms copied a disk that was prepared once,
+> and 2.74× as long on version A, where every start made its disk from the image. These are two comparisons with different opponents,
+> each of one trace on one host. They are no promise for other work. All incidents are synthetic. The local **MOCK** provider builds state
+> anew, and is no evidence of captured memory or of speed.
 <!-- /evidence:summary -->
 
 More: [the V6 film, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v6/rewindlens-demo-v6.mp4) · [its release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6) · earlier films of [V5](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) and [V3](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
@@ -76,7 +87,7 @@ The incidents are **synthetic, deliberately constructed fixtures**, not producti
 
 <!-- evidence:runs -->
 Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in
-[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Eight versions made them,
+[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Nine versions made them,
 and **a run says nothing about a later version**, the code beside this file included:
 
 - **A**, before the guest was hardened: `2a8493e` to `f8bc151`
@@ -87,6 +98,7 @@ and **a run says nothing about a later version**, the code beside this file incl
 - **F**, bounded calls, signed evidence and the local tenant broker: `1035462`
 - **G**, corrected prepared-disk content reader: `ff3da42`
 - **H**, strict capture provenance, protected agent attestation and automatic crash recovery: `afd0b72`
+- **I**, every shorter trace, repair and control confirmed by replays that agree, and a second case on PostgreSQL: `4de835e`
 
 | Diagnosis | Version | Run | Result | Replays | Time | Cleanup |
 | - | - | - | - | -: | -: | - |
@@ -106,6 +118,10 @@ and **a run says nothing about a later version**, the code beside this file incl
 | orders | G `ff3da42` | `20261227T144657Z-b08835f0` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 153.230 s | 343 removed, 0 left |
 | orders | H `afd0b72` | `20261227T190819Z-f0bedf56` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 76.218 s | 19 removed, 0 left |
 | orders | H `afd0b72` | `20261227T190936Z-05b6e118` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 164.561 s | 343 removed, 0 left |
+| orders | I `4de835e` | `20261227T214104Z-39f6dcc8` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 76.668 s | 19 removed, 0 left |
+| orders | I `4de835e` | `20261227T214221Z-f4881733` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were ruled out, each by 2 replays that agreed, and 22/22 tests of repairs, controls and fresh starts were confirmed in the same way. 184/184 forks had all 17 marks | 200 | 210.382 s | 607 removed, 0 left |
+| orders | I `4de835e` | `20261227T214553Z-c289b856` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were ruled out, each by 2 replays that agreed, and 22/22 tests of repairs, controls and fresh starts were confirmed in the same way. 184/184 forks had all 17 marks | 200 | 208.213 s | 607 removed, 0 left |
+| holds | I `4de835e` | `20261227T214922Z-d3719b25` | 14 → 3, the global minimum for this trace: all 49 shorter selections that can happen were ruled out, each by 2 replays that agreed, and 26/26 tests of repairs, controls and fresh starts were confirmed in the same way. 152/152 forks had all 17 marks | 170 | 199.851 s | 517 removed, 0 left |
 
 | Smoke test | Version | Run | Result | Cleanup |
 | - | - | - | - | - |
@@ -122,6 +138,8 @@ and **a run says nothing about a later version**, the code beside this file incl
 | the PostgreSQL guest | G `ff3da42` | `20261227T144406Z-3b93453a` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 | node, from AWS's mirror | H `afd0b72` | `20261227T190533Z-2e5c89e7` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 | the PostgreSQL guest | H `afd0b72` | `20261227T190639Z-026c151d` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
+| the PostgreSQL guest | I `4de835e` | `20261227T213511Z-73c479ed` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
+| node, from AWS's mirror | I `4de835e` | `20261227T215328Z-6a5d4556` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 
 ### Forking against starting again
 
@@ -130,18 +148,18 @@ They differ in what a start costs, so **neither figure may be read as the other*
 
 | | Every start makes its disk from the image | Both arms copy a disk that was prepared once |
 | - | -: | -: |
-| Version, run | A `a64f117`, `20261226T144108Z-eea9dd6f` | H `afd0b72`, `20261227T191222Z-6e95671b` |
+| Version, run | A `a64f117`, `20261226T144108Z-eea9dd6f` | I `4de835e`, `20261227T215524Z-1731eb51` |
 | Replays as the diagnosis had them | 90/90 | 108/108 |
-| Median of the fork arm | 67.901 s | 18.460 s |
-| Median of the restart arm | 185.993 s | 54.803 s |
+| Median of the fork arm | 67.901 s | 18.392 s |
+| Median of the restart arm | 185.993 s | 54.912 s |
 | **Median of the ratios of the pairs** | **2.74×** | **2.98×** |
-| Ratio of the two medians | 2.74× | 2.97× |
-| With the preparing charged in full to each arm | – | 2.59× |
+| Ratio of the two medians | 2.74× | 2.99× |
+| With the preparing charged in full to each arm | – | 2.60× |
 | Pairs in which forking was faster | 5/5 | 6/6 |
 | Cleanup | 282 removed, 0 left | 455 removed, 0 left |
 
-Preparing the disk took 25.991 s, and removing it 0.024 s. Both are in the time of neither arm, and charged in full to each in the
-line that says so: 2.536 s for a replay by a fork, and 6.573 s by a restart.
+Preparing the disk took 25.929 s, and removing it 0.056 s. Both are in the time of neither arm, and charged in full to each in the
+line that says so: 2.526 s for a replay by a fork, and 6.557 s by a restart.
 
 All attempts, those without an answer included:
 
@@ -158,6 +176,7 @@ All attempts, those without an answer included:
 | `20261227T143454Z-1b3e6ae8` | G `ff3da42` | 10,000 entries, 1 pair, 2 at once, disk prepared once, and copied for both arms | 18/18 replays matched. One pair, so nothing is compared | 165 removed, 0 left |
 | `20261227T144933Z-01b750c8` | G `ff3da42` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 16.692 s and 54.247 s; fork faster in 6/6 pairs | 455 removed, 0 left |
 | `20261227T191222Z-6e95671b` | H `afd0b72` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 18.460 s and 54.803 s; fork faster in 6/6 pairs | 455 removed, 0 left |
+| `20261227T215524Z-1731eb51` | I `4de835e` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 18.392 s and 54.912 s; fork faster in 6/6 pairs | 455 removed, 0 left |
 <!-- /evidence:runs -->
 
 Each run asked the cluster again at its end for what carries its label, and found nothing. For the runs up to `a64f117` this was read back by hand as well. All of it was test resources of these runs.
@@ -372,7 +391,7 @@ And what no claim covers:
 - **Agreement is no probability.** Two equal replays show that no disagreement was seen in two. A trace that fails once in a
   thousand times would most likely pass for clean. `--confirmations` asks for up to five, which finds more and proves no more.
   Replays that no claim rests on, such as a step of the reduction that led nowhere, are made once.
-- **Reports from before that say less.** Up to version 6, and so in every live run recorded above, one replay was enough for a
+- **Reports from before that say less.** Up to version 6, and so in every live diagnosis above that is not of version 7 (I), one replay was enough for a
   shorter trace and for each test of a repair, and one that fails now and then could have passed for clean. Such a report has no `confidence` in its
   settings. `verify` repeats it by the rules it was made with, and comes to its digest.
 - **It rests on the declared dependencies.** One that is missing shows up as `invalid`. One too many hides traces that
@@ -505,7 +524,7 @@ vases are sold.
 
 > **What follows is what local containers of the same machine image show.** PostgreSQL is real there, and no memory is captured:
 > every branch is a new container led to the same state. The report says so, and calls itself not live. On Virtax, with
-> memory captured, [earlier and current versions of this code](guides/postgres-guest.md) came to the same result, including `afd0b72`,
+> memory captured, [version 7 and versions before it](guides/postgres-guest.md) came to the same three events and the same verdicts, the last time as `4de835e`
 > on 27 December 2026.
 
 ```bash
@@ -544,9 +563,11 @@ node src/cli.ts diagnose --incident holds --provider container --exact --paralle
 14 events become 3, and each of the 49 shorter traces that can happen is ruled out twice. Two of five repairs hold. *Wait a little longer* does not, since a
 gate stays shut for as long as it takes. *Take the units off at the checkout* passes a clean test and fails for the order that is under way.
 
+On real Virtax, with memory captured, version 7 came to [the same three events and the same five verdicts](guides/postgres-guest.md).
+
 **It is a model, and says nothing about WooCommerce.** Whether WooCommerce itself does what is modelled was checked apart from it, without RewindLens: with the official 11.3.0
 in local containers and a gate at either side of the status, the second customer got the last unit in 6 of 6 rounds, and in 0 of 6 with the
-gate a step earlier. [guides/woocommerce-70974.md](guides/woocommerce-70974.md) has both, and what neither shows. **Neither has run on Virtax.**
+gate a step earlier. [guides/woocommerce-70974.md](guides/woocommerce-70974.md) has both, and what neither shows. **The model has run on Virtax. WooCommerce has not.**
 
 - [guides/adapters.md](guides/adapters.md): how to connect **your own HTTP service on PostgreSQL**. It takes a configuration, gates
   where work can come between, and no change to the engine. It says too what it cannot do.
@@ -1087,7 +1108,8 @@ candidates/                        repairs
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
 | **Additional live V5 checks** | Signed smoke and diagnosis, read-only reconciliation, prepared-disk content comparison on `ff3da42`; controlled crash recovery on `1035462` removed all seven resources, with a concurrent recovery refused while the lease was held. Independent inventory checks showed zero remaining machines, points, disks and networks. |
 | **Additional live V6 checks** | On `afd0b72`, the strict capture policy and process-identity checks ran throughout both smoke tests, PostgreSQL reproduction and diagnosis, and the prepared-disk benchmark. A controlled `kill -9` left seven journal-owned resources and one frozen disk managed by Virtax; the reaper dry-run removed nothing, the explicit removal closed the journal, the frozen disk disappeared with its point, and independent lists were empty. The repeat was a no-op. Late arrivals and a second journal copy were tested on the simulated cluster, not a live multi-host deployment. |
-| **Not yet verified live** | Everything new in version 7: the strict rule for shorter traces, repairs and controls, `--confirmations`, and the incident `holds`. Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
+| **Additional live V7 checks** | On `4de835e`: two signed smoke tests, one for each image; the captured moment of `orders` clean twice and the failure from it twice; `orders` diagnosed twice and `holds` once by the strict rule, for shorter traces, repairs, controls and fresh starts; and the prepared-disk benchmark. After each of the seven runs the cluster was asked for machines, points, disks and networks from outside RewindLens, and had none left |
+| **Not yet verified live** | `--confirmations` above 2, and a strict run that ends as inconclusive because two replays disagree: both are tested here only. WooCommerce, which never ran on Virtax. Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The checkout and inventory diagnoses and the cold comparison are of earlier versions, and were not made again with version 6 or 7. |
 
 ## Limitations
 
@@ -1100,7 +1122,7 @@ candidates/                        repairs
   in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are three users of the machine, and
   [SECURITY.md](SECURITY.md) says what that keeps out and what not.
 - **`fixes` means that four rehearsals passed,** and nothing about a fifth. With `--exact` each of them took at least two replays that agreed,
-  which is no probability. Without it, and in every live run recorded above, each was one replay.
+  which is no probability. Without it, and in every live diagnosis above from before version 7, each was one replay.
 - **A cluster is for the incidents of this repository.** Your own data, application or image runs with mock or in containers here. To put one on a
   cluster takes a change to [`src/live/approved.ts`](src/live/approved.ts) by somebody who has read all of it.
 - **A cluster may not say which image it booted.** The one these runs were made on never named a digest. So an image has to be
@@ -1125,9 +1147,8 @@ candidates/                        repairs
 
 ## Branches and licence
 
-What is on this branch is not on `main` before it is reviewed and merged. On 27 December 2026 `main` was at `d755fa8`. That is
-older than the versions B, C and D above, and has neither [SECURITY.md](SECURITY.md) nor the checks on GitHub. The judge demo that
-is online is from before this branch as well.
+What is on a branch is not on `main` before it is reviewed and merged, and the judge demo that is online is the one in `docs/` on
+`main`. The demo says on the page which version of the code each of its figures is from.
 
 **No licence has been chosen.** All rights are reserved, and `package.json` says `UNLICENSED`. That the code can be read here
 gives nobody the right to use, change or distribute it, beyond what GitHub's terms allow everybody on GitHub. What it depends

@@ -34,8 +34,11 @@ export const VERSIONS = {
   F: { commits: "1035462", what: "bounded calls, signed evidence and the local tenant broker" },
   G: { commits: "ff3da42", what: "corrected prepared-disk content reader" },
   H: { commits: "afd0b72", what: "strict capture provenance, protected agent attestation and automatic crash recovery" },
+  I: { commits: "4de835e", what: "every shorter trace, repair and control confirmed by replays that agree, and a second case on PostgreSQL" },
 } as const;
 export type Version = keyof typeof VERSIONS;
+/** The numbers under which the later ones were published. The letters before them had none of their own. */
+export const RELEASES: Readonly<Partial<Record<Version, number>>> = { E: 4, F: 5, G: 5, H: 6, I: 7 };
 
 export interface CitedRun {
   /** The folder of its report under .forklab/evidence. */
@@ -92,6 +95,14 @@ export const RUNS: readonly CitedRun[] = [
   { name: "live-v6-afd0b72-reproduce", version: "H", commit: "afd0b72", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "c74ee93acf1922c7a20a72dcb9e3e09109986db0f215695d7f86117d388b6c5e", wholeDigest: "941f3930a9920439a132a13611efa20d58f56e32d3ae7123105544878ad0833f" },
   { name: "live-v6-afd0b72-orders", version: "H", commit: "afd0b72", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "ab3420173b5384b58451209e175d5a9ed9805a12a27c47da7e6e86695c6d5235", wholeDigest: "309fa6a644ef9b72fa8d58c8f0b0158ce34b56d32d5773465472f8311c9b9239" },
   { name: "live-v6-afd0b72-prepared-benchmark", version: "H", commit: "afd0b72", file: "benchmark.json", image: "node, from AWS's mirror", digest: "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4", wholeDigest: "11ae456c3a97e90174eb5e03be93083dca9514db116c9c799608f1d0b00cdf10" },
+  { name: "live-v7-4de835e-smoke", version: "I", commit: "4de835e", file: "smoke.json", image: "the PostgreSQL guest", digest: "5b29f11a6c7160d724379adb5746925c36a46ba7fe132120fa1d79eeea1865a8", wholeDigest: "3695a02fc205360fc37d10f2915a4c5dde25e30f6b246d3f1d9acad65d2120c1" },
+  { name: "live-v7-4de835e-reproduce", version: "I", commit: "4de835e", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "c74ee93acf1922c7a20a72dcb9e3e09109986db0f215695d7f86117d388b6c5e", wholeDigest: "32c1e7c6a243d29612ae0b89a4c6a643a1fcf3b9e2b3c073263062abfc52c7a8" },
+  // Twice the same conclusions, down to their digest. Only the digest of the whole report tells the two runs apart.
+  { name: "live-v7-4de835e-orders-1", version: "I", commit: "4de835e", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43", wholeDigest: "b2d1b432e426f579b575ba1ac0205f8ca5c3ae1f6494e59c3b7f7fca2ab313ab" },
+  { name: "live-v7-4de835e-orders-2", version: "I", commit: "4de835e", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43", wholeDigest: "f515293fe3c9f2e0a5d912b0cd6bfcadadebf431d698320951dc712caa26dea7" },
+  { name: "live-v7-4de835e-holds", version: "I", commit: "4de835e", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "97ca416d409312975219198404d33da5383550b2899401d049818d00b9154d84", wholeDigest: "01332ece44395baff6056441ecda051428e6d5fadfe0e6fc40323f2823c943d0" },
+  { name: "live-v7-4de835e-node-smoke", version: "I", commit: "4de835e", file: "smoke.json", image: "node, from AWS's mirror", digest: "7d54567c2a1720d47ddd7eab12e125712752c83f1aa0c856acdbbec0419e921e", wholeDigest: "a3e877728705edd3c98c5147de169718ed800e093c469320d4868c5e24075069" },
+  { name: "live-v7-4de835e-prepared-benchmark", version: "I", commit: "4de835e", file: "benchmark.json", image: "node, from AWS's mirror", digest: "22c8fd90bc4302d6c44bc2a265075f9baa29300aa36703e71fc59da7b65aa177", wholeDigest: "bd6b5ffbae625a5072e790438c53473783856205319c02dc3814ee274e955c4a" },
 ];
 
 const number = (value: unknown): number => {
@@ -126,13 +137,14 @@ function diagnosisOf(report: DiagnosisReport) {
   need(search?.witness != null, "a diagnosis has no witness");
   const carried = carriedOn(report);
   const { confidence, confirmRuns } = body.settings;
-  need(confidence === undefined || (confidence === "strict" && recount(report).unfounded.length === 0), "a diagnosis claims what its replays do not show");
+  const counted = confidence === undefined ? null : recount(report);
+  need(counted === null || (confidence === "strict" && counted.rehearsals !== null && counted.unfounded.length === 0), "a diagnosis claims what its replays do not show");
   return {
     kind: "diagnosis" as const, runId: runId(run.id), startedAt: instant(run.startedAt), durationMs: whole(run.durationMs),
     incident: incident(body.incident.id), outcome: oneOf(["diagnosed", "inconclusive"])(body.outcome), claim: oneOf(["global-minimum", "1-minimal", "reproduces"])(body.claim),
     events: body.trace.events.length, witness: search.witness.length, shorterReplayed: search.exact === null ? null : whole(search.exact.lengths?.reduce((sum, { ruledOut }) => sum + ruledOut, 0) ?? search.exact.evaluated),
-    // Only where every shorter selection had to be confirmed. The runs before had one replay for each, and say nothing here.
-    ...(confidence === undefined ? {} : { confirmations: whole(confirmRuns) }),
+    // Only where every shorter selection and every test of a repair had to be confirmed. The runs before had one replay for each, and say nothing here.
+    ...(counted === null ? {} : { confirmations: whole(confirmRuns), shorterReplays: whole(counted.shorter.replays), rehearsals: { asked: whole(counted.rehearsals!.asked), shown: whole(counted.rehearsals!.shown), replays: whole(counted.rehearsals!.replays) } }),
     budget: whole(body.settings.maxRuns), parallel: whole(run.maxParallel), replays: evidence.counterfactuals.length,
     byVerdict: { clean: evidence.counterfactuals.filter((row) => row.verdict === "clean").length, reproduces: evidence.counterfactuals.filter((row) => row.verdict === "reproduces").length },
     repairs: body.interventions.map((each) => verdict(each.verdict)),
@@ -233,7 +245,7 @@ export function needRead(name: string, report: Report): void {
 
 /** Versions C and D ran in the published image, which is the one that was scanned. */
 export function needGuest(version: Version, report: Report, image?: CitedRun["image"]): void {
-  if (version !== "C" && version !== "D" && !(["E", "F", "G", "H"].includes(version) && image === "the PostgreSQL guest")) return;
+  if (version !== "C" && version !== "D" && !(["E", "F", "G", "H", "I"].includes(version) && image === "the PostgreSQL guest")) return;
   need(((report as SmokeEvidence).body.image ?? (report as DiagnosisReport).run.image?.reference) === GUEST, `a run of version ${version} was in another image`);
 }
 

@@ -4,20 +4,24 @@ The incident `orders` needs PostgreSQL beside Node in its machines. This is how 
 to use it, and the order in which to show it there.
 
 <!-- evidence:guest -->
-**Version H (`afd0b72`) ran on Virtax on 27 December 2026**, in the published image for x86-64:
+**Version I (`4de835e`) ran on Virtax on 27 December 2026**, in the published image for x86-64:
 
 ```text
 ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5
 ```
 
-Its smoke test passed (`20261227T190639Z-026c151d`), `reproduce` found the captured moment clean and the failure from it, each 2 times
-(`20261227T190819Z-f0bedf56`), and `orders` was diagnosed (`20261227T190936Z-05b6e118`): 14 events to exactly 3, with all 70 shorter
-selections that can happen replayed. 104/104 forks had all 17 marks of the captured moment. 112 replays, 343 resources removed, 0 left.
+Its smoke test passed (`20261227T213511Z-73c479ed`), `reproduce` found the captured moment clean and the failure from it, each 2 times
+(`20261227T214104Z-39f6dcc8`), and `orders` was diagnosed twice (`20261227T214221Z-f4881733`, `20261227T214553Z-c289b856`), with the same conclusions down to their digest: 14 events to exactly 3, with
+all 70 shorter selections ruled out by 140 replays, and 22/22 tests of repairs, controls and fresh starts confirmed by 44. In each run 184/184 forks had all 17 marks of the captured moment, and 607 resources were removed, 0 left.
+
+The second shop, `holds`, ran once (`20261227T214922Z-d3719b25`): 14 events to exactly 3, with all 49 shorter selections ruled out by 98 replays, and 26/26 tests of repairs, controls and fresh starts confirmed by 52. 152/152 forks had all 17 marks. 170 replays, 517 resources removed, 0 left.
+It is a model of our own. [What it has to do with WooCommerce](woocommerce-70974.md), and what it does not, is said there.
 
 **Trivy 0.77.0 knew of nothing in that image on 2026-12-26**, in 45 packages of Alpine and 15 of npm. That is no proof that it has no holes.
 
-Versions C (`b1ebe39`, `20261226T231155Z-2dbeb6c3`) and A (`f8bc151`, `20261226T221213Z-dd7c11ed`) had come to the same conclusions before, each with an
-agent of its own. Nothing else in the conclusions of the three differs, and so nothing else in what their digests cover.
+Versions H (`afd0b72`, `20261227T190936Z-05b6e118`), C (`b1ebe39`, `20261226T231155Z-2dbeb6c3`) and A (`f8bc151`, `20261226T221213Z-dd7c11ed`) had come to the same conclusions about `orders` before, each
+with an agent of its own. They replayed most of the shorter selections, and each test of a repair, **once**. Their digests are others, since a digest
+covers that, the budget and the agent too. The build compares all the rest of what it covers, and stops when any of it differs.
 
 The data is synthetic and the PostgreSQL is real. It was no incident in production. The agent comes in with the machine's command,
 so a change to it needs no other image. What a version has not run on a cluster is not shown there by an earlier one.
@@ -156,7 +160,8 @@ What to look for in the report:
 
 - `Continuity   n of n forks began with all 17 marks of the source's processes, connections and open transaction`. It is this
   line that containers cannot give. If a single fork lacks one, the outcome is inconclusive.
-- `Witness      3 events`, `p06 p08 p11`, and the four repairs: fixes, does not fix, does not fix, regression.
+- `Witness      3 events`, `p06 p08 p11`, and the four repairs: fixes, does not fix, does not fix, regression. For `--incident holds` it is
+  `h05 h07 h11`, and of five repairs two fix, two do not, and one breaks ordinary business.
 - `Fresh start  invalid. p11 cannot happen`: a database started anew has nobody waiting at the gate.
 - `Cleanup      … 0 left`, and nothing with the run's label in `vx machine list`.
 
