@@ -20,7 +20,7 @@ describe("a prepared disk with PostgreSQL on it, SIMULATED", { skip: withoutPost
       jobOf: (input) => (JSON.parse(input) as { job: Job }).job,
       pretends: "to be the process, with its connections and transactions",
     });
-    const source = new PristineDisk({ lab: { client, cluster: "vendor-fake", image: "registry.example/guest", adapter, runId: "prepared-1", waitMs: 60_000, retryMs: 5000 }, provenDigest: null });
+    const source = new PristineDisk({ lab: { client, cluster: "vendor-fake", image: "registry.example/guest", adapter, runId: "prepared-1", waitMs: 60_000, retryMs: 5000 } });
     const { body, evidence } = await preparedBenchmark({ source, incident, trace, workloads: [null], pairs: 1, parallel: 4, maxMs: 600_000, execTimeoutMs: 60_000, emit: () => {} });
     assert.deepEqual([body.outcome, body.equivalent, body.problems, body.provider.live], ["measured", true, [], false]);
     assert.deepEqual(evidence.resources.map(({ arm, machinesBooted, copiesOfPreparedDisk, disksFromImage }) => [arm, machinesBooted, copiesOfPreparedDisk, disksFromImage]), [

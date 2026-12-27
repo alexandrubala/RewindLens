@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { UsageError } from "../../src/core/usage-error.ts";
 import { acceptProof, PROOF_LASTS_MS, sameBuild } from "../../src/live/proof.ts";
-import { sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
+import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
+import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { inventory, simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
-const IMAGE = "docker.io/library/node:22-alpine";
+const IMAGE = DEFAULT_IMAGE;
 
 async function simulated(t: TestContext): Promise<SmokeBody> {
   const { body } = await smokeOn(await simulatedCluster(t));
@@ -48,6 +49,7 @@ test("evidence vouches only when it is whole, passed, recent, and made here by t
     ["other code", sealSmoke({ ...body, client: { ...body.client, codeSha256: "0" } }), /has changed since/],
     ["yesterday's test", good, /more than 24 hours old/, { now: new Date(finished + PROOF_LASTS_MS + 1) }],
     ["tomorrow's test", good, /in the future/, { now: new Date(finished - 3_600_000) }],
+    ["a tag of which the cluster did not say what it stood for", sealSmoke({ ...body, image: "docker.io/library/node:22", imageDigest: null }), /did not say what docker\.io\/library\/node:22 stood for/, { image: "docker.io/library/node:22" }],
     ["no date", sealSmoke({ ...body, run: { ...body.run, finishedAt: "soon" } }), /more than 24 hours old/],
   ];
   for (const [what, evidence, reason, changes] of refused) {
@@ -57,10 +59,19 @@ test("evidence vouches only when it is whole, passed, recent, and made here by t
   assert.throws(() => sameBuild(proof, "newer-build"), /now runs newer-build/);
 });
 
+test("a smoke test whose image could be another one tomorrow says so itself", async (t) => {
+  const body = await simulated(t);
+  assert.doesNotMatch(formatSmoke(sealSmoke(body)), /vouches for no other run/);
+  assert.match(formatSmoke(sealSmoke({ ...body, image: "docker.io/library/node:22", imageDigest: null })), /vouches for no other run: a tag can be moved/);
+  // A cluster that names the digest is as good as a reference that does.
+  const named = sealSmoke(madeUpLive({ ...body, image: "docker.io/library/node:22", imageDigest: `sha256:${"a".repeat(64)}` }));
+  assert.equal(acceptProof(named, wanted(body, { image: "docker.io/library/node:22" })).digest, named.digest);
+});
+
 test("a configured client is no proof of memory, and a proof does not make a fake live", async (t) => {
   const { client } = await simulatedCluster(t);
   const info = (cluster: "real" | "vendor-fake", memoryProven?: boolean) => {
-    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, ...(memoryProven === undefined ? {} : { memoryProven }) }).info;
+    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
     return { live, capturesMemory };
   };
   assert.deepEqual(info("real"), { live: true, capturesMemory: false });

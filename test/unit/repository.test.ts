@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { OLDEST_NODE, runtimeProblem } from "../../src/core/runtime.ts";
+import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { ROOT } from "../support/index.ts";
 
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
@@ -63,4 +64,13 @@ test("the scripts are checked with the code, and the tests on PostgreSQL cannot 
   assert.deepEqual(folders, ["browser", "integration", "postgres", "unit"]);
   assert.equal(manifest.scripts["test:local"], `node --test "test/{unit,integration,browser}/*.test.ts"`);
   assert.equal(manifest.scripts.test, `node --test "test/**/*.test.ts"`);
+});
+
+test("the image that is used unless another is given is the one the guest is built from, by its digest", async () => {
+  const pinned = /^FROM (\S+?)(?::[\w.-]+)?@(sha256:[0-9a-f]{64}) AS node$/m.exec(read("guest/postgres/Dockerfile"))!;
+  assert.equal(DEFAULT_IMAGE, `${pinned[1]}@${pinned[2]}`);
+  // Every command to copy names an image that cannot become another one.
+  for (const path of ["README.md", "guides/postgres-guest.md", "guides/prepared-disk-benchmark.md"]) {
+    for (const [, image] of read(path).matchAll(/^node src\/cli\.ts .*--image (\S+)/gm)) assert.match(image!, /@sha256:[0-9a-f]{64}$|^<image@digest>$/, path);
+  }
 });

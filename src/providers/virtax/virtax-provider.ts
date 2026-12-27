@@ -11,7 +11,7 @@ const WORKSPACE = "/forklab";
 export interface VirtaxProviderOptions extends VirtaxRunOptions {
   /** `vendor-fake` is the in-memory control plane of `virtax/testing`. It is never reported as live. */
   readonly cluster: "real" | "vendor-fake";
-  /** An OCI image with Node 22 in it, such as `docker.io/library/node:22-alpine`. */
+  /** An OCI image with Node 22 in it, by its digest unless the cluster names one for a tag. */
   readonly image: string;
   /** True only after the live smoke test has been checked for this cluster. A configured client is no such proof. */
   readonly memoryProven?: boolean;
@@ -36,6 +36,7 @@ export class VirtaxProvider implements ForkProvider {
 
   constructor(options: VirtaxProviderOptions) {
     const real = options.cluster === "real";
+    if (options.memoryProven === true && options.provenDigest === undefined) throw new Error("a proof of memory holds for the image it was made with, and none is named");
     this.info = {
       kind: "virtax",
       label: real ? "Virtax cluster" : "NOT LIVE: Virtax SDK on the vendor's fake control plane, no microVMs",

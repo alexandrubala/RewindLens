@@ -1,0 +1,94 @@
+// What `VirtaxRun` makes on a cluster, and from which image. The cluster is the vendor's fake, and nothing here is live.
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { Client } from "virtax";
+import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
+import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
+import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
+import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
+import { altered } from "../support/simulated-applications.ts";
+import { inventory, simulatedCluster } from "../support/simulated-cluster.ts";
+
+const COMMAND = ["node", "-e", ""];
+const [A, B] = [`sha256:${"a".repeat(64)}`, `sha256:${"b".repeat(64)}`];
+const TAG = "registry.example/guest:22";
+const PINNED = `registry.example/guest@${A}`;
+
+/** A cluster that counts the networks it is asked for, and says what an image stands for. */
+async function cluster(t: TestContext, { digest, refuse = 0 }: { digest?: string; refuse?: number } = {}) {
+  const { client } = await simulatedCluster(t);
+  let asked = 0;
+  const network = altered(client.network, {
+    create: async (described: object) => {
+      asked++;
+      // Long enough for a second boot to come by while the first is still waiting.
+      await new Promise((done) => setTimeout(done, 20));
+      if (asked <= refuse) throw new Error("no address is left");
+      return await client.network.create(described);
+    },
+  });
+  const image = digest === undefined ? client.image : altered(client.image, { oci: async (from: `dsk_${string}`, options: object) => ({ ...(await client.image.oci(from, options)), digest }) });
+  const watched = altered(client, { network, image }) as Client;
+  return { client: watched, asked: () => asked, run: (options: Partial<VirtaxRunOptions> = {}) => new VirtaxRun({ client: watched, runId: "run-1", waitMs: 5000, retryMs: 500, ...options }) };
+}
+const kinds = async (client: Client) => (await inventory(client)).map((id) => String(id).slice(0, 3)).sort();
+
+test("machines that boot at the same time share one network, and all of it is removed", async (t) => {
+  const { client, asked, run } = await cluster(t);
+  const made = run();
+  const machines = await Promise.all(["one", "two", "three"].map((name) => made.boot(name, DEFAULT_IMAGE, COMMAND)));
+  assert.equal(asked(), 1);
+  assert.equal((await client.network.list()).length, 1);
+  assert.equal(new Set(machines.map(({ id }) => id)).size, 3);
+  const { left, removed } = await made.cleanup();
+  assert.deepEqual([left, removed.length, await inventory(client)], [[], 7, []]);
+});
+
+test("a network that could not be made fails the boots that waited for it, and the next one asks again", async (t) => {
+  const { client, asked, run } = await cluster(t, { refuse: 1 });
+  const made = run();
+  const both = await Promise.allSettled([made.boot("one", DEFAULT_IMAGE, COMMAND), made.boot("two", DEFAULT_IMAGE, COMMAND)]);
+  assert.deepEqual([both.map(({ status }) => status), asked()], [["rejected", "rejected"], 1]);
+  await made.boot("three", DEFAULT_IMAGE, COMMAND);
+  assert.equal(asked(), 2);
+  await made.cleanup();
+  assert.deepEqual(await inventory(client), []);
+});
+
+for (const [what, image, now, provenDigest, why] of [
+  ["a tag that was moved", TAG, B, A, /registry\.example\/guest:22 now stands for sha256:b+, and the smoke test passed on sha256:a+/],
+  ["a digest of which the cluster says that it is another image", PINNED, B, null, /now stands for sha256:b+/],
+  ["a proven digest that is not the one in the reference, with a cluster that says nothing", PINNED, undefined, B, /passed on sha256:b+/],
+  ["a tag of which the smoke test did not learn what it was", TAG, A, null, /did not say what registry\.example\/guest:22 stood for in the smoke test/],
+  ["a tag of which the cluster does not say what it is now", TAG, undefined, A, /does not say what registry\.example\/guest:22 stands for now/],
+] as [string, string, string | undefined, string | null, RegExp][]) {
+  test(`no machine is made from ${what}`, async (t) => {
+    const { client, run } = await cluster(t, now === undefined ? {} : { digest: now });
+    const made = run({ provenDigest });
+    await assert.rejects(made.boot("source", image, COMMAND), why);
+    assert.deepEqual(await client.machine.list(), []);
+    assert.deepEqual((await made.cleanup()).left, []);
+    assert.deepEqual(await kinds(client), []);
+  });
+}
+
+for (const [what, image, now, provenDigest] of [
+  ["a tag that still stands for what was proven", TAG, A, A],
+  ["a reference by its digest, with a cluster that says nothing, as in the recorded live runs", PINNED, undefined, null],
+  ["a reference by the digest of a list of images, for which the cluster names the same one of them both times", PINNED, B, B],
+] as [string, string, string | undefined, string | null][]) {
+  test(`a machine boots from ${what}`, async (t) => {
+    const { client, run } = await cluster(t, now === undefined ? {} : { digest: now });
+    const made = run({ provenDigest });
+    await made.boot("source", image, COMMAND);
+    assert.equal((await client.machine.list()).length, 1);
+    await made.cleanup();
+  });
+}
+
+test("nothing calls its memory proven without the image it was proven with", async (t) => {
+  const { client } = await cluster(t);
+  for (const Made of [VirtaxLab, VirtaxProvider]) {
+    assert.throws(() => new Made({ client, image: DEFAULT_IMAGE, runId: "r", cluster: "real", memoryProven: true }), /holds for the image it was made with/);
+  }
+});

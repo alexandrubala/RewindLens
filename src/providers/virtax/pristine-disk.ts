@@ -3,6 +3,7 @@ import type { LabSource } from "../../benchmark/benchmark.ts";
 import type { PreparedDisk, PreparedSource } from "../../benchmark/prepared.ts";
 import type { CleanupReceipt, ProviderInfo } from "../provider.ts";
 import { patiently } from "./patiently.ts";
+import { assertProven } from "./proven-image.ts";
 import { VirtaxLab, type VirtaxLabOptions } from "./virtax-lab.ts";
 import { messageOf, RUN_LABEL, VirtaxRun, type Observer, type Resource } from "./virtax-run.ts";
 
@@ -14,8 +15,6 @@ export const pristineRunId = (runId: string): string => `${runId}-pristine`;
 export interface PristineDiskOptions {
   /** As for the labs of any other benchmark. */
   readonly lab: VirtaxLabOptions;
-  /** What the smoke test's image stood for when it passed, or null where the cluster did not say. */
-  readonly provenDigest: string | null;
   /** Told of the prepared disk as soon as it has an id. Its label is not that of the other things. */
   readonly created?: (resource: Resource) => void;
 }
@@ -48,15 +47,13 @@ export class PristineDisk implements PreparedSource {
   /** The only place that asks for the image. */
   async prepare(): Promise<PreparedDisk> {
     if (this.#disk !== undefined) throw new Error("the disk has been prepared already");
-    const { lab, provenDigest, created } = this.#options;
+    const { lab, created } = this.#options;
     lab.signal?.throwIfAborted();
     const disk = await this.#client.disk.fromImage(lab.image, { name: NAME, labels: { [RUN_LABEL]: this.#runId } });
     created?.({ type: "disk", id: disk.id, name: NAME });
     const { reference = null, digest = null } = await this.#untilReady(disk.id);
     lab.observe?.image?.({ reference, digest });
-    if (provenDigest !== null && digest !== null && digest !== provenDigest) {
-      throw new Error(`${lab.image} now stands for ${digest}, and the smoke test passed on ${provenDigest}. Run the smoke test again`);
-    }
+    if (lab.provenDigest !== undefined) assertProven(lab.image, digest, lab.provenDigest);
     const { size } = await this.#client.disk.get(disk.id);
     return (this.#disk = { id: disk.id, name: NAME, label: `${RUN_LABEL}=${this.#runId}`, reference, digest, sizeBytes: Number(size) });
   }
@@ -135,7 +132,8 @@ export class PristineDisk implements PreparedSource {
       const image = await real.image.oci(from as PreparedDiskId, options);
       if (image.disk === disk.id) throw new Error("a machine was about to be given the prepared disk itself");
       if (disk.digest !== null && image.digest !== undefined && image.digest !== disk.digest) throw new Error(`a copy of the prepared disk stands for ${image.digest}, and the disk for ${disk.digest}`);
-      return image;
+      // What a copy holds was compared when the disk was made. A cluster may name the digest there and not here.
+      return disk.digest === null ? image : { ...image, digest: disk.digest };
     };
     return withChanges(real, { disk: withChanges(real.disk, { fromImage }), image: withChanges(real.image, { oci: oci as Client["image"]["oci"] }) });
   }

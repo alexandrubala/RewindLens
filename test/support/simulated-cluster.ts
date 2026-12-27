@@ -8,6 +8,7 @@ import { connect, VirtaxError, type Client } from "virtax";
 import { control, type Control, type FakeEntry, type FakeExec, type FakeRan } from "virtax/testing";
 import { eventStream, type ForkLabEvent } from "../../src/experiment/events.ts";
 import { identify } from "../../src/live/connection.ts";
+import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { runSmoke, type SmokeBody, type SmokeOptions } from "../../src/live/smoke.ts";
 
 /** Ways for the simulated cluster to be wrong, each of which the smoke test has to find out. */
@@ -156,7 +157,7 @@ export async function smokeOn(
   const info = { kind: "virtax", label: "SIMULATED", live: false, capturesMemory: false } as const;
   const body = await runSmoke({
     connection: await identify(client, "0".repeat(64)),
-    image: "docker.io/library/node:22-alpine",
+    image: DEFAULT_IMAGE,
     emit: eventStream({ runId, provider: info }, [(event) => events.push(event)]),
     waitMs: 10_000,
     retryMs: 5_000,

@@ -9,10 +9,11 @@ import { pathToFileURL } from "node:url";
 import { connect, VirtaxError, type Client, type Machine } from "virtax";
 import { control, type Control } from "virtax/testing";
 import { REPLAY_COMMAND, type Job } from "../../src/causal/lab.ts";
+import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxLab, type VirtaxLabOptions } from "../../src/providers/virtax/virtax-lab.ts";
 import { ROOT } from "./index.ts";
 
-export const IMAGE = "docker.io/library/node:22-alpine";
+export const IMAGE = DEFAULT_IMAGE;
 
 interface Identity {
   readonly instance: string;

@@ -72,7 +72,7 @@ describe("refused, with nothing made", { concurrency: 4 }, () => {
     await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256: settingsFrom(env).apiSha256 } })));
     const { code, output } = await rewindlens(["diagnose", "--incident", "orders", "--provider", "virtax", "--image", "registry.example/guest", "--proof", proof], env);
     assert.equal(code, 2, output);
-    assert.match(output, /it was made with the image docker\.io\/library\/node:22-alpine/);
+    assert.match(output, /it was made with the image public\.ecr\.aws\/docker\/library\/node@sha256:83d923b3/);
     assert.doesNotMatch(output, /not-a-key/);
   });
 });

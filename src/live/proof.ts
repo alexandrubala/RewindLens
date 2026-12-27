@@ -1,5 +1,6 @@
 import { digestOf } from "../core/canonical.ts";
 import { UsageError } from "../core/usage-error.ts";
+import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import { sdkVersion } from "./connection.ts";
 import { CODE_SHA256, outcomeOf, type SmokeEvidence } from "./smoke.ts";
 
@@ -36,6 +37,7 @@ export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
   if (body.outcome !== "passed" || outcomeOf(body) !== "passed") return refuse("the smoke test did not pass");
   if (body.client.apiSha256 !== wanted.apiSha256) return refuse("it was made through another VIRTAX_API");
   if (body.image !== wanted.image) return refuse(`it was made with the image ${body.image}`);
+  if (body.imageDigest === null && pinnedIn(body.image) === null) return refuse(`the cluster did not say what ${body.image} stood for, and ${NOT_PINNED}`);
   if (body.client.sdk !== sdkVersion) return refuse(`it was made with version ${body.client.sdk} of the SDK`);
   if (body.client.codeSha256 !== CODE_SHA256) return refuse("the code that captures and forks has changed since");
   const age = wanted.now.getTime() - Date.parse(body.run.finishedAt);
@@ -44,7 +46,7 @@ export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
   return { runId: body.run.id, digest, finishedAt: body.run.finishedAt, build: body.cluster.build };
 }
 
-/** What the image of an accepted smoke test stood for, or null where the cluster did not say. A tag can have moved since. */
+/** What the image of an accepted smoke test stood for, or null where the cluster did not say. Every machine of the run is held to it. */
 export const provenDigest = (accepted: unknown): string | null => (accepted as SmokeEvidence).body.imageDigest;
 
 /** The last thing to compare, once the cluster has said what it runs. */

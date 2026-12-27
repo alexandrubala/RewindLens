@@ -6,6 +6,7 @@ import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import type { Emit } from "../experiment/events.ts";
 import type { CleanupReceipt } from "../providers/provider.ts";
+import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
 import { sdkVersion, type Connection } from "./connection.ts";
 
@@ -20,7 +21,7 @@ const OUTSIDE = { host: "1.1.1.1", port: 443 };
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  ["src/providers/virtax/virtax-run.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  ["src/providers/virtax/virtax-run.ts", "src/providers/virtax/proven-image.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -309,6 +310,7 @@ export function formatSmoke({ body, digest }: SmokeEvidence): string {
   for (const { type, id, name } of body.resources) out.push(`  ${type.padEnd(7)}  ${id}  ${name}`);
   out.push("", `Cleanup    ${body.cleanup.removed.length} removed, ${body.cleanup.left.length} left`);
   if (body.error !== null) out.push(`Error      ${body.error}`);
+  if (body.imageDigest === null && pinnedIn(body.image) === null) out.push(`Note       This vouches for no other run: ${NOT_PINNED}`);
   out.push(`Outcome    ${body.outcome.toUpperCase()}`, `Digest     ${digest}`);
   return asLines(out);
 }

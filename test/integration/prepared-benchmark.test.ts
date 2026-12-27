@@ -57,8 +57,7 @@ async function prepared(t: TestContext, { provenDigest, digestOf, beforeImage, b
   });
   const watched = { ...cluster, client: altered(client, { disk, image }) };
   const source = new PristineDisk({
-    lab: { client: watched.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", waitMs, retryMs: 2000 },
-    provenDigest: provenDigest ?? null,
+    lab: { client: watched.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", waitMs, retryMs: 2000, ...(provenDigest === undefined ? {} : { provenDigest }) },
   });
   return { cluster: watched, source, images, copies };
 }
@@ -134,7 +133,7 @@ test("the image is asked for once, and every machine of both arms that boots doe
 test("it asks what the original mode asks, with the same answers, and concludes the same each time", async (t) => {
   const { cluster, source } = await prepared(t);
   const one = await run(source, { pairs: 1 });
-  const again = new PristineDisk({ lab: { client: cluster.client, cluster: "vendor-fake", image: IMAGE, runId: "another", waitMs: 10_000, retryMs: 2000 }, provenDigest: null });
+  const again = new PristineDisk({ lab: { client: cluster.client, cluster: "vendor-fake", image: IMAGE, runId: "another", waitMs: 10_000, retryMs: 2000 } });
   const two = await run(again, { pairs: 1 });
   assert.equal(one.report.digest, two.report.digest);
   const original = await benchmark({
@@ -246,7 +245,7 @@ test("a prepared disk that cannot be removed, or that changed meanwhile, makes i
 test("being stopped, before or while measuring, removes the prepared disk too", async (t) => {
   await t.test("before", async (t) => {
     const { cluster } = await prepared(t);
-    const source = new PristineDisk({ lab: { client: cluster.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", signal: AbortSignal.abort(new Error("the run was stopped")) }, provenDigest: null });
+    const source = new PristineDisk({ lab: { client: cluster.client, cluster: "vendor-fake", image: IMAGE, runId: "diagnosis-1", signal: AbortSignal.abort(new Error("the run was stopped")) } });
     const { body } = await run(source);
     assert.match(body.problems.join(), /the run was stopped/);
     assert.deepEqual([cluster.created, await inventory(cluster.client)], [[], []]);

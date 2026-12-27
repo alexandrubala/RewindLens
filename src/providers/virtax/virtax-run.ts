@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { failed, type Client, type Disk, type Machine, type Network, type OciMachine, type OciPoint } from "virtax";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
+import { assertProven } from "./proven-image.ts";
 
 export const RUN_LABEL = "forklab-run";
 export const NET = "eth0";
@@ -48,6 +49,11 @@ export interface VirtaxRunOptions {
   readonly observe?: Observer;
   /** Gives up waiting. Cleanup does not listen to it. */
   readonly signal?: AbortSignal;
+  /**
+   * What the image stood for when the smoke test passed, or null where the cluster did not say. No machine boots from
+   * anything else then. Left out where no proof is spoken of, as by the smoke test, which makes it.
+   */
+  readonly provenDigest?: string | null;
 }
 
 /**
@@ -61,7 +67,9 @@ export class VirtaxRun {
   readonly #retryMs: number;
   readonly #observe: Observer;
   readonly #signal: AbortSignal | undefined;
-  #network: Network | undefined;
+  readonly #provenDigest: string | null | undefined;
+  /** Being made or made. Machines that boot at the same time wait for the same one. */
+  #network: Promise<Network> | undefined;
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -70,24 +78,23 @@ export class VirtaxRun {
     this.#retryMs = options.retryMs ?? 30_000;
     this.#observe = options.observe ?? {};
     this.#signal = options.signal;
+    this.#provenDigest = options.provenDigest;
   }
 
   /** Boots a machine from an OCI image, on the run's own network and with no way out. */
   async boot(name: string, image: string, command: readonly string[]): Promise<OciMachine> {
     const client = this.#client;
-    if (this.#network === undefined) {
-      this.#network = await this.#timed("network.create", () => client.network.create(this.#named("net")));
-      this.#created("network", this.#network);
-    }
+    await this.#ownNetwork();
     // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
     const disk = await this.#disk(`${name}.image-disk`, () => client.disk.fromImage(image, this.#named(`${name}-boot`)));
     const from = await client.image.oci(disk, { signal: this.#deadline() });
-    this.#observe.image?.({ reference: from.reference ?? null, digest: from.digest ?? null });
+    const digest = from.digest ?? null;
+    this.#observe.image?.({ reference: from.reference ?? null, digest });
+    if (this.#provenDigest !== undefined) assertProven(image, digest, this.#provenDigest);
     const [program, ...args] = command;
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
-    return await this.#start(name, () =>
-      client.machine.create({ ...this.#named(name), from, command: [program], args, devices: [this.#net()] }),
-    );
+    const devices = [await this.#net()];
+    return await this.#start(name, () => client.machine.create({ ...this.#named(name), from, command: [program], args, devices }));
   }
 
   /** Captures memory, processors and disks at one instant, and waits until any worker could start from it. */
@@ -109,7 +116,8 @@ export class VirtaxRun {
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const disk = await this.#disk(`${name}.disk-copy`, () => this.#patiently(() => client.disk.copy(frozen, this.#named(`${name}-boot`))));
     const from = await client.image.point(point, { disk, signal: this.#deadline() });
-    return await this.#start(name, () => client.machine.create({ ...this.#named(name), from, devices: [this.#net()] }));
+    const devices = [await this.#net()];
+    return await this.#start(name, () => client.machine.create({ ...this.#named(name), from, devices }));
   }
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
@@ -270,10 +278,26 @@ export class VirtaxRun {
     return { name: `forklab-${name}`, labels: this.labels };
   }
 
+  /** One for the whole run, however many ask at once. One that could not be made is asked for again by the next boot. */
+  async #ownNetwork(): Promise<Network> {
+    const make = async () => {
+      const network = await this.#timed("network.create", () => this.#client.network.create(this.#named("net")));
+      this.#created("network", network);
+      return network;
+    };
+    const asked = (this.#network ??= make());
+    try {
+      return await asked;
+    } catch (error) {
+      if (this.#network === asked) this.#network = undefined;
+      throw error;
+    }
+  }
+
   /** Nothing goes out. A fork does not take this over from its point, so every machine has to be given it again. */
-  #net() {
+  async #net() {
     if (this.#network === undefined) throw new Error("nothing has been provisioned yet");
-    return this.#client.machine.device.net({ name: NET, network: this.#network, egress: false });
+    return this.#client.machine.device.net({ name: NET, network: await this.#network, egress: false });
   }
 
   #deadline(): AbortSignal {

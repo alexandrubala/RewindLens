@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import type { PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
 import { sealBenchmark } from "../../src/benchmark/report.ts";
-import { settingsFrom } from "../../src/live/settings.ts";
+import { DEFAULT_IMAGE, settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
 import { ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
@@ -100,7 +100,7 @@ describe("benchmark --boot pristine", () => {
     assert.ok(at("preparation.finished")[0]! < machines[0]! && machines.at(-1)! < at("prepared-disk.removed")[0]!);
     assert.ok(events.every(({ live, data }) => live === false && !String(data.operation).endsWith(".image-disk")));
     assert.deepEqual([report.body.outcome, report.body.cleanedUp, report.evidence.removal.removed], ["measured", true, [disk!.id]]);
-    assert.deepEqual(report.run.image, { reference: "docker.io/library/node:22-alpine", digest: null });
+    assert.deepEqual(report.run.image, { reference: DEFAULT_IMAGE, digest: null });
     assert.equal((await cli(["verify", path])).code, 0);
   });
 

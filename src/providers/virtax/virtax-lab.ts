@@ -39,6 +39,7 @@ export class VirtaxLab implements Lab {
 
   constructor(options: VirtaxLabOptions) {
     const real = options.cluster === "real";
+    if (options.memoryProven === true && options.provenDigest === undefined) throw new Error("a proof of memory holds for the image it was made with, and none is named");
     this.info = {
       kind: "virtax",
       label: real ? "Virtax cluster" : "NOT LIVE: Virtax SDK on the vendor's fake control plane, no microVMs",

@@ -89,11 +89,11 @@ Checkout's correct fixture reuses the unknown reference. It passed the witness, 
 
 In every benchmark each answer must match the diagnosis before it, and one failure withholds the comparison. An arm measures all of it: making the machines, warming up, replaying and removing. The first four benchmarks were tried in this order: a pilot, an attempt in which commands of both arms ran into their time limit, one that ended when Docker Hub limited anonymous pulls, and the complete one, with the Docker Official Image from AWS ECR Public. The attempts without an answer were kept and not filtered out. None of this is a universal claim about speed, nor one about production.
 
-The first comparison again, with a smoke report for the same image:
+The first comparison again, with a smoke report for the same image. The recorded run gave it by a tag, which is no longer taken:
 
 ```bash
-node src/cli.ts smoke --live --image public.ecr.aws/docker/library/node:22-alpine
-node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/library/node:22-alpine --proof .forklab/live/<run>/smoke.json --workload 1000000 --pairs 5 --parallel 2 --wait 300000 --timeout 180000 --time 3600000
+node src/cli.ts smoke --live --image public.ecr.aws/docker/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 --proof .forklab/live/<run>/smoke.json --workload 1000000 --pairs 5 --parallel 2 --wait 300000 --timeout 180000 --time 3600000
 ```
 
 ## Demo
@@ -522,7 +522,10 @@ forks and removes one machine. Without `--exact` that is a few dozen in all.
 
 The proof has to be whole, live, passed in every check with nothing left behind, and made within the last 24 hours, through
 the same `VIRTAX_API`, on the same cluster build, with the same image, SDK and capture code. All of that is checked before
-anything is made. The capture code has not changed since commit `2a8493e`, so a proof made with that commit is accepted.
+anything is made. The capture code has changed since the recorded runs, so a proof made with an earlier commit is refused.
+
+The proof also names what its image stood for, and no machine boots from anything else. Where the cluster does not say what a
+tag stands for, as in the recorded runs, only an image given by its digest is taken, as `<image>@sha256:…`.
 
 ### 6. The benchmark on microVMs
 

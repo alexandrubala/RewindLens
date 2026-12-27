@@ -98,7 +98,8 @@ Options for leftovers
 Options for all that run something
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
-  --image <reference>   with a cluster: an OCI image with Node 22 (default ${DEFAULT_IMAGE}).
+  --image <reference>   with a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
+                        (default ${DEFAULT_IMAGE}).
                         ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
   --json                write events to standard output as JSON lines, and the summary to standard error
 
@@ -228,7 +229,7 @@ async function openVirtax<Made>(
   proofPath: string | undefined,
   image: string,
   waitMs: number,
-  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit; provenDigest: string | null }) => Made,
+  make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
     throw new UsageError(
@@ -250,6 +251,7 @@ async function openVirtax<Made>(
         client,
         cluster: "real",
         memoryProven: true,
+        provenDigest: live.provenDigest(evidence),
         image,
         runId,
         waitMs,
@@ -263,7 +265,7 @@ async function openVirtax<Made>(
           },
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
         },
-      }, { emit, provenDigest: live.provenDigest(evidence) });
+      }, { emit });
       return {
         provider,
         live: { build, apiSha256: settings.apiSha256, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
@@ -410,10 +412,10 @@ async function benchmarkCommand(args: string[]): Promise<number> {
 }
 
 async function preparedCommand(values: Values, incident: Incident, trace: Trace, limits: Pick<BenchmarkOptions, "pairs" | "parallel" | "maxMs" | "execTimeoutMs" | "workloads">): Promise<number> {
-  const open = await opener<PreparedSource>(values, incident, async () => ({ provider: mockPrepared }), (live, made, { emit, provenDigest }) => {
+  const open = await opener<PreparedSource>(values, incident, async () => ({ provider: mockPrepared }), (live, made, { emit }) => {
     const label = `forklab-run=${live.pristineRunId(made.runId)}`;
     warn(`The prepared disk has a label of its own: ${label}`);
-    return new live.PristineDisk({ lab: made, provenDigest, created: (resource) => emit("resource.created", { ...resource, label }) });
+    return new live.PristineDisk({ lab: made, created: (resource) => emit("resource.created", { ...resource, label }) });
   });
   const started = new Date();
   const { report, directory } = await recorded("benchmarks", open, values.json, async ({ provider: source, live, image }, { runId, emit, signal }, into) => {

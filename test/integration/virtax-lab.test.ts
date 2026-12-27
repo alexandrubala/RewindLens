@@ -120,7 +120,7 @@ test("removing one branch spares its namesakes in other runs, its siblings and t
 test("a configured client is no proof of memory for a diagnosis either", async (t) => {
   const { client } = await simulatedApplications(t);
   const info = (cluster: "real" | "vendor-fake", memoryProven?: boolean) => {
-    const { live, capturesMemory } = new VirtaxLab({ client, image: IMAGE, runId: "r", cluster, ...(memoryProven === undefined ? {} : { memoryProven }) }).info;
+    const { live, capturesMemory } = new VirtaxLab({ client, image: IMAGE, runId: "r", cluster, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
     return { live, capturesMemory };
   };
   assert.deepEqual(info("real"), { live: true, capturesMemory: false });
