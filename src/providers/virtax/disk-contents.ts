@@ -42,9 +42,10 @@ function look(path, inside, hash) {
   if (kind === "directory") each(path, inside, (path, inside) => look(path, inside, hash));
 }
 function each(path, inside, work) {
-  for (const name of fs.readdirSync(path, { encoding: "buffer" }).sort(Buffer.compare)) work(Buffer.concat([path, slash, name]), Buffer.concat([inside, slash, name]));
+  const separator = path[path.length - 1] === 47 ? Buffer.alloc(0) : slash;
+  for (const name of fs.readdirSync(path, { encoding: "buffer" }).sort(Buffer.compare)) work(Buffer.concat([path, separator, name]), Buffer.concat([inside, slash, name]));
 }
-each(Buffer.from(root === "/" ? "" : root), Buffer.alloc(0), (path, inside) => {
+each(Buffer.from(root), Buffer.alloc(0), (path, inside) => {
   if (leftOut.includes(inside.toString())) return;
   const hash = createHash("sha256");
   look(path, inside, hash);

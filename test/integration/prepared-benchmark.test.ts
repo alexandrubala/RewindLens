@@ -488,6 +488,31 @@ test("the reader finds a change in content, name, kind, rights or link, and none
   assert.match(changedParts(before, { ...before, parts: { "/etc": before.parts["/etc"], "/new": "x" } })!, /differs in \/new, \/usr$/);
 });
 
+test("the reader starts at a real slash, not an empty pathname, without reading the host", async (t) => {
+  const root = await temporary(t);
+  await mkdir(join(root, "usr"));
+  await writeFile(join(root, "usr/a"), "abc");
+  const preload = join(await temporary(t), "isolated-root.cjs");
+  await writeFile(preload, `
+    const fs = require("node:fs");
+    const root = Buffer.from(${JSON.stringify(root)});
+    // The guest root is represented by a disposable directory. An empty path is invalid just as on Linux.
+    for (const name of ["lstatSync", "readdirSync", "readlinkSync", "openSync"]) {
+      const original = fs[name];
+      fs[name] = (path, ...args) => {
+        const bytes = Buffer.from(path);
+        if (bytes[0] !== 47) throw new Error("not an absolute pathname");
+        return original(Buffer.concat([root, bytes]), ...args);
+      };
+    }
+  `);
+  const answer = (args: string[]) => JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }).slice("FORKLAB-CONTENTS slash ".length));
+  const inside = answer(["-e", READER, "--", "slash", root, ...NOT_READ]);
+  const fromRoot = answer(["--require", preload, "-e", READER, "--", "slash", "/", ...NOT_READ]);
+  assert.deepEqual(fromRoot, inside);
+  assert.deepEqual([fromRoot.files, fromRoot.bytes, Object.keys(fromRoot.parts)], [1, 3, ["/usr"]]);
+});
+
 test("what a run saw of its disks is summed up, and what was not said of all of them is said to be unknown", () => {
   const tally = new StorageTally();
   const disk = (id: string, ownBytes: number | null, pinned: { on: number; workers: number } | null = null): StorageSeen =>
