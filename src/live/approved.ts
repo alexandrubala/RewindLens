@@ -38,7 +38,7 @@ export const READ: Read = {
   },
   commands: {
     "the probe of the smoke test": "2d2baaecb3641f79956a112938dbd8aeaf5120f855b1d262f0785a8e245fb2ae",
-    "the look at the variables in a machine": "d60ed2d0fb8411cdac798bc113e9660c3693b758c0ca70212b080171324c98ac",
+    "the look at the variables in a machine": "45d97d81308fc4377499131353400ad0ac2581dad92f8b2a4ea23e31eedcf152",
     "the reader of a disk": "44cbe2c9cd903e34c72b0ccd15054b8db6aa1a7eaea0b3fb296c4ca3cef49222",
     "a job for suspended tasks": "a21304980aaf2486f681b62a7755d6ebf2e407d0ac6f4d172be5a926708635d9",
     "a job for the shop on PostgreSQL": "15a3b8cd012a999e55bfde324d97a503ff966490f819551a3a84e81096d4dfeb",

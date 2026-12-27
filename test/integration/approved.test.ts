@@ -177,8 +177,18 @@ describe("the look at a machine is told what the run keeps of that machine, and 
       ["another value of a known variable", { ...right, env: { PATH: "/usr/bin" } }, fork],
       ["a known variable more", { ...right, env: { ...right.env, LANG: "en_US.utf8" } }, fork],
       ["another time to wait", { ...right, readyMs: 0 }, fork],
+      ["that its command is the agent for PostgreSQL", { ...right, agent: true }, fork],
       ["no name", (({ startedAs: _, ...rest }) => rest)(right), fork],
     ] as [string, object, Held | null][]) assert.throws(() => approval.command(LOOK_COMMAND, JSON.stringify(said), held), safely, what);
+    // The agent is asked for its own word, and only a run that has started it says that there is one.
+    const { adapter, app } = incidentOf("orders");
+    const agent = { ...source, asked: { ...source.asked, command: adapter!.serve(8080, app) } };
+    const known = { ...agent, process: { pid: 7, start: 100 } };
+    for (const held of [agent, known]) approval.command(LOOK_COMMAND, JSON.stringify(questionFor(held)), held);
+    assert.deepEqual([questionFor(agent).agent, questionFor(source).agent], [true, false]);
+    for (const [said, held] of [[{ ...questionFor(agent), agent: false }, agent], [questionFor(agent), known], [questionFor(known), agent], [{ ...questionFor(known), process: known.process }, known]] as [object, Held][]) {
+      assert.throws(() => approval.command(LOOK_COMMAND, JSON.stringify(said), held), safely);
+    }
   });
 
   test("through the code that talks to a cluster: only the question that it would ask itself reaches the machine", { timeout: 60_000 }, async (t) => {

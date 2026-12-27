@@ -7,7 +7,8 @@ import type { Control, FakeRan } from "virtax/testing";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { VirtaxRun } from "../../src/providers/virtax/virtax-run.ts";
 import { faultyCluster } from "../support/faulty-cluster.ts";
-import { insideOf, isLook, questionIn, type Inside } from "../support/inside.ts";
+import { incidentOf } from "../../src/incidents/index.ts";
+import { insideOf, isLook, questionIn, THE_AGENT, type Inside } from "../support/inside.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 
 const COMMAND = ["node", "-e", "0"];
@@ -265,5 +266,69 @@ describe("the name that a machine has", () => {
     const [point] = await client.point.list();
     await assert.rejects(run.fork(point as never, "a-of-one"), /was not captured here/);
     assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+  });
+});
+
+/**
+ * The agent for PostgreSQL cannot be found by its command once it has its title. So the run keeps which process it was when it was
+ * looked at first, and goes by nothing that the machine says later. How a machine finds it is tested in test/postgres/agents-word.test.ts.
+ */
+describe("the agent for PostgreSQL is one process, from the first look on and in every fork", () => {
+  const { adapter, app } = incidentOf("orders");
+  const AGENT = adapter!.serve(8080, app);
+  async function looking(t: TestContext, change: (name: string, nth: number) => Inside = () => ({})) {
+    const [asked, others]: [[name: string, agent: boolean, readyMs: number][], string[]] = [[], []];
+    const cluster = await faultyCluster(t, {
+      exec: (exec) => {
+        const { name } = cluster.fake.state.machines.get(exec.machine as never) as { name: string };
+        if (!isLook(exec)) return others.push(name), { output: exec.machine, code: 0 };
+        const { agent, readyMs } = questionIn(exec);
+        asked.push([name.slice("forklab-".length), agent, readyMs]);
+        return insideOf(exec, change(asked.at(-1)![0], asked.filter(([each]) => each === asked.at(-1)![0]).length));
+      },
+    });
+    const run = new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-1", ...QUICK });
+    const all = async (command: readonly string[] = AGENT) => {
+      const fork = await run.fork(await run.capture(await run.boot("source", DEFAULT_IMAGE, command), "p"), "a");
+      return await run.fork(await run.capture(fork, "q"), "b");
+    };
+    return { ...cluster, asked, others, run, all };
+  }
+
+  test("nothing changed, for comparison: it is given time to start once, and is the same in a fork and in a fork of that", SOON, async (t) => {
+    const { client, asked, run, all } = await looking(t);
+    await all();
+    assert.deepEqual(asked, [["source", true, 45_000], ["source", true, 5000], ["source", true, 5000], ["a", true, 5000], ["a", true, 5000], ["a", true, 5000], ["b", true, 5000]]);
+    assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+  });
+
+  const LATER = { pid: THE_AGENT.pid, start: THE_AGENT.start + 1 };
+  const ANOTHER = /its own command is another process than the one that was looked at when it was started/;
+  for (const [what, where, nth, which, why, captures] of [
+    ["another one of the same number, before the capture", "source", 2, LATER, ANOTHER, 0],
+    ["another number, before the capture", "source", 2, { ...THE_AGENT, pid: 8 }, ANOTHER, 0],
+    ["another one after the capture", "source", 3, LATER, ANOTHER, 1],
+    ["another one in a fork", "a", 1, LATER, ANOTHER, 1],
+    ["another one in a fork of a fork", "b", 1, LATER, ANOTHER, 2],
+    ["an answer that does not say which one it is", "source", 1, null, /the answer is not whole/, 0],
+    ["an answer that says something else", "source", 1, { pid: "7", start: null }, /the answer is not whole/, 0],
+  ] as [string, string, number, Inside["which"], RegExp, number][]) {
+    test(`${what}: the machine is not used`, SOON, async (t) => {
+      const { client, others, calls, run, all } = await looking(t, (name, count) => (name === where && count === nth ? { which: which ?? null } : {}));
+      await refuses(all(), why);
+      assert.deepEqual([others, calls.arrived.filter((call) => call === "Machine.Capture").length], [[], captures]);
+      assert.deepEqual([(await run.cleanup()).left, await inventory(client)], [[], []]);
+    });
+  }
+
+  test("no other command is taken for it, also not one that differs from it in a space, and none has a process to name", SOON, async (t) => {
+    const { asked, run } = await looking(t);
+    for (const [name, command] of Object.entries({ plain: COMMAND, close: AGENT.with(3, `${AGENT[3]} `), flag: AGENT.with(1, "--input-type=commonjs"), program: AGENT.with(0, "nodejs"), shorter: AGENT.slice(0, 3) })) await run.boot(name, DEFAULT_IMAGE, command);
+    assert.deepEqual(asked.map(([name, agent, readyMs]) => [name, agent, readyMs]), ["plain", "close", "flag", "program", "shorter"].map((name) => [name, false, 5000]));
+    await run.cleanup();
+    const cluster = await faultyCluster(t, { exec: (exec) => { const { output, code } = insideOf(exec) as { output: string; code: number }; return { output: output.replace('"which":null', '"which":{"pid":7,"start":100}'), code }; } });
+    const other = new VirtaxRun({ client: cluster.client, cluster: "vendor-fake", lookInside: true, runId: "run-2", ...QUICK });
+    await refuses(other.boot("plain", DEFAULT_IMAGE, COMMAND), /the answer is not whole/);
+    await other.cleanup();
   });
 });

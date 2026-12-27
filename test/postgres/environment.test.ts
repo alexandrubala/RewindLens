@@ -41,7 +41,7 @@ const lookFor = async (names: Names, program: readonly string[] | null, id: stri
     child.on("close", (code) => resolve({ code, stdout, stderr, timedOut: false, signal: null }));
     child.stdin.end(input);
   }));
-const refuses = async (work: Promise<void>, why: RegExp) =>
+const refuses = async (work: Promise<unknown>, why: RegExp) =>
   await assert.rejects(work, ({ message }: Error) => (assert.match(message, why), assert.ok(!message.includes(CANARY)), true));
 
 describe("the look inside a machine, in a real Linux", { skip: withoutPostgres }, () => {

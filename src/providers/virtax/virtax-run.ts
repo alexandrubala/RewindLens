@@ -233,7 +233,6 @@ export class VirtaxRun {
   async capture(machine: Machine, name: string): Promise<OciPoint> {
     this.#approval?.name(name);
     await this.assertStillCutOff(machine);
-    const held = this.#held.get(machine.id)!;
     await this.#looked(`${name}.source`, machine);
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
@@ -243,7 +242,7 @@ export class VirtaxRun {
     assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
     await this.assertStillCutOff(machine);
     await this.#looked(`${name}.source-after`, machine);
-    this.#captured.set(ready.id, { ...held, of: machine.id });
+    this.#captured.set(ready.id, { ...this.#held.get(machine.id)!, of: machine.id });
     return ready;
   }
 
@@ -270,7 +269,7 @@ export class VirtaxRun {
     };
     const [image, network] = await both(onDisk(), this.#ownNetwork(name));
     // Its kernel is given its own name. Its command goes on with that of the machine in which it was started, and has to.
-    const held: Held = { asked: from.asked, names: { host: named(name), startedAs: from.names.startedAs } };
+    const held: Held = { ...from, names: { host: named(name), startedAs: from.names.startedAs } };
     return await this.#looked(name, await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, held, (described) => client.machine.create({ ...described, from: image, devices: [this.#net(network)] })));
   }
 
@@ -431,7 +430,10 @@ export class VirtaxRun {
 
   /** Asks the machine itself which variables are in it. The cluster does not tell of all of them. */
   async #looked<Of extends Machine>(name: string, machine: Of): Promise<Of> {
-    if (this.#inside) await this.#timed(`${name}.environment`, async () => await assertClean(`${name} (${machine.id})`, this.#held.get(machine.id)!, (command, options) => this.exec(machine, command, options)));
+    if (!this.#inside) return machine;
+    const held = this.#held.get(machine.id)!;
+    const process = await this.#timed(`${name}.environment`, async () => await assertClean(`${name} (${machine.id})`, held, (command, options) => this.exec(machine, command, options)));
+    if (process !== null) this.#held.set(machine.id, { ...held, process });
     return machine;
   }
 

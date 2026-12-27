@@ -101,6 +101,12 @@ still works and can still be repaired. It runs in local containers.
   anything to do and around each capture. One that nobody asked for refuses the machine, by its name and
   without its value. **What is not seen:** one that was set and taken back between two looks, files that something put on the disk, the memory
   of other processes, and what the vendor's own first process keeps to itself.
+- **The agent for PostgreSQL is asked for its own variables, and its word counts only with the kernel's.** It hides its command from the application by a
+  title and gives up root, and from then on it cannot be found by its command. Its variables can be opened by nobody but a root with every right, and whether root has them in a
+  cluster's machine has not been measured. So the look asks it at the socket for jobs, where only its own user gets in: which variables it was started with, and has now, that it should not. It
+  answers with names and never with a value. The number of the question, the digest of its command, its process number and its start have to be right, and the kernel has to name one process with
+  that number, start, user and title. Where the kernel shows the variables as well, they are compared too. The run keeps number and start from the first look on, and any later one, in the machine or in a fork of it,
+  has to find that very process. This holds for this one program, word for word, and no other command is ever asked. **What it rests on:** the agent's code, which is on the list, and the walls between the three users.
 - **Three variables come from the vendor, and each is taken by its one value in its one place.** A command that is run in a machine sees
   `SYSTEMD_IGNORE_CHROOT=1` and `XDG_RUNTIME_DIR=/run/user/0`, and the machine's own command is started with `container=docker`. That was read on 27 December 2026
   in a machine from each of the two images, and was the same. With another value, or in the other place, each of them refuses the machine like any other variable. So may an update
@@ -285,6 +291,7 @@ that is a cluster. Before you rely on one of the following, look at it there, wi
 | What copies and pins cost | The workers' own figures for their disks, before and after. The SDK has none |
 | That the reaper does what it says there | End a smoke test with `kill -9`, look with `reap`, then `reap --remove`, and compare with the vendor's own lists |
 | Whether the vendor sets other variables in a machine than [the three that are known](#what-is-not-protected) | The smoke test. It is refused with their names if so, with each image and after each update |
+| That the agent for PostgreSQL is the same process in a fork, by its number and its start | `reproduce --incident orders`. It is refused with that reason if not |
 | What is left of a removed point | Only the vendor or whoever runs its storage can say |
 
 ## The machine image
