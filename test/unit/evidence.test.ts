@@ -36,9 +36,11 @@ test("the figures follow from the pairs, and the three ratios are told apart", (
   ]);
   const { eachReplayWithAllOfThatMs: each, preparingMs, removingMs } = prepared.prepared!;
   assert.deepEqual([(each.restart / each.fork).toFixed(2), preparingMs, removingMs], ["1.60", 82745.1, 186.7]);
-  assert.match(WRITTEN["prepared"]!, /\*\*3\.25×\*\* is the median of the ratios of the pairs[^]*3\.25× is the ratio of the two medians[^]*2\.75× is what is left for each replay/);
+  assert.match(WRITTEN["prepared"]!, /\*\*2\.98×\*\* is the median of the ratios of the pairs[^]*2\.97× is the ratio of the two medians[^]*2\.59× is what is left for each replay/);
   const latest = run(EVIDENCE, "benchmark", "live-v5-ff3da42-prepared-benchmark");
   assert.deepEqual([latest.figures, latest.replays, latest.cleanup], [{ medianForkMs: 16691.7, medianRestartMs: 54247.1, ratioOfMedians: 3.25, medianOfPairRatios: 3.25, pairsWonByFork: 6 }, { made: 108, asTheDiagnosis: 108 }, { removed: 455, left: 0 }]);
+  const current = run(EVIDENCE, "benchmark", "live-v6-afd0b72-prepared-benchmark");
+  assert.deepEqual([current.figures, current.replays, current.cleanup], [{ medianForkMs: 18459.6, medianRestartMs: 54803, ratioOfMedians: 2.97, medianOfPairRatios: 2.98, pairsWonByFork: 6 }, { made: 108, asTheDiagnosis: 108 }, { removed: 455, left: 0 }]);
   const disk = run(EVIDENCE, "benchmark", "live-v5-ff3da42-disk-compare");
   assert.deepEqual([disk.diskContents, disk.figures, disk.replays, disk.cleanup], [{ files: 2583, bytes: 165029374, identical: true }, null, { made: 18, asTheDiagnosis: 18 }, { removed: 165, left: 0 }]);
   const cold = run(EVIDENCE, "benchmark", "live-benchmark");
@@ -50,7 +52,7 @@ test("the figures follow from the pairs, and the three ratios are told apart", (
 test("what is recorded is called recorded, by which version, and nothing is said of the code beside it", () => {
   for (const { version, commit } of EVIDENCE.runs) assert.ok(version in EVIDENCE.versions && /^[0-9a-f]{7}$/.test(commit));
   assert.match(WRITTEN["summary"]!, /each by the version named below/);
-  assert.match(WRITTEN["summary"]!, /`ff3da42` ran signed smoke checks,\n> the PostgreSQL diagnosis and the prepared-disk comparison/);
+  assert.match(WRITTEN["summary"]!, /`afd0b72` ran signed smoke checks,\n> the PostgreSQL diagnosis and the prepared-disk comparison/);
   assert.match(WRITTEN["runs"]!, /a run says nothing about a later version\*\*, the code beside this file included/);
   assert.match(WRITTEN["guest"]!, /That is no proof that it has no holes/);
   assert.match(WRITTEN["guest"]!, /What a version has not run on a cluster is not shown there by an earlier one/);

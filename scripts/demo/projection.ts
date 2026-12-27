@@ -159,11 +159,11 @@ export interface PublicChecks {
   readonly refusedAttempts: number;
 }
 /**
- * The tests are those of `1b523bb`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
+ * The tests are those of `afd0b72`, counted on 27 December 2026 on Node 22.24.0 with Docker, the guest image, a Chrome and the
  * private reports at hand, in a copy of the whole archive and apart from whoever wrote them. The attempts are those of
  * test/support/intruder, in local containers.
  */
-export const CHECKS: PublicChecks = { commit: "1b523bb", tests: { passed: 1012, of: 1012 }, findingsFixed: 13, refusedAttempts: 32 };
+export const CHECKS: PublicChecks = { commit: "afd0b72", tests: { passed: 1149, of: 1149 }, findingsFixed: 8, refusedAttempts: 32 };
 
 export interface Projection {
   readonly schema: typeof SCHEMA;
@@ -200,8 +200,8 @@ export interface Sources {
 /** The folder of each report under .forklab/evidence. Another file reads from it which commit made it, and what its digest is. */
 export const FOLDERS: Readonly<Record<keyof Sources, string>> = {
   checkout: "live-checkout", inventory: "live-inventory", smoke: "live-smoke",
-  orders: "live-v5-ff3da42-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v5-ff3da42-reproduce", ordersSmoke: "live-v5-ff3da42-smoke",
-  prepared: "live-v5-ff3da42-prepared-benchmark", preparedSmoke: "live-v5-ff3da42-node-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
+  orders: "live-v6-afd0b72-orders", ordersC: "live-v3-hardening-orders", ordersA: "live-v3-orders", reproduction: "live-v6-afd0b72-reproduce", ordersSmoke: "live-v6-afd0b72-smoke",
+  prepared: "live-v6-afd0b72-prepared-benchmark", preparedSmoke: "live-v6-afd0b72-node-smoke", benchmark: "live-benchmark", benchmarkSmoke: "live-smoke-ecr",
 };
 const runOf = (name: string) => RUNS.find((each) => each.name === FOLDERS[name as keyof Sources]) ?? raise("a report is not one of those that are cited");
 

@@ -4,14 +4,14 @@ The incident `orders` needs PostgreSQL beside Node in its machines. This is how 
 to use it, and the order in which to show it there.
 
 <!-- evidence:guest -->
-**Version G (`ff3da42`) ran on Virtax on 27 December 2026**, in the published image for x86-64:
+**Version H (`afd0b72`) ran on Virtax on 27 December 2026**, in the published image for x86-64:
 
 ```text
 ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5
 ```
 
-Its smoke test passed (`20261227T144406Z-3b93453a`), `reproduce` found the captured moment clean and the failure from it, each 2 times
-(`20261227T144542Z-f60a0e5e`), and `orders` was diagnosed (`20261227T144657Z-b08835f0`): 14 events to exactly 3, with all 70 shorter
+Its smoke test passed (`20261227T190639Z-026c151d`), `reproduce` found the captured moment clean and the failure from it, each 2 times
+(`20261227T190819Z-f0bedf56`), and `orders` was diagnosed (`20261227T190936Z-05b6e118`): 14 events to exactly 3, with all 70 shorter
 selections that can happen replayed. 104/104 forks had all 17 marks of the captured moment. 112 replays, 343 resources removed, 0 left.
 
 **Trivy 0.77.0 knew of nothing in that image on 2026-12-26**, in 45 packages of Alpine and 15 of npm. That is no proof that it has no holes.

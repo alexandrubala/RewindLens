@@ -30,6 +30,10 @@
     "G": {
       "commits": "ff3da42",
       "what": "corrected prepared-disk content reader"
+    },
+    "H": {
+      "commits": "afd0b72",
+      "what": "strict capture provenance, protected agent attestation and automatic crash recovery"
     }
   },
   "runs": [
@@ -1243,6 +1247,192 @@
         "eachReplayWithAllOfThatMs": {
           "fork": 2369.3,
           "restart": 6515.7
+        }
+      },
+      "cleanup": {
+        "removed": 455,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v6-afd0b72-node-smoke",
+      "version": "H",
+      "commit": "afd0b72",
+      "image": "node, from AWS's mirror",
+      "kind": "smoke",
+      "runId": "20261227T190533Z-2e5c89e7",
+      "startedAt": "2026-12-27T19:05:34.133Z",
+      "proofs": [
+        "memory",
+        "disk",
+        "isolation",
+        "egress",
+        "network"
+      ],
+      "checksPassed": 35,
+      "cleanup": {
+        "removed": 15,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v6-afd0b72-smoke",
+      "version": "H",
+      "commit": "afd0b72",
+      "image": "the PostgreSQL guest",
+      "kind": "smoke",
+      "runId": "20261227T190639Z-026c151d",
+      "startedAt": "2026-12-27T19:06:40.001Z",
+      "proofs": [
+        "memory",
+        "disk",
+        "isolation",
+        "egress",
+        "network"
+      ],
+      "checksPassed": 35,
+      "cleanup": {
+        "removed": 15,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v6-afd0b72-reproduce",
+      "version": "H",
+      "commit": "afd0b72",
+      "image": "the PostgreSQL guest",
+      "kind": "diagnosis",
+      "runId": "20261227T190819Z-f0bedf56",
+      "startedAt": "2026-12-27T19:08:19.643Z",
+      "durationMs": 76218,
+      "incident": "orders",
+      "outcome": "inconclusive",
+      "claim": "reproduces",
+      "events": 14,
+      "witness": 14,
+      "shorterReplayed": null,
+      "budget": 4,
+      "parallel": 1,
+      "replays": 4,
+      "byVerdict": {
+        "clean": 2,
+        "reproduces": 2
+      },
+      "repairs": [],
+      "marks": {
+        "forks": 4,
+        "same": 4,
+        "marks": 17
+      },
+      "cleanup": {
+        "removed": 19,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v6-afd0b72-orders",
+      "version": "H",
+      "commit": "afd0b72",
+      "image": "the PostgreSQL guest",
+      "kind": "diagnosis",
+      "runId": "20261227T190936Z-05b6e118",
+      "startedAt": "2026-12-27T19:09:36.762Z",
+      "durationMs": 164561,
+      "incident": "orders",
+      "outcome": "diagnosed",
+      "claim": "global-minimum",
+      "events": 14,
+      "witness": 3,
+      "shorterReplayed": 70,
+      "budget": 400,
+      "parallel": 4,
+      "replays": 112,
+      "byVerdict": {
+        "clean": 93,
+        "reproduces": 13
+      },
+      "repairs": [
+        "fixes",
+        "does-not-fix",
+        "does-not-fix",
+        "regression"
+      ],
+      "marks": {
+        "forks": 104,
+        "same": 104,
+        "marks": 17
+      },
+      "cleanup": {
+        "removed": 343,
+        "left": 0
+      }
+    },
+    {
+      "name": "live-v6-afd0b72-prepared-benchmark",
+      "version": "H",
+      "commit": "afd0b72",
+      "image": "node, from AWS's mirror",
+      "kind": "benchmark",
+      "runId": "20261227T191222Z-6e95671b",
+      "startedAt": "2026-12-27T19:12:22.083Z",
+      "durationMs": 515930,
+      "incident": "payouts",
+      "disk": "prepared once, and copied for both arms",
+      "outcome": "measured",
+      "workloads": [
+        1000000
+      ],
+      "pairsAsked": 6,
+      "parallel": 2,
+      "replays": {
+        "made": 108,
+        "asTheDiagnosis": 108
+      },
+      "pairs": [
+        {
+          "first": "fork",
+          "forkMs": 19155.7,
+          "restartMs": 54555
+        },
+        {
+          "first": "restart",
+          "forkMs": 18631,
+          "restartMs": 54619.2
+        },
+        {
+          "first": "fork",
+          "forkMs": 17995.3,
+          "restartMs": 54986.7
+        },
+        {
+          "first": "restart",
+          "forkMs": 17743.1,
+          "restartMs": 53942.9
+        },
+        {
+          "first": "fork",
+          "forkMs": 19113,
+          "restartMs": 55241.4
+        },
+        {
+          "first": "restart",
+          "forkMs": 18288.2,
+          "restartMs": 55557.4
+        }
+      ],
+      "figures": {
+        "medianForkMs": 18459.6,
+        "medianRestartMs": 54803,
+        "ratioOfMedians": 2.97,
+        "medianOfPairRatios": 2.98,
+        "pairsWonByFork": 6
+      },
+      "prepared": {
+        "preparingMs": 25991.5,
+        "removingMs": 23.8,
+        "eachReplayWithAllOfThatMs": {
+          "fork": 2536,
+          "restart": 6572.6
         }
       },
       "cleanup": {

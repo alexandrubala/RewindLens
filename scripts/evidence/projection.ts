@@ -32,6 +32,7 @@ export const VERSIONS = {
   E: { commits: "f4f513a", what: "Virtax resilience and recovery" },
   F: { commits: "1035462", what: "bounded calls, signed evidence and the local tenant broker" },
   G: { commits: "ff3da42", what: "corrected prepared-disk content reader" },
+  H: { commits: "afd0b72", what: "strict capture provenance, protected agent attestation and automatic crash recovery" },
 } as const;
 export type Version = keyof typeof VERSIONS;
 
@@ -44,6 +45,8 @@ export interface CitedRun {
   readonly image: "node" | "node, from AWS's mirror" | "the PostgreSQL guest";
   /** Of the conclusions that were read before they were cited. A report with any other is refused, however well it is sealed. */
   readonly digest?: string;
+  /** Of the complete recorded report, including measurements; conclusions alone do not distinguish timing samples. */
+  readonly wholeDigest?: string;
 }
 
 /** Every run that is cited. */
@@ -83,6 +86,11 @@ export const RUNS: readonly CitedRun[] = [
   { name: "live-v5-ff3da42-reproduce", version: "G", commit: "ff3da42", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "dddee5cfd8c35a4c8de63a78c807a2bb09e98dabcf3ad76e694d0f6516f8c46b" },
   { name: "live-v5-ff3da42-orders", version: "G", commit: "ff3da42", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c" },
   { name: "live-v5-ff3da42-prepared-benchmark", version: "G", commit: "ff3da42", file: "benchmark.json", image: "node, from AWS's mirror", digest: "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4" },
+  { name: "live-v6-afd0b72-node-smoke", version: "H", commit: "afd0b72", file: "smoke.json", image: "node, from AWS's mirror", digest: "9fe11c8b63d90fae0ff2427045f64a2cb9afb3646896a0843d73cf2ec1ba0a9c", wholeDigest: "ce9c6bae1a896f949ee6c8c89a412bd2210315011eb7ba11e5e18b04bf4aa606" },
+  { name: "live-v6-afd0b72-smoke", version: "H", commit: "afd0b72", file: "smoke.json", image: "the PostgreSQL guest", digest: "51fd969d635037f75f239a02553dfba6f2a2ab50d3b9479c7f9cfc6020565306", wholeDigest: "185425631b4057a8807f43269ae97b8b10773f3661c5a7e17592c2e9ed833bee" },
+  { name: "live-v6-afd0b72-reproduce", version: "H", commit: "afd0b72", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "c74ee93acf1922c7a20a72dcb9e3e09109986db0f215695d7f86117d388b6c5e", wholeDigest: "941f3930a9920439a132a13611efa20d58f56e32d3ae7123105544878ad0833f" },
+  { name: "live-v6-afd0b72-orders", version: "H", commit: "afd0b72", file: "diagnosis.json", image: "the PostgreSQL guest", digest: "ab3420173b5384b58451209e175d5a9ed9805a12a27c47da7e6e86695c6d5235", wholeDigest: "309fa6a644ef9b72fa8d58c8f0b0158ce34b56d32d5773465472f8311c9b9239" },
+  { name: "live-v6-afd0b72-prepared-benchmark", version: "H", commit: "afd0b72", file: "benchmark.json", image: "node, from AWS's mirror", digest: "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4", wholeDigest: "11ae456c3a97e90174eb5e03be93083dca9514db116c9c799608f1d0b00cdf10" },
 ];
 
 const number = (value: unknown): number => {
@@ -215,11 +223,12 @@ export interface PublicEvidence {
 export function needRead(name: string, report: Report): void {
   const run = RUNS.find((each) => each.name === name);
   need(run?.digest !== undefined && run.digest === report.digest, `the report in ${name} has other conclusions than those that were read. Read it, and then write its digest into scripts/evidence/projection.ts`);
+  need(run.wholeDigest === undefined || digestOf(report) === run.wholeDigest, `the complete report in ${name} differs from the one that was read`);
 }
 
 /** Versions C and D ran in the published image, which is the one that was scanned. */
 export function needGuest(version: Version, report: Report, image?: CitedRun["image"]): void {
-  if (version !== "C" && version !== "D" && !(["E", "F", "G"].includes(version) && image === "the PostgreSQL guest")) return;
+  if (version !== "C" && version !== "D" && !(["E", "F", "G", "H"].includes(version) && image === "the PostgreSQL guest")) return;
   need(((report as SmokeEvidence).body.image ?? (report as DiagnosisReport).run.image?.reference) === GUEST, `a run of version ${version} was in another image`);
 }
 

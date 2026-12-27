@@ -3,7 +3,7 @@
 `kill -9`, a second Ctrl-C or a power cut ends a run without its cleanup, and on Virtax nothing ends by itself. This is how what it
 left is found and removed later, by another process, and which settings are yours to choose. What the parts hold against is in
 [SECURITY.md](../SECURITY.md#what-a-killed-run-leaves). All of it was tried on the vendor's in-memory control plane, with real processes
-and a real `kill -9`. The reaper and the second copy have not run on a cluster yet.
+and a real `kill -9`. The reaper was also tested on real Virtax with version `afd0b72`: after a controlled `kill -9`, its dry-run left the inventory untouched, explicit removal removed all seven journal-owned resources, the frozen disk managed by Virtax disappeared with its point, the journal closed, and all four resource lists were empty. A repeat was a no-op. The second copy was not tested on an independent live storage device.
 
 | Command | Looks at | Removes |
 | - | - | - |

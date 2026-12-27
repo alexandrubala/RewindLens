@@ -12,9 +12,9 @@ is still charged twice. Three other events are what it takes.
 > **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** The checks of memory, disk, isolation and
 > egress passed. `checkout` went from 13 events to exactly 3, `inventory` from 12 to 4 (1-minimal), and `orders`, on a real
 > PostgreSQL, from 14 to exactly 3, where 104/104 forks had all 17 marks of the captured moment.
-> Starting again took 2.74× as long as forking when every start made its disk from the image, and 3.25× as long
+> Starting again took 2.74× as long as forking when every start made its disk from the image, and 2.98× as long
 > when both arms copied a disk that was prepared once. These are two comparisons with different opponents, each of one trace on
-> one host. They are no promise for other work. All incidents are synthetic. Version `ff3da42` ran signed smoke checks,
+> one host. They are no promise for other work. All incidents are synthetic. Version `afd0b72` ran signed smoke checks,
 > the PostgreSQL diagnosis and the prepared-disk comparison. The local **MOCK** provider builds state anew, and is
 > no evidence of captured memory or of speed.
 <!-- /evidence:summary -->
@@ -29,7 +29,7 @@ The incidents are **synthetic, deliberately constructed fixtures**, not producti
 
 <!-- evidence:runs -->
 Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in
-[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Seven versions made them,
+[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Eight versions made them,
 and **a run says nothing about a later version**, the code beside this file included:
 
 - **A**, before the guest was hardened: `2a8493e` to `f8bc151`
@@ -39,6 +39,7 @@ and **a run says nothing about a later version**, the code beside this file incl
 - **E**, Virtax resilience and recovery: `f4f513a`
 - **F**, bounded calls, signed evidence and the local tenant broker: `1035462`
 - **G**, corrected prepared-disk content reader: `ff3da42`
+- **H**, strict capture provenance, protected agent attestation and automatic crash recovery: `afd0b72`
 
 | Diagnosis | Version | Run | Result | Replays | Time | Cleanup |
 | - | - | - | - | -: | -: | - |
@@ -56,6 +57,8 @@ and **a run says nothing about a later version**, the code beside this file incl
 | orders | F `1035462` | `20261227T135743Z-353b888a` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 152.999 s | 343 removed, 0 left |
 | orders | G `ff3da42` | `20261227T144542Z-f60a0e5e` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 74.663 s | 19 removed, 0 left |
 | orders | G `ff3da42` | `20261227T144657Z-b08835f0` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 153.230 s | 343 removed, 0 left |
+| orders | H `afd0b72` | `20261227T190819Z-f0bedf56` | The captured moment clean 2 times, the failure 2 times. Inconclusive as a diagnosis, by its budget of 4. 4/4 forks had all 17 marks | 4 | 76.218 s | 19 removed, 0 left |
+| orders | H `afd0b72` | `20261227T190936Z-05b6e118` | 14 → 3, the global minimum for this trace: all 70 shorter selections that can happen were replayed. 104/104 forks had all 17 marks | 112 | 164.561 s | 343 removed, 0 left |
 
 | Smoke test | Version | Run | Result | Cleanup |
 | - | - | - | - | - |
@@ -70,6 +73,8 @@ and **a run says nothing about a later version**, the code beside this file incl
 | node, from AWS's mirror | F `1035462` | `20261227T140902Z-b6cb242a` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 | node, from AWS's mirror | G `ff3da42` | `20261227T143351Z-8e0298fc` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 | the PostgreSQL guest | G `ff3da42` | `20261227T144406Z-3b93453a` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
+| node, from AWS's mirror | H `afd0b72` | `20261227T190533Z-2e5c89e7` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
+| the PostgreSQL guest | H `afd0b72` | `20261227T190639Z-026c151d` | memory, disk, isolation, egress and network: 35/35 checks passed | 15 removed, 0 left |
 
 ### Forking against starting again
 
@@ -78,18 +83,18 @@ They differ in what a start costs, so **neither figure may be read as the other*
 
 | | Every start makes its disk from the image | Both arms copy a disk that was prepared once |
 | - | -: | -: |
-| Version, run | A `a64f117`, `20261226T144108Z-eea9dd6f` | G `ff3da42`, `20261227T144933Z-01b750c8` |
+| Version, run | A `a64f117`, `20261226T144108Z-eea9dd6f` | H `afd0b72`, `20261227T191222Z-6e95671b` |
 | Replays as the diagnosis had them | 90/90 | 108/108 |
-| Median of the fork arm | 67.901 s | 16.692 s |
-| Median of the restart arm | 185.993 s | 54.247 s |
-| **Median of the ratios of the pairs** | **2.74×** | **3.25×** |
-| Ratio of the two medians | 2.74× | 3.25× |
-| With the preparing charged in full to each arm | – | 2.75× |
+| Median of the fork arm | 67.901 s | 18.460 s |
+| Median of the restart arm | 185.993 s | 54.803 s |
+| **Median of the ratios of the pairs** | **2.74×** | **2.98×** |
+| Ratio of the two medians | 2.74× | 2.97× |
+| With the preparing charged in full to each arm | – | 2.59× |
 | Pairs in which forking was faster | 5/5 | 6/6 |
 | Cleanup | 282 removed, 0 left | 455 removed, 0 left |
 
-Preparing the disk took 27.469 s, and removing it 0.024 s. Both are in the time of neither arm, and charged in full to each in the
-line that says so: 2.369 s for a replay by a fork, and 6.516 s by a restart.
+Preparing the disk took 25.991 s, and removing it 0.024 s. Both are in the time of neither arm, and charged in full to each in the
+line that says so: 2.536 s for a replay by a fork, and 6.573 s by a restart.
 
 All attempts, those without an answer included:
 
@@ -105,6 +110,7 @@ All attempts, those without an answer included:
 | `20261227T141005Z-de405f1e` | F `1035462` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 16.855 s and 54.155 s; fork faster in 6/6 pairs | 455 removed, 0 left |
 | `20261227T143454Z-1b3e6ae8` | G `ff3da42` | 10,000 entries, 1 pair, 2 at once, disk prepared once, and copied for both arms | 18/18 replays matched. One pair, so nothing is compared | 165 removed, 0 left |
 | `20261227T144933Z-01b750c8` | G `ff3da42` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 16.692 s and 54.247 s; fork faster in 6/6 pairs | 455 removed, 0 left |
+| `20261227T191222Z-6e95671b` | H `afd0b72` | 1,000,000 entries, 6 pairs, 2 at once, disk prepared once, and copied for both arms | 108/108 replays matched. Medians 18.460 s and 54.803 s; fork faster in 6/6 pairs | 455 removed, 0 left |
 <!-- /evidence:runs -->
 
 Each run asked the cluster again at its end for what carries its label, and found nothing. For the runs up to `a64f117` this was read back by hand as well. All of it was test resources of these runs.
@@ -437,7 +443,7 @@ vases are sold.
 
 > **What follows is what local containers of the same machine image show.** PostgreSQL is real there, and no memory is captured:
 > every branch is a new container led to the same state. The report says so, and calls itself not live. On Virtax, with
-> memory captured, [earlier and current versions of this code](guides/postgres-guest.md) came to the same result, including `ff3da42`,
+> memory captured, [earlier and current versions of this code](guides/postgres-guest.md) came to the same result, including `afd0b72`,
 > on 27 December 2026.
 
 ```bash
@@ -1000,8 +1006,8 @@ candidates/                        repairs
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
 | **Additional live V5 checks** | Signed smoke and diagnosis, read-only reconciliation, prepared-disk content comparison on `ff3da42`; controlled crash recovery on `1035462` removed all seven resources, with a concurrent recovery refused while the lease was held. Independent inventory checks showed zero remaining machines, points, disks and networks. |
-| **Added in V6, and not run on a cluster yet** | The list of what may get in, the look at the variables inside a machine, a point that is looked at again before each fork, the reaper, late arrivals after a closed journal, and the second copy of a journal. Confirmed on simulated clusters, on journals on this disk, and with real processes that were killed. The runs recorded above were made before |
-| **Not yet verified live** | Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V5 runs. |
+| **Additional live V6 checks** | On `afd0b72`, the strict capture policy and process-identity checks ran throughout both smoke tests, PostgreSQL reproduction and diagnosis, and the prepared-disk benchmark. A controlled `kill -9` left seven journal-owned resources and one frozen disk managed by Virtax; the reaper dry-run removed nothing, the explicit removal closed the journal, the frozen disk disappeared with its point, and independent lists were empty. The repeat was a no-op. Late arrivals and a second journal copy were tested on the simulated cluster, not a live multi-host deployment. |
+| **Not yet verified live** | Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
 
 ## Limitations
 

@@ -14,13 +14,14 @@ const row = (...cells: readonly (string | number)[]): string => `| ${cells.join(
 
 /** The names of the passages, and what is in each. A passage stands between `<!-- evidence:name -->` and `<!-- /evidence:name -->`. */
 export function passages(evidence: PublicEvidence): Readonly<Record<string, string>> {
-  const [checkout, inventory, orders] = (["live-checkout", "live-inventory", "live-v5-ff3da42-orders"] as const).map((name) => run(evidence, "diagnosis", name)) as [Of<"diagnosis">, Of<"diagnosis">, Of<"diagnosis">];
-  const reproduced = run(evidence, "diagnosis", "live-v5-ff3da42-reproduce");
+  const [checkout, inventory, orders] = (["live-checkout", "live-inventory", "live-v6-afd0b72-orders"] as const).map((name) => run(evidence, "diagnosis", name)) as [Of<"diagnosis">, Of<"diagnosis">, Of<"diagnosis">];
+  const reproduced = run(evidence, "diagnosis", "live-v6-afd0b72-reproduce");
   const earlier = (["live-v3-hardening-orders", "live-v3-orders"] as const).map((name) => run(evidence, "diagnosis", name));
-  const [cold, prepared] = (["live-benchmark", "live-v5-ff3da42-prepared-benchmark"] as const).map((name) => run(evidence, "benchmark", name)) as [Of<"benchmark">, Of<"benchmark">];
+  const [cold, prepared] = (["live-benchmark", "live-v6-afd0b72-prepared-benchmark"] as const).map((name) => run(evidence, "benchmark", name)) as [Of<"benchmark">, Of<"benchmark">];
   const [fromImage, fromCopy, spread] = [cold.figures!, prepared.figures!, prepared.prepared!];
   const each = spread.eachReplayWithAllOfThatMs;
   const historic = run(evidence, "benchmark", "live-v3-pristine-full");
+  const previous = run(evidence, "benchmark", "live-v5-ff3da42-prepared-benchmark");
   const disk = run(evidence, "benchmark", "live-v5-ff3da42-disk-compare");
   const { versions, guest } = evidence;
 
@@ -52,7 +53,7 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
 
     runs: [
       "Every figure here is taken from a report of its run by [scripts/build-evidence.ts](scripts/build-evidence.ts) and is in",
-      "[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Seven versions made them,",
+      "[docs/evidence.json](docs/evidence.json). The reports themselves name machines and a cluster, and are not public. Eight versions made them,",
       "and **a run says nothing about a later version**, the code beside this file included:",
       "",
       ...Object.entries(versions).map(([name, { commits, what }]) => `- **${name}**, ${what}: \`${commits.replace(" to ", "` to `")}\``),
@@ -103,7 +104,7 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
       "",
       `${prepared.cleanup.removed} resources were removed, and ${prepared.cleanup.left} left. The other live result, ${times(fromImage.ratioOfMedians)}, is of the`,
       "original mode, in which every restart made its disk from the image. Neither may be read as the other, and neither holds for other work.",
-      `Earlier version B measured ${times(historic.figures!.medianOfPairRatios)} paired, ${times(historic.figures!.ratioOfMedians)} ratio of medians and ${times(historic.prepared!.eachReplayWithAllOfThatMs.restart / historic.prepared!.eachReplayWithAllOfThatMs.fork)} including preparation.`,
+      `Earlier version B measured ${times(historic.figures!.medianOfPairRatios)} paired, ${times(historic.figures!.ratioOfMedians)} ratio of medians and ${times(historic.prepared!.eachReplayWithAllOfThatMs.restart / historic.prepared!.eachReplayWithAllOfThatMs.fork)} including preparation. Version G measured ${times(previous.figures!.medianOfPairRatios)} paired, ${times(previous.figures!.ratioOfMedians)} ratio of medians and ${times(previous.prepared!.eachReplayWithAllOfThatMs.restart / previous.prepared!.eachReplayWithAllOfThatMs.fork)} including preparation.`,
       "",
       `A separate one-pair content check on version G compared ${count(disk.diskContents!.files)} files and ${count(disk.diskContents!.bytes)} bytes before and after the benchmark, with matching per-entry hashes. Volatile paths are excluded: this is not a whole-device hash. ${disk.replays.asTheDiagnosis}/${disk.replays.made} replays matched; ${cleaned(disk)}. One pair is not a timing comparison.`,
     ].join("\n"),
@@ -115,7 +116,7 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
       guest.image,
       "```",
       "",
-      `Its smoke test passed (\`${run(evidence, "smoke", "live-v5-ff3da42-smoke").runId}\`), \`reproduce\` found the captured moment clean and the failure from it, each ${reproduced.byVerdict.reproduces} times`,
+      `Its smoke test passed (\`${run(evidence, "smoke", "live-v6-afd0b72-smoke").runId}\`), \`reproduce\` found the captured moment clean and the failure from it, each ${reproduced.byVerdict.reproduces} times`,
       `(\`${reproduced.runId}\`), and \`orders\` was diagnosed (\`${orders.runId}\`): ${orders.events} events to exactly ${orders.witness}, with all ${orders.shorterReplayed} shorter`,
       `selections that can happen replayed. ${orders.marks!.same}/${orders.marks!.forks} forks had all ${orders.marks!.marks} marks of the captured moment. ${orders.replays} replays, ${orders.cleanup.removed} resources removed, ${orders.cleanup.left} left.`,
       "",

@@ -2077,11 +2077,11 @@
       "title": "Two vases are delivered, and three are sold",
       "synthetic": true,
       "origin": {
-        "runId": "20261227T144657Z-b08835f0",
-        "startedAt": "2026-12-27T14:46:57.856Z",
-        "durationMs": 153230,
-        "sourceDigest": "59314e47df387cfc90e18f1d528294579abc276b050137698f8afd36debf3d1c",
-        "smokeRunId": "20261227T144406Z-3b93453a"
+        "runId": "20261227T190936Z-05b6e118",
+        "startedAt": "2026-12-27T19:09:36.762Z",
+        "durationMs": 164561,
+        "sourceDigest": "ab3420173b5384b58451209e175d5a9ed9805a12a27c47da7e6e86695c6d5235",
+        "smokeRunId": "20261227T190639Z-026c151d"
       },
       "seed": 1,
       "failure": {
@@ -3279,11 +3279,11 @@
   },
   "audited": {
     "origin": {
-      "runId": "20261227T144542Z-f60a0e5e",
-      "startedAt": "2026-12-27T14:45:42.356Z",
-      "durationMs": 74663,
-      "sourceDigest": "dddee5cfd8c35a4c8de63a78c807a2bb09e98dabcf3ad76e694d0f6516f8c46b",
-      "smokeRunId": "20261227T144406Z-3b93453a"
+      "runId": "20261227T190819Z-f0bedf56",
+      "startedAt": "2026-12-27T19:08:19.643Z",
+      "durationMs": 76218,
+      "sourceDigest": "c74ee93acf1922c7a20a72dcb9e3e09109986db0f215695d7f86117d388b6c5e",
+      "smokeRunId": "20261227T190639Z-026c151d"
     },
     "clean": 2,
     "reproduces": 2,
@@ -3293,9 +3293,9 @@
       "same": 4
     },
     "smoke": {
-      "runId": "20261227T144406Z-3b93453a",
-      "startedAt": "2026-12-27T14:44:06.615Z",
-      "sourceDigest": "a6033ccf08d5b6069ff0a3c093eef9c6f15169b5f688d4ed3f915558f8ebfc36",
+      "runId": "20261227T190639Z-026c151d",
+      "startedAt": "2026-12-27T19:06:40.001Z",
+      "sourceDigest": "51fd969d635037f75f239a02553dfba6f2a2ab50d3b9479c7f9cfc6020565306",
       "proofs": {
         "memory": "passed",
         "disk": "passed",
@@ -3355,11 +3355,11 @@
   },
   "prepared": {
     "origin": {
-      "runId": "20261227T144933Z-01b750c8",
-      "startedAt": "2026-12-27T14:49:33.675Z",
-      "durationMs": 498918,
+      "runId": "20261227T191222Z-6e95671b",
+      "startedAt": "2026-12-27T19:12:22.083Z",
+      "durationMs": 515930,
       "sourceDigest": "208a265b132165946b82b68f911bc31d17e0cf519146cc018cb27f3b0bd6b7d4",
-      "smokeRunId": "20261227T143351Z-8e0298fc"
+      "smokeRunId": "20261227T190533Z-2e5c89e7"
     },
     "incident": "payouts",
     "workload": 1000000,
@@ -3368,50 +3368,50 @@
     "pairs": [
       {
         "first": "fork",
-        "forkMs": 17011.3,
-        "restartMs": 53782.2
+        "forkMs": 19155.7,
+        "restartMs": 54555
       },
       {
         "first": "restart",
-        "forkMs": 16370.8,
-        "restartMs": 54440.4
+        "forkMs": 18631,
+        "restartMs": 54619.2
       },
       {
         "first": "fork",
-        "forkMs": 17477.9,
-        "restartMs": 53253.8
+        "forkMs": 17995.3,
+        "restartMs": 54986.7
       },
       {
         "first": "restart",
-        "forkMs": 17041,
-        "restartMs": 54258.3
+        "forkMs": 17743.1,
+        "restartMs": 53942.9
       },
       {
         "first": "fork",
-        "forkMs": 16372,
-        "restartMs": 54384
+        "forkMs": 19113,
+        "restartMs": 55241.4
       },
       {
         "first": "restart",
-        "forkMs": 16176.4,
-        "restartMs": 54235.9
+        "forkMs": 18288.2,
+        "restartMs": 55557.4
       }
     ],
     "medianMs": {
-      "fork": 16691.7,
-      "restart": 54247.1
+      "fork": 18459.6,
+      "restart": 54803
     },
-    "medianOfPairRatios": 3.25,
-    "ratioOfMedians": 3.25,
+    "medianOfPairRatios": 2.98,
+    "ratioOfMedians": 2.97,
     "pairsWonByFork": 6,
     "preparing": {
-      "ms": 27468.6,
+      "ms": 25991.5,
       "removingMs": 23.8,
       "eachReplayMs": {
-        "fork": 2369.3,
-        "restart": 6515.7
+        "fork": 2536,
+        "restart": 6572.6
       },
-      "ratio": 2.75
+      "ratio": 2.59
     },
     "replays": {
       "total": 108,
@@ -3499,25 +3499,25 @@
     "knownFindings": 0
   },
   "checks": {
-    "commit": "1b523bb",
+    "commit": "afd0b72",
     "tests": {
-      "passed": 1012,
-      "of": 1012
+      "passed": 1149,
+      "of": 1149
     },
-    "findingsFixed": 13,
+    "findingsFixed": 8,
     "refusedAttempts": 32
   },
   "commits": {
     "checkout": "0ccf295",
     "inventory": "0ccf295",
     "smoke": "2a8493e",
-    "orders": "ff3da42",
+    "orders": "afd0b72",
     "ordersC": "b1ebe39",
     "ordersA": "f8bc151",
-    "reproduction": "ff3da42",
-    "ordersSmoke": "ff3da42",
-    "prepared": "ff3da42",
-    "preparedSmoke": "ff3da42",
+    "reproduction": "afd0b72",
+    "ordersSmoke": "afd0b72",
+    "prepared": "afd0b72",
+    "preparedSmoke": "afd0b72",
     "benchmark": "a64f117",
     "benchmarkSmoke": "a64f117"
   }
