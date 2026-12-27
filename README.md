@@ -467,7 +467,8 @@ node src/cli.ts diagnose --trace my-trace.json
 ```
 
 Say `"synthetic": true` in it only if every name and number in it is made up. Without that, the report calls it *not declared
-synthetic*, and `publish` takes a review of the very text. A part of an incident's own trace needs no such word.
+synthetic*, and `publish` takes a review of the very text. A part of an incident's own trace needs no such word, and
+is all that a [cluster](#5-a-diagnosis-on-microvms) takes.
 
 `deps` names earlier events that this one cannot happen without. The `seed` decides who goes first when one event wakes
 several suspended tasks. Another application needs a module in `src/incidents/`, with its warm-up, its invariants and its
@@ -581,27 +582,34 @@ moment, every disk, and the arguments and environment of every process. Every fo
 afterwards, and cleaning the application before the capture would change the moment that is to be captured. So what must not be
 in it is refused before anything is sent:
 
-- **Data has to be declared.** A trace of your own that does not say `"synthetic": true`, and candidates from another directory,
-  take `--own-data`: your word that they may lie on that cluster. The report keeps it under `run.live.data`, and calls the rest
-  `declared-synthetic`: somebody said so, nobody checked it, and it does not mean that real data was made anonymous.
-- **So has an image.** Two are known here, each by its digest and its place: the official Node image that is used unless you
-  give another, and [the PostgreSQL image](guides/postgres-guest.md) that this project made and published. Any other takes `--own-image`, also the same
-  one under a tag or from another registry: your word that you know what its files and its environment hold. It is not
-  `--own-data`, and neither stands for the other. The smoke test asks for it as well, **before it calls the cluster**.
+- **Only what was read here gets in.** A cluster is given the applications, events, repairs, files and commands of this repository, each held
+  to the digest that it was read with, in [`src/live/approved.ts`](src/live/approved.ts). A trace of your own can be some of an
+  incident's own events. One with other events is refused, also when it says `"synthetic": true`, since a name or a password without a form is
+  found by no search. **No option changes that:** `--own-data`, which was a word for it in earlier versions, is refused. With mock and
+  `--provider container` your own data runs as before, on your own computer.
+- **The same holds for an image.** Two are known here, each by its digest and its place: the official Node image that is used unless you
+  give another, and [the PostgreSQL image](guides/postgres-guest.md) that this project made and published. Any other is refused, also the same
+  one under a tag or from another registry, and `--own-image` does not change that. The smoke test decides on it as well, **before it calls
+  the cluster**. What is in an image that you have as a file: `node src/cli.ts scan-image <archive>` looks through every layer, here and offline.
+  It lets nothing in.
+- **It is asked for each thing, and not only at the start.** The code that starts a machine, runs a command or writes a file asks the same list each time,
+  and without that list it does not work on a cluster at all.
 - **What looks like a secret is refused in any case:** private keys, tokens with a known form, addresses with a password in
   them, the key of the cluster itself, files such as `.env`, `.aws/credentials` or `id_rsa`, and values under names like
   `password` or `apiKey`. Such names are looked for in data, in `.env`, YAML, INI and JSON texts, in the words of a command, and in
   the files and texts inside of these. In code, a value that is written out counts, and a declaration does not. The refusal
   says where and of what kind, and does not repeat the value. Where there has to be something, write `[redacted]`.
-- **What looks as if it were about a person takes the word for real data,** whatever the trace says of itself: an e-mail address, a phone
+- **What looks as if it were about a person is refused,** whatever the trace says of itself: an e-mail address, a phone
   number, an account, a card or a personal number. It knows these forms and no names.
+- **A machine is asked which variables are in it,** before its application starts and around each capture, and held against what it was asked for. One
+  that nobody asked for, from the vendor or anybody else, is named without its value, and the machine is not used.
 - **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
   and SHA-256, whose image it is, and what was not looked into.
 
-**That is no scan of everything.** A password goes unnoticed that has no known form and no telling name right beside it, as in
+**The search is no scan of everything,** which is why the list decides and not the search. A password goes unnoticed that has no known form and no telling name right beside it, as in
 `setPassword("…")` or `curl -u name:…`, and so does what is packed, encoded or encrypted. Of an image only what it sets for its environment and its command is looked at, which the cluster says once it
-has fetched it: with a secret there, no machine starts, but the cluster has the image already. Its files are not looked at, and
-nor is what the application draws or loads while it runs. See [what to put on a cluster](SECURITY.md#what-to-put-on-a-cluster).
+has fetched it: with a secret there, no machine starts, but the cluster has the image already. The memory of a machine is not
+searched, and nor is what the application draws or loads while it runs. See [what to put on a cluster](SECURITY.md#what-to-put-on-a-cluster).
 
 **A machine is looked at again before and after each capture and each command.** If its egress was opened meanwhile, or somebody
 put another machine on its network, plugged something in or led a port to it, the run uses nothing more of it. Whether a machine
@@ -648,7 +656,8 @@ node src/cli.ts recover <run>
 
 The first lists the runs of this computer that ended without seeing everything removed, and asks no cluster. The second shows
 what is still there of one, and removes nothing. It ends with the command that removes exactly that. A run of another computer
-is recovered on that computer. See [SECURITY.md](SECURITY.md#what-a-killed-run-leaves). What runs of other computers left is only
+is recovered on that computer. See [SECURITY.md](SECURITY.md#what-a-killed-run-leaves), and [the guide](guides/recovery.md) for what comes
+late, a second copy of the journals, and a reaper that does this without you, if you tell it to. What runs of other computers left is only
 listed:
 
 ```bash
@@ -738,10 +747,12 @@ looks again for as long as you leave the terminal open:
 node src/cli.ts reconcile --every 300
 ```
 
-To remove something stays a decision of somebody who has read the plan. Do not put `recover --confirm` or a `vx ... remove` into a
-timer: a label and a date do not show that nobody uses a machine any more.
+**To have it removed as well, there is `reap --remove`,** and nothing else belongs into a timer. It takes only what the whole journal of a run of this very
+computer knows, once the process of that run is shown to be gone, and leaves the rest for somebody. Without `--remove` it says what
+would go. [guides/recovery.md](guides/recovery.md) has what it asks for before each removal, and examples for systemd, cron and launchd.
+Do not put `recover --confirm` or a `vx ... remove` there: a label and a date do not show that nobody uses a machine any more.
 
-When a computer goes away for good, hand its runs over first, and have a copy of `.forklab/journals`:
+When a computer goes away for good, hand its runs over first, and have [a second copy of its journals](guides/recovery.md#a-second-copy-of-the-journals):
 [SECURITY.md](SECURITY.md#what-a-killed-run-leaves) says how, and what cannot be done afterwards.
 
 ### What the evidence means
@@ -840,7 +851,7 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, attest, keygen, leftovers, recover, reconcile, service, stored
+src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, attest, keygen, leftovers, recover, reconcile, reap, scan-image, service, stored
 src/core/options.ts                which command takes which option
 src/core/private-files.ts          where reports lie, for nobody else to read
 src/core/database.ts               a small store for one computer, and leases with a number that only goes up
@@ -889,13 +900,19 @@ src/providers/virtax/transport.ts        the one place that reaches into the SDK
 src/providers/virtax/journal.ts          what a run is about to make, written down before it asks
 src/providers/virtax/recovery.ts, sweep.ts  what a killed run left, its removal, and the look at each thing that it is gone
 src/providers/virtax/reconcile.ts, handover.ts  all journals against all that is there, and a run that changes computers
+src/providers/virtax/reaper.ts           removes what killed runs left, once it is told to, by their journals alone
+src/providers/virtax/copies.ts           the second copy of every journal, and what holds the two against each other
+src/providers/virtax/as-asked.ts, inside.ts  whether a machine has what was asked for and nothing more, by the cluster and by itself
+src/providers/virtax/approval.ts         who is asked before anything gets into a machine
 src/providers/virtax/cut-off.ts          whether a machine is still as closed as it was started
 src/providers/virtax/capacity.ts         the size of machines, how many at once, and whether they fit
 src/providers/virtax/guest-exec.ts, guest-files.ts  commands and files in a machine, within limits
 src/providers/virtax/storage.ts, storage-summary.ts  what the cluster says of disks and points, and what it does not
 src/providers/virtax/disk-contents.ts    what a prepared disk holds, read by a machine of its own
 src/live/capture-policy.ts               what may get into a snapshot, and the list of it
-src/live/images.ts                 the images that are known by their digest, and the word that any other takes
+src/live/approved.ts               all that may get into a machine of a cluster, by the digests of what was read
+src/live/images.ts                 the images that are known by their digest
+src/live/image-scan.ts             looks through every layer of an image that is a file here
 src/live/smoke.ts                  the live smoke test and its checks
 src/live/proof.ts                  what may vouch for a checkout run on Virtax
 src/live/attested.ts, used-proofs.ts  who vouches for it, for whom and until when, and whether it was used before
@@ -962,6 +979,7 @@ candidates/                        repairs
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
 | **Additional live V5 checks** | Signed smoke and diagnosis, read-only reconciliation, prepared-disk content comparison on `ff3da42`; controlled crash recovery on `1035462` removed all seven resources, with a concurrent recovery refused while the lease was held. Independent inventory checks showed zero remaining machines, points, disks and networks. |
+| **Added in V6, and not run on a cluster yet** | The list of what may get in, the look at the variables inside a machine, a point that is looked at again before each fork, the reaper, late arrivals after a closed journal, and the second copy of a journal. Confirmed on simulated clusters, on journals on this disk, and with real processes that were killed. The runs recorded above were made before |
 | **Not yet verified live** | Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V5 runs. |
 
 ## Limitations
@@ -975,6 +993,8 @@ candidates/                        repairs
   in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are three users of the machine, and
   [SECURITY.md](SECURITY.md) says what that keeps out and what not.
 - **Repairs are replayed once each,** and `fixes` means that these four rehearsals passed.
+- **A cluster is for the incidents of this repository.** Your own data, application or image runs with mock or in containers here. To put one on a
+  cluster takes a change to [`src/live/approved.ts`](src/live/approved.ts) by somebody who has read all of it.
 - **A cluster may not say which image it booted.** The one these runs were made on never named a digest. So an image has to be
   given by its digest there, and a smoke test on a tag vouches for nothing.
 - **MOCK is not a security boundary.** Node's permission model keeps a branch from other files and from starting
@@ -986,7 +1006,7 @@ candidates/                        repairs
   test can be signed.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
 - **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster use
-  `recover` as above. What the cluster never answered stays open there until something is known about it.
+  `recover` as above, or have [the reaper](guides/recovery.md) set up before. What the cluster never answered stays open there until something is known about it.
 - One subject, one capture per run, whole-file patches. The mock provider was tested on macOS, and the smoke and diagnosis commands on Linux x86-64.
 
 ## Next steps

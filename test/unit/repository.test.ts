@@ -96,7 +96,7 @@ test("no licence is given while nobody has chosen one, and the documents say so"
 test("the documents name every command and only files that are there", () => {
   const documents = ["README.md", "SECURITY.md", ...readdirSync(join(ROOT, "guides")).map((name) => `guides/${name}`)];
   const [help] = /const HELP = `[^]*?`;/.exec(read("src/cli.ts"))!;
-  for (const command of ["diagnose", "reproduce", "benchmark", "run", "verify", "view", "publish", "smoke", "leftovers", "stored"]) {
+  for (const command of ["diagnose", "reproduce", "benchmark", "run", "verify", "view", "publish", "smoke", "leftovers", "recover", "reconcile", "reap", "scan-image", "stored"]) {
     assert.match(help, new RegExp(`node src/cli\\.ts ${command}\\b`), command);
     assert.ok(read("README.md").split("## Architecture")[1]!.split("\n").find((line) => line.startsWith("src/cli.ts"))!.includes(command), command);
   }

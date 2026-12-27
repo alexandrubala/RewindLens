@@ -90,13 +90,18 @@ still works and can still be repaired. It runs in local containers.
   here has tried it. Each run on a cluster says `NOT SHOWN`, with the names of the host services that the cluster lists. If you have some,
   try from a machine what they answer before you put anything on that cluster that must not reach them.
 - **A snapshot is a copy of everything.** Memory, disks and the environment of every process are in the point, in every fork, and
-  in the storage of the cluster, for whoever may use its key. RewindLens refuses [data that nobody declared to be made up, an image
-  that it does not know, and what looks like a secret](README.md#5-a-diagnosis-on-microvms), but does not look into an image's files.
-  Data that was declared to be made up and holds what looks like somebody's address, phone, account, card or personal number is taken
-  for real data. That goes by form, and a name has none.
-  [What to put on a cluster](#what-to-put-on-a-cluster) follows from that. The vendor documents no end
+  in the storage of the cluster, for whoever may use its key. So a cluster is given [only what was read here](#what-to-put-on-a-cluster),
+  by its digest, and no option lets anything else in. The vendor documents no end
   date for a point. So each thing of a run is labelled `forklab-expires`, a day after the run began, and `leftovers` calls it
-  overdue after that. Nothing is removed by the date alone: `recover` does it, on your word.
+  overdue after that. Nothing is removed by the date alone: `recover` does it, on your word, or [`reap --remove`](guides/recovery.md), if you run it.
+- **A point is looked at again before each fork.** It has to be there, with the labels of the run that starts from it, and to be of the same machine
+  and disks as when it was captured. A run starts nothing from what another one has captured.
+- **Which variables are in a machine is asked twice.** Of the cluster when it says that the machine runs, before that is taken for what it should be,
+  and in the machine itself, by a command there that looks at its own variables and at those the application was started with, before that gets
+  anything to do and around each capture. One that nobody asked for refuses the machine, by its name and
+  without its value. **What is not seen:** one that was set and taken back between two looks, files that something put on the disk, the memory
+  of other processes, and what the vendor's own first process keeps to itself. If a cluster sets a variable of its own in every machine,
+  every run is refused until somebody has read what it is.
 - **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
   still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
   not put it there.
@@ -108,9 +113,9 @@ still works and can still be repaired. It runs in local containers.
   [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest. Only the
   evidence of a smoke test [can be signed](#who-made-the-evidence). An unsigned one still opens a run, which then says `NOT SIGNED`.
-- **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax nothing ends by itself, and no time
+- **After `kill -9` nobody cleans up a cluster unless you have set that up.** Containers end by themselves. On Virtax nothing ends by itself, and no time
   limit can be set there. `node src/cli.ts recover` lists the runs of this computer that ended early, and
-  [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan.
+  [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan. `reap --remove` does that from a timer of yours.
 - **A run that cannot write its log ends.** On a full disk nothing new is begun, what is running is waited for, everything is
   removed, and the outcome is `inconclusive` with exit code 3. The log then stops in the middle.
 - **What a cluster says of a failure is kept, with less in it.** Every call that failed or had to be asked again is in the log as
@@ -127,21 +132,33 @@ still works and can still be repaired. It runs in local containers.
 
 ## What to put on a cluster
 
-**Nothing that must not be copied.** Every fork starts with the whole state of the first machine, and has to: to take the
+**Nothing but what this repository holds.** A run on a cluster takes its four incidents, their warm-ups, rehearsals and repairs, the shop of `run`
+with its three candidates, the smoke test, and two images. All of it was read, and stands with its digest in
+[`src/live/approved.ts`](src/live/approved.ts). Anything else is refused before the cluster is called, and once more by the code that starts a machine, runs a
+command or writes a file. There is no option for it. A changed fixture is unknown by that alone.
+
+The reason is that every fork starts with the whole state of the first machine, and has to: to take the
 application's or PostgreSQL's memory apart before a capture would change the moment that is to be captured. So nothing is
 cleaned there, and what counts is what gets in.
 
-- **Use made-up data, or take out what is about people and what is secret on your own computer,** before the first command here
-  reads it. RewindLens makes nothing anonymous. `"synthetic": true` is a declaration: it decides what is asked and what a report
-  says, and it is no proof that anybody checked. A real order with another name in it is still a real order.
+- **Real data is not supported on a cluster, and nothing here makes it anonymous.** The search for secrets and for what is about people goes by form.
+  A password without one, or a name with an address, is found by no search. So the search only gives a better reason for a refusal, and the
+  list decides. `"synthetic": true` is a declaration: it decides what a report says, and it lets nothing in.
+- **To approve something new is a change to that list,** in a commit that somebody can review: read all of it, down to every event, run
+  `node --test test/integration/approved.test.ts`, which says which digest is due, and write that down. The list shows that something was
+  read here. It does not show who read it, or how well.
 - **A secret has to be left out before the capture.** After it, the secret is in the point, in every fork, and in the storage of the
   cluster. If one got there, take it for known: revoke it, then remove the run. To remove it is not enough.
-- **An image is yours to know.** `--own-image` says that you know its files and its environment. Nobody here has scanned them.
+- **An image is one of two, by its digest and its place.** For any other, `scan-image <archive>` looks through its configuration, its history and
+  every file of every layer, also what a later layer hides, on this computer and without asking anybody. It compares each part with its digest,
+  names what it finds without repeating it, and lets nothing in. What it does not see: a password without a form, a name, and archives inside files.
+- **Whether a worker compares an image with its digest is not known.** The vendor's documents that were read do not say so. A run names the digest, and refuses where
+  the cluster says that it took another. Where it says nothing, the report says that.
 - **One person or team for one cluster.** Whoever has the cluster's key can read every point on it, and the journals are files on one
   computer. There is a part for [several tenants](guides/several-tenants.md), with tokens and limits. It runs on this computer alone and
   refuses a cluster, because nothing there can be shown to keep tenants apart. Do not offer any of this to others over a network.
-- **What is not promised:** that every secret is found in a text, that memory was searched, that an image is clean, or that
-  removed means erased. For the last, see above.
+- **What is not promised:** that every secret is found in a text, that memory was searched, that an image is clean, that storage
+  is encrypted, or that removed means erased. For the last, see above.
 
 ## The key of a cluster
 
@@ -207,16 +224,22 @@ changed since, the digest does not fit and you get the new plan.
 - **A journal notices when a line of it is lost or changed.** Each line names the one before it, and one that does not fit makes the
   journal say nothing. Then nothing is removed by it. Lines that are missing at the end show on the cluster, by things that have the
   journal's mark and are not in it. **Whoever writes a whole journal anew is not noticed.** It is as safe as your account.
-- **A journal is on one disk.** Copy `.forklab/journals` to where the computer's loss does not reach, and copy it again after each
-  run. If it is gone, the vendor's own commands and the run's label are what is left, and a person has to say what may go. Do not
-  copy it back over a newer one.
+- **A journal is on one disk, unless you name a second place.** With [`REWIND_JOURNAL_COPY`](guides/recovery.md#a-second-copy-of-the-journals) each line is
+  written and synced in both before the cluster is asked, and if either cannot be, nothing is asked for. It is refused on the same device.
+  That two devices are lost apart is for you to see to. With a copy, lines missing at the end are noticed too. If every copy is gone, the vendor's own commands
+  and the run's label are what is left, and a person has to say what may go.
+- **What comes after a journal was closed** is found by `reconcile` and planned by `recover <run>`: by its id, or by its name and mark where exactly one thing fits an
+  intent that had no answer. Two of one name, or a thing the journal does not know, take a person who says `--adopt <id>`.
 - **A run can change computers, with a signature.** `recover <run> --hand-over <computer> --key <private key>` signs, on the computer that
   began it, that its process is gone, for one other computer and for an hour. The first one refuses the run from then on. There,
   `recover --take-over <file> --trust <public key>` takes it once, and the rest is a plan to be read as always. If the first
   computer is gone for good, nobody can show that its run has ended, and it cannot be handed over.
 - **`reconcile` only looks.** It compares all journals here with all that is on the cluster, once or with `--every <s>` for as long as
   that terminal is open, and has no way to remove anything. Only one at a time writes down what it saw.
-- **Nothing does this by itself.** There is no timer, and a label or a date removes nothing. The README says
+- **Nothing does this by itself, unless you start it.** `reap --remove` removes without a person who reads each plan. It needs a whole journal, this very
+  computer and a process that is gone, makes the plan twice, holds a lease and a claim, and leaves whatever it cannot show. After failures it
+  waits longer each time, up to an hour, and goes on where it was after a restart. RewindLens installs no timer, and a label or a date
+  removes nothing. [guides/recovery.md](guides/recovery.md) has the conditions one by one, and the README
   [how to look regularly](README.md#looking-for-leftovers-regularly) with commands that only read.
 
 ## Before a report gets out
@@ -253,6 +276,8 @@ that is a cluster. Before you rely on one of the following, look at it there, wi
 | That a call without an answer is ended there too | Hold back the answers of the API for a while, as with a firewall rule of your own on a test cluster, and look for machines that came late |
 | That nothing stays after `kill -9` | Kill a run in each of its phases, then `recover`, `reconcile` and the vendor's own lists |
 | What copies and pins cost | The workers' own figures for their disks, before and after. The SDK has none |
+| That the reaper does what it says there | End a smoke test with `kill -9`, look with `reap`, then `reap --remove`, and compare with the vendor's own lists |
+| Whether the vendor sets variables of its own in a machine | The smoke test. It is refused with their names if so |
 | What is left of a removed point | Only the vendor or whoever runs its storage can say |
 
 ## The machine image

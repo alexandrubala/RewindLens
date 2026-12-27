@@ -109,6 +109,9 @@ it. The installed SDK, 0.1.21, has no field and no call for any of it, and nothi
 | A key for each tenant | A key is for all of the cluster. Whoever finds a hole in this program has everything |
 | Erasing | Nothing says when removed memory and disks are overwritten, or whether they are encrypted |
 
+No later part of this program changes that. The list of what may get into a machine keeps real data out, and is no wall between tenants. The
+[reaper](recovery.md) removes what a run left, and does not erase it.
+
 The list is in [`src/service/platform.ts`](../src/service/platform.ts). **Before that changes, each of these has to be shown on the
 cluster itself**, by a limit that is hit or a wall that holds, and not by somebody's word in a setting.
 

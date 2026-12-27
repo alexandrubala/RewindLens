@@ -43,9 +43,8 @@ mean time of a replay and of a sample with **all** of that charged to each arm, 
   `npm ci --omit=dev` done in a copy of this branch.
 - A smoke test that passed within 24 hours, on the same cluster and build, **with the same `--image`, letter for letter**. The
   capture code has changed since the recorded runs, so a proof made with an earlier commit is not accepted here.
-- An image that can be pulled without a sign-in. One that is not known here takes `--own-image` too, see the
-  [README](../README.md#5-a-diagnosis-on-microvms). It is asked for once in a run, and once in the smoke test. Give it by digest,
-  `<image>@sha256:…`: in the recorded live runs the cluster named no digest for a tag, and then a tag is refused.
+- One of the [two images that are known here](../README.md#5-a-diagnosis-on-microvms), by its digest, `<image>@sha256:…`. Any other is refused, in the run
+  and in the smoke test, and so is a tag.
 - Room for `--parallel` machines of 1 GiB, or of what `--memory` says, and one more, and for the 10 GiB disks, which take up only what is written to them.
 
 ## The commands

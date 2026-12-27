@@ -113,9 +113,10 @@ id. The build needs a Docker that knows `ADD --checksum` and `RUN --network`, an
   for a person:** RewindLens pushes nothing.
 - **Use the digest and not the tag** in every command below, `<registry>/<name>/rewindlens-guest-postgres@sha256:…`, so that no
   other image can take its place between the smoke test and the diagnosis.
-- **An image that you built yourself takes `--own-image`** in each of these commands, your word that you know what is in it. Only the
-  one that is named at the top is known here, from where it was published. A digest that differs is another image, and nothing
-  says that a worker compares the digest with what another registry sends.
+- **An image that you built yourself is refused on a cluster.** Only the one that is named at the top is known here, from where it was published, and no
+  option takes another. In local containers yours runs with `--provider container`. To have it approved, look through it with
+  `docker save <image> --output <file>` and `node src/cli.ts scan-image <file>`, read what that finds, and put its place and digest into
+  [`src/live/images.ts`](../src/live/images.ts) in a commit that is reviewed. Nothing says that a worker compares the digest with what a registry sends.
 
 ## What a machine needs
 
