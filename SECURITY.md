@@ -80,8 +80,9 @@ still works and can still be repaired. It runs in local containers.
   name no metadata service and say nothing of IPv6, so neither is claimed here: what a machine takes for its addresses and name
   servers is in the evidence, under `probes`.
 - **A snapshot is a copy of everything.** Memory, disks and the environment of every process are in the point, in every fork, and
-  in the storage of the cluster, for whoever may use its key. RewindLens refuses [data that nobody declared to be made up, and
-  what looks like a secret](README.md#5-a-diagnosis-on-microvms), but does not look into the image. The vendor documents no end
+  in the storage of the cluster, for whoever may use its key. RewindLens refuses [data that nobody declared to be made up, an image
+  that it does not know, and what looks like a secret](README.md#5-a-diagnosis-on-microvms), but does not look into an image's files.
+  [What to put on a cluster](#what-to-put-on-a-cluster) follows from that. The vendor documents no end
   date for a point. So each thing of a run is labelled `forklab-expires`, a day after the run began, and `leftovers` calls it
   overdue after that. Nothing is removed by the date alone: `recover` does it, on your word.
 - **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
@@ -105,6 +106,24 @@ still works and can still be repaired. It runs in local containers.
   your own application prints loses the key and the address alone, since it is evidence. Read a log before you give it away.
 - **A call that got no answer may still be carried out.** It is ended at its deadline, and the server is told. What Virtax does
   with it then is not documented. So such a thing is looked for, and reported as unknown when it does not show up.
+
+## What to put on a cluster
+
+**Nothing that must not be copied.** Every fork starts with the whole state of the first machine, and has to: to take the
+application's or PostgreSQL's memory apart before a capture would change the moment that is to be captured. So nothing is
+cleaned there, and what counts is what gets in.
+
+- **Use made-up data, or take out what is about people and what is secret on your own computer,** before the first command here
+  reads it. RewindLens makes nothing anonymous. `"synthetic": true` is a declaration: it decides what is asked and what a report
+  says, and it is no proof that anybody checked. A real order with another name in it is still a real order.
+- **A secret has to be left out before the capture.** After it, the secret is in the point, in every fork, and in the storage of the
+  cluster. If one got there, take it for known: revoke it, then remove the run. To remove it is not enough.
+- **An image is yours to know.** `--own-image` says that you know its files and its environment. Nobody here has scanned them.
+- **One person or team for one cluster.** This is a tool to run on a cluster of your own, and no service for many customers: whoever has
+  the cluster's key can read every point on it, there are no accounts and no walls between runs of different people, and the
+  journals are files on one computer. Do not offer it to others over a network as it is.
+- **What is not promised:** that every secret is found in a text, that memory was searched, that an image is clean, or that
+  removed means erased. For the last, see above.
 
 ## The key of a cluster
 

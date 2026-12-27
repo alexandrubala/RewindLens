@@ -125,7 +125,9 @@ environment. It needs no password: PostgreSQL knows it by the user it runs as. I
 writes to `HOME` or `TMPDIR` if it has to. The packages in the image are `pg` 8.23.1 and what that needs. The files, the SQL and
 the configuration may take 120 KiB together. All of them have to be in the directory itself: a link in there is refused.
 
-**Put no secret and no real person's data in any of them.** They are part of the machine's command, and reports quote them.
+**Put no secret and no real person's data in any of them.** They are part of the machine's command, and reports quote them. A file
+with a name such as `.env` or `.aws/credentials` is refused before it is read. On a cluster the files and the configuration are
+looked through for [what looks like a secret](../README.md#5-a-diagnosis-on-microvms) as well, which does not find every one.
 
 ### 2. Put in the gates
 

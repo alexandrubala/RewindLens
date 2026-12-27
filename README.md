@@ -562,12 +562,24 @@ afterwards, and cleaning the application before the capture would change the mom
 in it is refused before anything is sent:
 
 - **Data has to be declared.** A trace of your own that does not say `"synthetic": true`, and candidates from another directory,
-  take `--own-data`: your word that they may lie on that cluster. The report keeps it under `run.live.data`.
+  take `--own-data`: your word that they may lie on that cluster. The report keeps it under `run.live.data`, and calls the rest
+  `declared-synthetic`: somebody said so, nobody checked it, and it does not mean that real data was made anonymous.
+- **So has an image.** Two are known here, each by its digest and its place: the official Node image that is used unless you
+  give another, and [the PostgreSQL image](guides/postgres-guest.md) that this project made and published. Any other takes `--own-image`, also the same
+  one under a tag or from another registry: your word that you know what its files and its environment hold. It is not
+  `--own-data`, and neither stands for the other. The smoke test asks for it as well, **before it calls the cluster**.
 - **What looks like a secret is refused in any case:** private keys, tokens with a known form, addresses with a password in
-  them, values under names like `password` or `apiKey`, and the key of the cluster itself. The refusal says where and of what
-  kind, and does not repeat it. A password without a form or a telling name goes unnoticed.
+  them, the key of the cluster itself, files such as `.env`, `.aws/credentials` or `id_rsa`, and values under names like
+  `password` or `apiKey`. Such names are looked for in data, in `.env`, YAML, INI and JSON texts, in the words of a command, and in
+  the files and texts inside of these. In code, a value that is written out counts, and a declaration does not. The refusal
+  says where and of what kind, and does not repeat the value. Where there has to be something, write `[redacted]`.
 - **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
-  and SHA-256, and what was not looked into, such as the files and the environment of the image.
+  and SHA-256, whose image it is, and what was not looked into.
+
+**That is no scan of everything.** A password without a form or a telling name goes unnoticed, and so does what is packed, encoded
+or encrypted. Of an image only what it sets for its environment and its command is looked at, which the cluster says once it
+has fetched it: with a secret there, no machine starts, but the cluster has the image already. Its files are not looked at, and
+nor is what the application draws or loads while it runs. See [what to put on a cluster](SECURITY.md#what-to-put-on-a-cluster).
 
 ### 6. The benchmark on microVMs
 
@@ -826,6 +838,7 @@ src/providers/virtax/capacity.ts         the size of machines, how many at once,
 src/providers/virtax/guest-exec.ts, guest-files.ts  commands and files in a machine, within limits
 src/providers/virtax/storage.ts          what the cluster says of disks and points
 src/live/capture-policy.ts               what may get into a snapshot, and the list of it
+src/live/images.ts                 the images that are known by their digest, and the word that any other takes
 src/live/smoke.ts                  the live smoke test and its checks
 src/live/proof.ts                  what may vouch for a checkout run on Virtax
 src/live/connection.ts             connects, and tells a cluster from the vendor's fake

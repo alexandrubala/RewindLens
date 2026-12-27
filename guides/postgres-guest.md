@@ -113,6 +113,9 @@ id. The build needs a Docker that knows `ADD --checksum` and `RUN --network`, an
   for a person:** RewindLens pushes nothing.
 - **Use the digest and not the tag** in every command below, `<registry>/<name>/rewindlens-guest-postgres@sha256:…`, so that no
   other image can take its place between the smoke test and the diagnosis.
+- **An image that you built yourself takes `--own-image`** in each of these commands, your word that you know what is in it. Only the
+  one that is named at the top is known here, from where it was published. A digest that differs is another image, and nothing
+  says that a worker compares the digest with what another registry sends.
 
 ## What a machine needs
 
