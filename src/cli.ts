@@ -34,6 +34,7 @@ import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, withTrace, type Incident } from "./incidents/incident.ts";
 import { formatInventory, preflight, type Contents, type Inventory, type Part } from "./live/capture-policy.ts";
+import { contentsOf } from "./live/contents.ts";
 import { apiSha256Of, DEFAULT_IMAGE, settingsFrom, warningOf, type Settings } from "./live/settings.ts";
 import { CONTAINER_LABEL, ContainerLab, containersOf, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
 import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers.ts";
@@ -568,24 +569,7 @@ function workloadsOf(given: string | undefined, { id, workload }: Incident): (nu
   return sizes;
 }
 
-const inJson = (what: string, data: unknown): Part => ({ what, text: JSON.stringify(data), data });
-
-/** Everything of a diagnosis or a benchmark that gets into a machine. */
-function contentsOf(incident: Incident, trace: Trace): Contents {
-  const command = adapterOf(incident).serve(8080, incident.app);
-  return {
-    own: incident.synthetic === true ? null : `the trace of ${incident.id}`,
-    parts: [
-      { what: `the application ${incident.id}`, text: command.join("\n"), words: command },
-      inJson("the trace", { title: trace.title, events: trace.events }),
-      inJson("the warm-up", incident.warmUp),
-      inJson("the rehearsals", [incident.ordinary.events, incident.cleanRoom.events]),
-      inJson("the repairs", incident.interventions),
-    ],
-  };
-}
-
-/** The same for the earlier experiment, whose shop is this repository's own. Candidates from elsewhere are somebody's. */
+/** What the earlier experiment puts into machines, whose shop is this repository's own. Candidates from elsewhere are somebody's. */
 async function contentsOfRun(directory: string): Promise<Contents> {
   const [subject, candidates] = await Promise.all([checkoutSubject(), loadCandidates(directory)]);
   const files = (whose: string, all: ReadonlyMap<string, Uint8Array>): Part[] => [...all].map(([path, bytes]) => ({ what: `${whose}: ${path}`, path, text: new TextDecoder().decode(bytes) }));

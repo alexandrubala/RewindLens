@@ -196,3 +196,12 @@ test("what a cluster changes by itself changes nothing: the worker, and what is 
   await run.capture(source, "p");
   assert.equal((await exec()).code, 0);
 });
+
+test("a point of another run starts nothing, whoever hands it over", SOON, async (t) => {
+  const { client, run, source, calls } = await running(t);
+  const theirs = await run.capture(source, "p");
+  const other = new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-2", ...QUICK });
+  const before = calls.arrived.length;
+  await assert.rejects(other.fork(theirs, "one"), /does not carry the labels of this run, so no machine is started from it/);
+  assert.equal(calls.arrived.length, before, "something was asked for");
+});

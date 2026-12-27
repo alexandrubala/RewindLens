@@ -1,4 +1,5 @@
 import { sha256 } from "../core/canonical.ts";
+import { personalIn } from "../core/personal.ts";
 import { isKeptForSecrets, secretIn, secretInData, secretInWords } from "../core/secrets.ts";
 import { UsageError } from "../core/usage-error.ts";
 import { imageKindOf, type ImageKind } from "./images.ts";
@@ -22,6 +23,9 @@ export interface Contents {
   readonly parts: readonly Part[];
 }
 
+/** More than this is not looked through, and so it is not sent. */
+export const MOST_SCANNED = 32 * 1024 * 1024;
+
 /** `declared-synthetic`: somebody said that it is made up. Nobody has checked that, and it does not mean that real data was made anonymous. */
 export type DataKind = "declared-synthetic" | "own";
 
@@ -44,12 +48,15 @@ const HOLDS = [
   "the state of its processors",
   "every disk, deleted files that were not overwritten included",
   "the arguments and the environment of every process",
+  "a copy in the cluster's own records of the command, the arguments and the environment of the machine, for everybody with a key to read",
 ];
 const UNSEEN = [
   "the files that the image brings along",
   "what the application draws or works out by itself",
   "whether data that was declared to be made up is",
   "a secret without a known form or a telling name, and whatever is packed, encoded or encrypted",
+  "what is about a person and has no form that gives it away, as a name has none",
+  "whether the cluster's storage is encrypted, and whether what is removed from it can still be read there",
 ];
 
 export interface Allowed {
@@ -64,11 +71,13 @@ export interface Allowed {
  * would change the very moment that is to be captured. So what must not be in it must not get into the machine.
  */
 export function assertMayBeCaptured({ own, parts }: Contents, { ownAllowed, key, now = new Date() }: Allowed): Inventory {
-  const known = key === undefined ? [] : [key];
-  for (const { what, text, data, words, path } of parts) {
-    if (path !== undefined && isKeptForSecrets(path)) throw refusal(`${what} is a file that programs keep secrets in`);
-    const why = (words === undefined ? null : secretInWords(words, known)) ?? secretIn(text, known) ?? secretInData(data, known);
-    if (why !== null) throw refusal(`${what} ${why}`);
+  const personal = lookThrough(parts, key);
+  if (own === null && personal !== null && !ownAllowed) {
+    throw new UsageError(
+      `${personal.what} is declared to be made up, and it holds what looks like ${personal.why}. So nobody can go by what was declared. Nothing was sent.\n` +
+        "If it is made up all the same, take an address or a number that is kept free for examples, as at example.com. If it is not, take it out on this computer,\n" +
+        "or say with --own-data that you may put it on that cluster, where a snapshot keeps it and every fork starts with it",
+    );
   }
   if (own !== null && !ownAllowed) {
     throw new UsageError(
@@ -78,12 +87,36 @@ export function assertMayBeCaptured({ own, parts }: Contents, { ownAllowed, key,
     );
   }
   return {
-    data: own === null ? "declared-synthetic" : "own",
+    data: own === null && personal === null ? "declared-synthetic" : "own",
     holds: HOLDS,
     given: parts.map(({ what, text }) => ({ what, bytes: Buffer.byteLength(text), sha256: sha256(text) })),
     unseen: UNSEEN,
     expires: new Date(now.getTime() + KEPT_MS).toISOString(),
   };
+}
+
+/**
+ * Refuses a secret, and says where the first thing is that looks personal. A look that fails or would never end finds nothing, and
+ * that is not the same as that nothing is there: then nothing is sent either. The failure is not repeated, since it could quote the text.
+ */
+function lookThrough(parts: readonly Part[], key: string | undefined): { readonly what: string; readonly why: string } | null {
+  const known = key === undefined ? [] : [key];
+  const bytes = parts.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
+  if (bytes > MOST_SCANNED) throw refusal(`all that would go into the machines is ${bytes} bytes, and at most ${MOST_SCANNED} are looked through`);
+  let personal: { what: string; why: string } | null = null;
+  for (const { what, text, data, words, path } of parts) {
+    if (path !== undefined && isKeptForSecrets(path)) throw refusal(`${what} is a file that programs keep secrets in`);
+    let why: string | null;
+    try {
+      why = (words === undefined ? null : secretInWords(words, known)) ?? secretIn(text, known) ?? secretInData(data, known);
+      const person: string | null = personal === null ? personalIn(text) : null;
+      if (person !== null) personal = { what, why: person };
+    } catch {
+      throw refusal(`${what} could not be looked through`);
+    }
+    if (why !== null) throw refusal(`${what} ${why}`);
+  }
+  return personal;
 }
 
 /** The same, and whose image it is that the machines are made from. */

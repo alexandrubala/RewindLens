@@ -9,7 +9,7 @@ import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type CallR
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
-import { sweep, type Kind, type Labelled } from "./sweep.ts";
+import { carries, sweep, type Kind, type Labelled } from "./sweep.ts";
 
 export { NET };
 export const RUN_LABEL = "forklab-run";
@@ -217,6 +217,8 @@ export class VirtaxRun {
     const frozen = point.disks["boot"];
     if (frozen === undefined) throw new Error(`point ${point.id} has no boot disk`);
     assertVouchedFor(`point ${point.name} (${point.id})`, point);
+    // All that was in the memory of its source is in it. So a run starts nothing from what another one has captured.
+    if (!carries(point, this.labels)) throw new Error(`point ${point.id} does not carry the labels of this run, so no machine is started from it`);
     await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
