@@ -44,7 +44,11 @@ function madeUpLive(report: DiagnosisReport, smoke: SmokeEvidence, change: (repo
   Object.assign(made.body, { provider: VIRTAX, forks: "memory" });
   made.run = runOf("20260101T000000Z-0000000a", smoke);
   made.evidence.sourceInstance = PLANTED.instance;
-  for (const row of made.evidence.counterfactuals) Object.assign(row, { branch: { ...row.branch, id: PLANTED.machine, disk: PLANTED.disk }, instance: PLANTED.instance, cleanup: { removed: [PLANTED.machine, PLANTED.disk], left: [] } });
+  // A machine and a disk for each fork, as on a cluster. All of their names begin with the planted one, so a search for that finds any of them.
+  for (const [index, row] of made.evidence.counterfactuals.entries()) {
+    const [id, disk] = [PLANTED.machine, PLANTED.disk].map((planted) => (index === 0 ? planted : `${planted}${index.toString(16).padStart(4, "0")}`));
+    Object.assign(row, { branch: { ...row.branch, id, disk }, instance: PLANTED.instance, cleanup: { removed: [id, disk], left: [] } });
+  }
   change(made);
   return JSON.parse(JSON.stringify(sealDiagnosis(made.run, made.body, made.evidence)));
 }
@@ -115,6 +119,14 @@ describe("what gets out of a report", () => {
     assert.equal(asFile(project(copy(sources), SCANNED)), asFile(projection));
   });
 
+  test("how often a shorter selection was confirmed is said for a strict report, and one from before says nothing of it", async () => {
+    assert.equal(projectIncident("checkout", sources.checkout, sources.smoke).confirmations, 2);
+    const before = madeUpLive(await diagnosisOf("checkout", { exact: true, confidence: "legacy" }), sources.smoke);
+    const projected = projectIncident("checkout", before, sources.smoke);
+    assert.ok(!("confirmations" in projected));
+    assert.deepEqual([projected.claim, projected.shorter], ["global-minimum", { possible: 40, replayed: 40, failed: 0 }]);
+  });
+
   test("replays of a fresh start or a repaired program are no answer for the captured moment", () => {
     const witness = projectIncident("checkout", sources.checkout, sources.smoke).answers.find(({ kept }) => kept.join(" ") === "e03 e06 e09")!;
     const same = sources.checkout.evidence.counterfactuals.filter(({ kept }) => kept.join(" ") === "e03 e06 e09");
@@ -161,6 +173,13 @@ describe("what gets out of a report", () => {
     const pair = ({ purpose, kept }: Any) => purpose === "exact" && kept.length === 2;
     refuses(checkout(({ evidence }) => evidence.counterfactuals.splice(evidence.counterfactuals.findIndex(pair), 1)), /smallest witness that its replays do not show/);
     refuses(checkout(({ evidence }) => (evidence.counterfactuals.find(pair).verdict = "reproduces")), /smallest witness that its replays do not show/);
+    refuses(checkout(({ body }) => body.search.exact.lengths.pop()), /smallest witness that its replays do not show/);
+    refuses(checkout(({ body }) => (body.settings.confidence = "certain")), /a confidence that is not known here/);
+    // Two replays on one fork are one replay that was written down twice.
+    refuses(checkout(({ evidence }) => {
+      const [one, other] = evidence.counterfactuals.filter(({ purpose, kept }: Any) => purpose === "exact" && kept.join() === evidence.counterfactuals.find(pair).kept.join());
+      other.branch.id = one.branch.id;
+    }), /each on a fork of its own/);
     refuses(checkout(({ evidence }) => (evidence.counterfactuals = evidence.counterfactuals.filter(({ kept }: Any) => kept.join(" ") !== "e03 e06"))), /no replay for a deletion/);
     refuses(checkout(({ body }) => (body.interventions[1].verdict = "fixes")), /does not follow from its tests/);
     refuses(checkout(({ body }) => (body.problems = ["something"])), /did not reach a diagnosis/);

@@ -8,6 +8,7 @@ import { changedParts } from "../../src/benchmark/prepared.ts";
 import { hundredth, medianOf } from "../../src/benchmark/statistics.ts";
 import { brokenPairs, countingOf } from "../../src/benchmark/summary.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
+import { recount } from "../../src/causal/recount.ts";
 import { digestOf } from "../../src/core/canonical.ts";
 import { incidentIds } from "../../src/incidents/index.ts";
 import { areasOf, isSmoke, outcomeOf, type SmokeEvidence } from "../../src/live/smoke.ts";
@@ -124,10 +125,14 @@ function diagnosisOf(report: DiagnosisReport) {
   const { search } = body;
   need(search?.witness != null, "a diagnosis has no witness");
   const carried = carriedOn(report);
+  const { confidence, confirmRuns } = body.settings;
+  need(confidence === undefined || (confidence === "strict" && recount(report).unfounded.length === 0), "a diagnosis claims what its replays do not show");
   return {
     kind: "diagnosis" as const, runId: runId(run.id), startedAt: instant(run.startedAt), durationMs: whole(run.durationMs),
     incident: incident(body.incident.id), outcome: oneOf(["diagnosed", "inconclusive"])(body.outcome), claim: oneOf(["global-minimum", "1-minimal", "reproduces"])(body.claim),
-    events: body.trace.events.length, witness: search.witness.length, shorterReplayed: search.exact === null ? null : whole(search.exact.evaluated),
+    events: body.trace.events.length, witness: search.witness.length, shorterReplayed: search.exact === null ? null : whole(search.exact.lengths?.reduce((sum, { ruledOut }) => sum + ruledOut, 0) ?? search.exact.evaluated),
+    // Only where every shorter selection had to be confirmed. The runs before had one replay for each, and say nothing here.
+    ...(confidence === undefined ? {} : { confirmations: whole(confirmRuns) }),
     budget: whole(body.settings.maxRuns), parallel: whole(run.maxParallel), replays: evidence.counterfactuals.length,
     byVerdict: { clean: evidence.counterfactuals.filter((row) => row.verdict === "clean").length, reproduces: evidence.counterfactuals.filter((row) => row.verdict === "reproduces").length },
     repairs: body.interventions.map((each) => verdict(each.verdict)),

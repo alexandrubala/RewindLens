@@ -8,6 +8,7 @@ import { isIntactBenchmark, followsFromSamples, type BenchmarkReport } from "../
 import type { Counterfactual, RehearsalResult } from "../../src/causal/diagnosis.ts";
 import type { PreparedBenchmarkReport } from "../../src/benchmark/prepared-report.ts";
 import { carriedOn, isIntact, type DiagnosisReport } from "../../src/causal/report.ts";
+import { recount } from "../../src/causal/recount.ts";
 import type { Verdict } from "../../src/causal/search.ts";
 import { Dependencies, type Trace } from "../../src/causal/trace.ts";
 import { byCodeUnit, canonicalJson, digestOf, sha256 } from "../../src/core/canonical.ts";
@@ -65,6 +66,8 @@ export interface PublicIncident {
   readonly deletions: readonly { readonly event: string; readonly kept: readonly string[]; readonly verdict: Verdict; readonly replays: number }[];
   /** Selections with fewer events than the witness that can happen, and how many of them were replayed. */
   readonly shorter: { readonly possible: number; readonly replayed: number; readonly failed: number };
+  /** Agreeing replays, each on a fork of its own, behind every selection in `shorter`. Absent for a report from before they were confirmed: one was enough there. */
+  readonly confirmations?: number;
   readonly steps: readonly { readonly id: string; readonly notes: readonly string[] }[];
   /** Every selection that was replayed on the captured moment of the unrepaired program, and nothing else. */
   readonly answers: readonly Answer[];
@@ -306,10 +309,17 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
   const whole = answered.get(witness.join(" "));
   need(again(whole) && whole?.verdict === "reproduces", `${what} does not show that its witness fails`);
   need(deletions.map(({ event }) => event).join(" ") === witness.join(" ") && deletions.every((each) => again(answered.get(each.kept.join(" "))) && ["clean", "invalid", "other-failure"].includes(each.verdict)), `${what} does not show that every event of its witness is needed`);
-  const shorter = countShorter(recording, witness.length, answered);
+  const { confidence, confirmRuns } = body.settings;
+  need(confidence === undefined || confidence === "strict", `${what} has a confidence that is not known here`);
+  const strict = confidence === "strict";
+  const shorter = countShorter(recording, witness.length, answered, strict ? confirmRuns : 1);
   if (claim === "global-minimum") {
-    need(shorter.replayed === shorter.possible && shorter.failed === 0 && search.exact?.globalMinimum === true && search.exact.evaluated === shorter.possible && search.exact.unresolved.length === 0, `${what} claims a smallest witness that its replays do not show`);
+    // `evaluated` counts what was asked, which is more than what is shorter once the exact search itself finds the witness. A strict report has the count for each length.
+    const counted = strict ? (search.exact?.lengths ?? []).reduce((sum, { ruledOut }) => sum + ruledOut, 0) : search.exact?.evaluated;
+    need(shorter.replayed === shorter.possible && shorter.failed === 0 && search.exact?.globalMinimum === true && counted === shorter.possible && search.exact.unresolved.length === 0, `${what} claims a smallest witness that its replays do not show`);
   }
+  // That each of these replays had a fork of its own is counted by the same code that `verify` uses.
+  if (strict) need(recount(report).unfounded.length === 0, `${what} claims what its replays do not show, each on a fork of its own`);
 
   const outcome = ({ verdict, reason }: { verdict: Verdict; reason: string | null }, skipped: readonly string[] = []) => ({ verdict: verdictOf(verdict), reason: reason === null ? null : said("reason")(reason), skipped: part(skipped) });
   const passes = ({ pass, reproduces, error }: RehearsalResult): RehearsalOutcome => {
@@ -345,6 +355,7 @@ export function projectIncident(id: "checkout" | "inventory" | "orders", report:
     reductions: search.reductions.map(({ to }) => part(to)),
     deletions,
     shorter,
+    ...(strict ? { confirmations: count(confirmRuns, "how many replays had to agree") } : {}),
     steps: timeline.map(({ id: event, applied, notes }) => {
       need(witness.includes(event) && applied, `${what} has a step that is not of its witness`);
       return { id: event, notes: notes.map(said("note")) };
@@ -388,7 +399,7 @@ function answersOf(rows: readonly Counterfactual[], part: (ids: readonly string[
     .sort((a, b) => a.kept.length - b.kept.length || byCodeUnit(a.kept.join(" "), b.kept.join(" ")));
 }
 
-function countShorter(trace: Trace, length: number, answered: ReadonlyMap<string, Answer>) {
+function countShorter(trace: Trace, length: number, answered: ReadonlyMap<string, Answer>, least: number) {
   const { events } = trace;
   const dependencies = new Dependencies(events);
   const found = { possible: 0, replayed: 0, failed: 0 };
@@ -396,7 +407,7 @@ function countShorter(trace: Trace, length: number, answered: ReadonlyMap<string
     if (dependencies.admits(chosen)) {
       const answer = answered.get(chosen.map((index) => events[index]!.id).join(" "));
       found.possible++;
-      if (answer !== undefined && answer.verdict !== "inconclusive") found.replayed++;
+      if (answer !== undefined && answer.verdict !== "inconclusive" && answer.replays >= least) found.replayed++;
       if (answer?.verdict === "reproduces") found.failed++;
     }
     if (chosen.length < length - 1) for (let next = from; next < events.length; next++) visit(next + 1, [...chosen, next]);

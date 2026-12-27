@@ -28,7 +28,7 @@ export function passages(evidence: PublicEvidence): Readonly<Record<string, stri
   const claimOf = (it: Of<"diagnosis">): string => {
     if (it.outcome === "inconclusive" && it.claim === "reproduces") return `The captured moment clean ${it.byVerdict.clean} times, the failure ${it.byVerdict.reproduces} times. Inconclusive as a diagnosis, by its budget of ${it.budget}`;
     if (it.outcome === "inconclusive") return `Inconclusive: the budget of ${it.budget} was used up. ${it.events} → ${it.witness}, 1-minimal, and no global minimum claimed`;
-    return it.claim === "global-minimum" ? `${it.events} → ${it.witness}, the global minimum for this trace: all ${it.shorterReplayed} shorter selections that can happen were replayed` : `${it.events} → ${it.witness}, 1-minimal: without any one of them it is gone. Whether something shorter would do is not known`;
+    return it.claim === "global-minimum" ? `${it.events} → ${it.witness}, the global minimum for this trace: all ${it.shorterReplayed} shorter selections that can happen were ${it.confirmations === undefined ? "replayed" : `ruled out, each by ${it.confirmations} replays that agreed`}` : `${it.events} → ${it.witness}, 1-minimal: without any one of them it is gone. Whether something shorter would do is not known`;
   };
   const outcomeOf = (it: Of<"benchmark">): string => {
     if (it.outcome === "inconclusive") return it.replays.made === 0 ? "Inconclusive before the first sample. No claim about speed" : `Inconclusive: ${it.replays.asTheDiagnosis}/${it.replays.made} replays as the diagnosis had them. No claim about speed`;
