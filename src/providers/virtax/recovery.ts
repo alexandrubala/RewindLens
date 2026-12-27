@@ -4,14 +4,14 @@ import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, rea
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Client } from "virtax";
-import { digestOf } from "../../core/canonical.ts";
+import { digestOf, sha256 } from "../../core/canonical.ts";
 import { secretIn } from "../../core/secrets.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { asLines } from "../../core/visible.ts";
 import { writeAll } from "../../core/write-all.ts";
 import type { CleanupReceipt } from "../provider.ts";
 import { Calls, CALL_MS, TEARDOWN_MS } from "./calls.ts";
-import { Entries, OWNER_LABEL, type Entry, type JournalHeader, type JournalLine, type ProcessId } from "./journal.ts";
+import { chained, Entries, OWNER_LABEL, type Entry, type JournalHeader, type JournalLine, type ProcessId } from "./journal.ts";
 import { carries, KINDS, lookAt, sweep, type Kind, type Labelled } from "./sweep.ts";
 import { RUN_LABEL } from "./virtax-run.ts";
 
@@ -64,10 +64,15 @@ export function stillGoing({ pid, startedAt, host, space }: ProcessId): string |
   return `its process, ${pid}, is still going${startedAt === null || other === null ? ", or another one that has its number" : ""}`;
 }
 
+/** The same for a run that may have been taken over. Whoever handed it over has shown there that its process is gone, and signed that. */
+export const goingOn = (process: ProcessId, { taken }: Pick<Entries, "taken">): string | null => (taken === null ? stillGoing(process) : taken === hostname() ? null : `it was taken over by another computer, ${taken}`);
+
 export interface JournalFile {
   readonly path: string;
   readonly header: JournalHeader;
   readonly entries: Entries;
+  /** Of the last whole line, for the next one to name. Null in a journal of the first kind, whose lines name none. */
+  readonly last: string | null;
 }
 
 /**
@@ -82,22 +87,37 @@ export function readJournal(path: string): JournalFile {
     const lines = readFileSync(file, "utf8").split("\n");
     // Without its line break it was not written to the end. What it was about was then never asked for.
     lines.pop();
-    const [first, ...rest] = lines.flatMap((line, index) => {
+    const whole = lines.flatMap((line, index) => {
       if (index > 0 && line.endsWith(CUT_OFF)) return [];
       try {
-        return [JSON.parse(line) as unknown];
+        return [{ at: index + 1, text: line, is: JSON.parse(line) as unknown }];
       } catch {
         throw new Error(`line ${index + 1} is damaged`);
       }
     });
+    const [first, ...rest] = whole.map(({ is }) => is);
     const header = first as JournalHeader | undefined;
-    if (header?.journal !== "forklab.journal/1" || typeof header.owner !== "string" || header.owner.length < 16 || typeof header.process?.pid !== "number") throw new Error("it is no journal of a run");
+    if ((header?.journal !== "forklab.journal/1" && header?.journal !== "forklab.journal/2") || typeof header.owner !== "string" || header.owner.length < 16 || typeof header.process?.pid !== "number") throw new Error("it is no journal of a run");
+    const last = header.journal === "forklab.journal/1" ? null : lastOf(whole);
     const entries = new Entries();
     for (const line of rest) entries.apply(line as JournalLine);
-    return { path, header, entries };
+    return { path, header, entries, last };
   } finally {
     closeSync(file);
   }
+}
+
+/**
+ * Holds each line to the one before it, and gives the digest of the last. Only of two that claim the journal at once does the second
+ * not name the first, and whoever has it then goes on from either.
+ */
+function lastOf(whole: readonly { readonly at: number; readonly text: string; readonly is: unknown }[]): string {
+  let may: string[] = [];
+  for (const { at, text, is } of whole) {
+    if (may.length > 0 && !may.includes((is as { prev?: unknown }).prev as string)) throw new Error(`line ${at} does not follow the one before it, so a line was changed, lost or put in`);
+    may = may.length > 0 && Object.hasOwn(is as object, "claim") ? [...may, sha256(text)] : [sha256(text)];
+  }
+  return may.at(-1)!;
 }
 
 /** At the end of a line that was cut off, so that the next one can begin. No line of a journal ends like this by itself. */
@@ -110,28 +130,31 @@ export interface Unfinished {
   readonly vouched: JournalFile[];
 }
 
-/** Every journal there that is not closed, those that nobody can read, and those that were closed on somebody's word. */
-export function unfinishedIn(directory: string): Unfinished {
+/** Every journal there, and those that nobody can read. */
+export function journalsIn(directory: string): { readonly all: JournalFile[]; readonly unreadable: Unfinished["unreadable"] } {
   let names: string[];
   try {
     names = readdirSync(directory).filter((name) => name.endsWith(".jsonl")).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { unfinished: [], unreadable: [], vouched: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { all: [], unreadable: [] };
     throw error;
   }
-  const unfinished: JournalFile[] = [];
+  const all: JournalFile[] = [];
   const unreadable: { name: string; why: string }[] = [];
-  const vouched: JournalFile[] = [];
   for (const name of names) {
     try {
-      const journal = readJournal(join(directory, name));
-      if (!journal.entries.closed) unfinished.push(journal);
-      else if (journal.entries.vouched().length > 0) vouched.push(journal);
+      all.push(readJournal(join(directory, name)));
     } catch (error) {
       unreadable.push({ name, why: messageOf(error) });
     }
   }
-  return { unfinished, unreadable, vouched };
+  return { all, unreadable };
+}
+
+/** Every journal there that is not closed, those that nobody can read, and those that were closed on somebody's word. */
+export function unfinishedIn(directory: string): Unfinished {
+  const { all, unreadable } = journalsIn(directory);
+  return { unfinished: all.filter(({ entries }) => !entries.closed), unreadable, vouched: all.filter(({ entries }) => entries.closed && entries.vouched().length > 0) };
 }
 
 interface Thing {
@@ -165,7 +188,8 @@ const callsFor = (budgetMs: number) => new Calls({ callMs: CALL_MS, retryMs: 10_
 /** Refuses a run that is going on, or may be, and one on another cluster. */
 export function assertRecoverable({ header, entries }: JournalFile, apiSha256: string): void {
   // Its own word that it asks for nothing more is as good as its end. Without that, the process has to be shown to be gone.
-  const going = entries.ended ? null : stillGoing(header.process);
+  if (entries.handed !== null) throw new UsageError(`run ${header.run} was handed over to ${entries.handed}, and only there it is recovered. Nothing was looked at or removed`);
+  const going = entries.ended ? null : goingOn(header.process, entries);
   if (going !== null) throw new UsageError(`run ${header.run} may not be over: ${going}. Nothing was looked at or removed`);
   if (header.apiSha256 !== apiSha256) throw new UsageError(`run ${header.run} was on another cluster than the one at VIRTAX_API. Nothing was looked at or removed`);
 }
@@ -316,7 +340,7 @@ function assertEvidence(text: string): void {
  * only ever added. So of two that come at once both see in the file who was first, and no claim is taken from a process that may
  * still be going.
  */
-function claim(path: string): string {
+export function claim(path: string): string {
   const { header, entries: { holder } } = readJournal(path);
   const going = holder === null ? null : stillGoing(holder.by);
   if (going !== null) throw new UsageError(`run ${header.run} is being recovered already, or may be: ${going}. Nothing was looked at or removed`);
@@ -327,7 +351,7 @@ function claim(path: string): string {
 }
 
 /** Where it cannot be written, the claim ends with this process. */
-function release(path: string, token: string): void {
+export function release(path: string, token: string): void {
   try {
     append(path, [{ at: new Date().toISOString(), released: token }]);
   } catch {
@@ -336,11 +360,17 @@ function release(path: string, token: string): void {
 }
 
 /** Only ever adds. Something may be adding to the file at the same moment, so nothing is cut from it. */
-function append(path: string, lines: readonly JournalLine[]): void {
+export function append(path: string, lines: readonly JournalLine[]): void {
+  let { last } = readJournal(path);
   const file = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
   try {
     const cut = readFileSync(file).at(-1) === 10 ? "" : `${CUT_OFF}\n`;
-    writeAll(file, `${cut}${lines.map((line) => `${JSON.stringify(line)}\n`).join("")}`);
+    const texts = lines.map((line) => {
+      const text = last === null ? JSON.stringify(line) : chained(JSON.stringify(line), last);
+      if (last !== null) last = sha256(text);
+      return `${text}\n`;
+    });
+    writeAll(file, `${cut}${texts.join("")}`);
     fsyncSync(file);
   } finally {
     closeSync(file);
@@ -355,7 +385,7 @@ export function formatUnfinished({ unfinished, unreadable, vouched }: Unfinished
       const open = entries.open();
       const made = open.filter(({ id }) => id !== null).length;
       const cluster = apiSha256 === null ? "" : header.apiSha256 === apiSha256 ? ", on this cluster" : ", on another cluster than the one at VIRTAX_API";
-      const going = entries.ended ? null : stillGoing(header.process);
+      const going = entries.handed !== null ? `it was handed over to ${entries.handed}` : entries.ended ? null : goingOn(header.process, entries);
       const held = entries.holder === null ? null : stillGoing(entries.holder.by);
       return `${header.run}  ${made} made and not seen removed, ${open.length - made} asked for without an answer${cluster}${going === null ? "" : `. IT MAY STILL BE GOING: ${going}`}${held === null ? "" : `. IT IS BEING RECOVERED, or may be: ${held}`}`;
     }),

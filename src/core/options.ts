@@ -22,6 +22,12 @@ const OPTIONS = {
   reviewed: { type: "string" },
   confirm: { type: "string" },
   "not-made": { type: "string" },
+  "hand-over": { type: "string" },
+  "take-over": { type: "string" },
+  key: { type: "string" },
+  trust: { type: "string" },
+  every: { type: "string" },
+  times: { type: "string" },
   "own-data": { type: "boolean" },
   "own-image": { type: "boolean" },
   cpus: { type: "string" },
@@ -49,7 +55,9 @@ const TAKES = {
   publish: ["reviewed"],
   smoke: ["live", "image", "own-image", "wait", ...SIZE, "timeout", "json"],
   leftovers: ["provider"],
-  recover: ["confirm", "not-made"],
+  recover: ["confirm", "not-made", "hand-over", "take-over", "key", "trust"],
+  reconcile: ["every", "times"],
+  keygen: [],
   stored: [],
 } as const satisfies Record<string, readonly Option[]>;
 
@@ -77,7 +85,7 @@ export function parseOptions(command: Command, args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   onlyThese(parsed.values, TAKES[command], command);
-  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
   const { values: given, positionals } = parsed;
   return { given, values: { ...DEFAULTS, ...given }, positionals };
 }

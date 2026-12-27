@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { hostname } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
 import { preparedBenchmark, type PreparedSource } from "./benchmark/prepared.ts";
@@ -22,6 +24,7 @@ import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./co
 import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
 import { redact, withoutAddress } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
+import { newKeys, readPrivateKey, readTrustedKey } from "./core/signing.ts";
 import { runtimeProblem } from "./core/runtime.ts";
 import { formatStored, storedIn } from "./core/stored.ts";
 import { UsageError } from "./core/usage-error.ts";
@@ -77,6 +80,11 @@ and finds out which events the failure needs.
                                            cluster, or show what is still there of one. It removes only what its plan names, and
                                            only for: --confirm <digest of that plan>. What had no answer stays open, unless you
                                            can show that it was never made: --not-made "<how you know>" beside it
+                                           For another computer to do so when this one goes away: --hand-over <its name> --key <file>
+                                           here, and there --take-over <file> --trust <public key>
+  node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
+                                           says what is left, came late, is overdue or is in no journal, and removes nothing
+  node src/cli.ts keygen <file>            make a key to sign with, and its public half beside it. No file is written over
   node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
@@ -114,6 +122,14 @@ Options for smoke
 
 Options for leftovers
   --provider <name>     container (default) or virtax
+
+Options for recover
+  --key <file>          the private key of keygen, to sign what is handed over
+  --trust <file>        the public key of whoever may hand over runs to this computer
+
+Options for reconcile
+  --every <s>           look again after this many seconds, 10 to 86400, until it is stopped. It stays in this terminal and installs nothing
+  --times <n>           with --every: how many looks
 
 Options for all that run something
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
@@ -690,6 +706,7 @@ async function recover(args: string[]): Promise<number> {
   const { values, positionals } = parseOptions("recover", args);
   const [run, ...extra] = positionals;
   if (extra.length > 0) throw new UsageError("recover takes one run");
+  if (values["hand-over"] !== undefined || values["take-over"] !== undefined || values.key !== undefined || values.trust !== undefined) return await handover(run, values);
   const live = await loadLive();
   const found = live.unfinishedIn(JOURNALS);
   if (run === undefined) {
@@ -720,6 +737,88 @@ async function recover(args: string[]): Promise<number> {
   } finally {
     await client.close();
   }
+}
+
+/** One computer gives up a run and another takes it, by a file that whoever runs both carries over. No cluster is asked for anything. */
+async function handover(run: string | undefined, values: Values): Promise<number> {
+  const { "hand-over": to, "take-over": from, key, trust } = values;
+  if (values.confirm !== undefined || values["not-made"] !== undefined) throw new UsageError("--confirm and --not-made go with a plan, and not with a run that changes computers");
+  const { handOver, handoverOf, takeOver } = await import("./providers/virtax/handover.ts");
+  const { readJournal } = await loadLive();
+  const { apiSha256 } = clusterSettings();
+  if (to !== undefined) {
+    if (from !== undefined || trust !== undefined || key === undefined || run === undefined) throw new UsageError("to hand a run over: recover <run> --hand-over <computer> --key <private key>");
+    const signing = readPrivateKey(key);
+    const path = join(JOURNALS, `${runNamed(run)}.jsonl`);
+    if (!existsSync(path)) throw new UsageError(`there is no run ${run} here`);
+    // Given already, and the file did not get there. It can be made again for that computer, and for no other.
+    const again = readJournal(path).entries.handed;
+    if (again !== null && again !== to) throw new UsageError(`run ${run} was handed over to ${again}. Nothing was changed`);
+    const given = again === null ? handOver(path, { to, key: signing, apiSha256 }) : handoverOf(path, { key: signing });
+    const directory = await privateDirectory(join(DATA, "handovers"));
+    await writePrivate(join(directory, `${run}.json`), `${JSON.stringify(given)}\n`);
+    say(`Handed over  ${run} to ${to}. This computer will not recover it any more\nTo carry there, privately, within an hour: ${fromHere(directory, `${run}.json`)}\nSigned with  ${given.keyId}`);
+    return EXIT.ok;
+  }
+  if (from === undefined || trust === undefined || key !== undefined || run !== undefined) throw new UsageError("to take a run over: recover --take-over <file> --trust <public key of who hands it over>");
+  const path = takeOver(readJsonFile(from, MOST_BYTES.report), await privateDirectory(JOURNALS), { trusted: readTrustedKey(trust), apiSha256 });
+  say(`Taken over   ${readJournal(path).header.run}. Nothing was asked of a cluster. To see what is there of it: node src/cli.ts recover ${readJournal(path).header.run}`);
+  return EXIT.ok;
+}
+
+/** It becomes the name of a file. */
+function runNamed(run: string): string {
+  if (!/^[A-Za-z0-9][\w-]{0,199}$/.test(run)) throw new UsageError(`there is no run ${run} here`);
+  return run;
+}
+
+/** Looks, says what it found, and has no option that removes anything. */
+async function reconcileCommand(args: string[]): Promise<number> {
+  const { values } = parseOptions("reconcile", args);
+  if (values.times !== undefined && values.every === undefined) throw new UsageError("--times goes with --every");
+  const every = values.every === undefined ? null : wholeNumber("--every", values.every, 10, 86_400);
+  const times = every === null ? 1 : wholeNumber("--times", values.times ?? "1000000", 1, 1_000_000);
+  const settings = clusterSettings();
+  const live = await loadLive();
+  const { formatLook, needsSomebody, reconcile, Sightings } = await import("./providers/virtax/reconcile.ts");
+  return await interruptible(async (signal) => {
+    const sightings = new Sightings(join(await privateDirectory(DATA), "reconcile.db"));
+    let code: number = EXIT.ok;
+    try {
+      for (let look = 1; look <= times && !signal.aborted; look++) {
+        try {
+          const { client } = await live.openCluster(settings);
+          try {
+            const calls = new live.Calls({ callMs: 30_000, retryMs: 10_000, signal });
+            const found = await reconcile({ client, calls, journals: JOURNALS, apiSha256: settings.apiSha256, sightings, holder: `${hostname()} ${process.pid}` });
+            say(formatLook(found));
+            code = needsSomebody(found) ? EXIT.leftovers : EXIT.ok;
+          } finally {
+            await client.close();
+          }
+        } catch (error) {
+          // One look that fails says nothing of the cluster. The next may succeed, and the last one decides.
+          if (every === null) throw error;
+          warn(oneLine(`NOT KNOWN  ${new Date().toISOString()}: ${error instanceof Error ? error.message : String(error)}`));
+          code = EXIT.inconclusive;
+        }
+        if (every !== null && look < times) await sleep(every * 1000, undefined, { signal }).catch(() => {});
+      }
+      return code;
+    } finally {
+      sightings.close();
+    }
+  });
+}
+
+/** For whoever signs what another computer, or another person, has to be able to believe. */
+async function keygen(args: string[]): Promise<number> {
+  const { positionals } = parseOptions("keygen", args);
+  const [path, ...extra] = positionals;
+  if (path === undefined || extra.length > 0) throw new UsageError("keygen takes the name of one new file");
+  const { keyId, publicPath } = newKeys(resolve(path));
+  say(`Private    ${path}, for you alone. Whoever has it can sign as you\nPublic     ${publicPath}, for whoever is to believe you\nKey        ${keyId}, to compare over another way than the one the file takes`);
+  return EXIT.ok;
 }
 
 /** What earlier runs have stored here. It is a list to read as well. */
@@ -915,7 +1014,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, stored,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, stored,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fsyncSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import { sha256 } from "../../core/canonical.ts";
 import { writeAll } from "../../core/write-all.ts";
 import type { Kind } from "./sweep.ts";
 
@@ -18,7 +19,8 @@ export interface ProcessId {
 }
 
 export interface JournalHeader {
-  readonly journal: "forklab.journal/1";
+  /** In the second kind each line names the one before it by its digest, so that a line that was lost or changed is noticed. */
+  readonly journal: "forklab.journal/1" | "forklab.journal/2";
   readonly run: string;
   readonly owner: string;
   /** Which cluster, by the digest that evidence uses as well. */
@@ -50,6 +52,10 @@ export type JournalLine = { readonly at: string } & (
   /** Somebody recovers the run, in the place of `after`. Of two that name the same one, the first in the file has it. */
   | { readonly claim: string; readonly after: string | null; readonly by: ProcessId }
   | { readonly released: string }
+  /** From here on only the computer of this name may recover the run. */
+  | { readonly handed: string }
+  /** The one that it was handed to has it now, after it has looked at who signed that. */
+  | { readonly taken: string; readonly keyId: string }
 );
 
 /** `asked` is the state in which a process that is killed leaves its last calls, and says no more than `unanswered` does. */
@@ -66,6 +72,8 @@ export class Entries {
   #closed = false;
   #ended = false;
   #holder: { readonly token: string; readonly by: ProcessId } | null = null;
+  #handed: string | null = null;
+  #taken: string | null = null;
 
   /** Whether nothing is open. A journal that calls itself closed over something open is not. */
   get closed(): boolean {
@@ -82,7 +90,27 @@ export class Entries {
     return this.#holder;
   }
 
+  /** The computer that the run was handed to, and that has not taken it as far as this journal says. */
+  get handed(): string | null {
+    return this.#handed;
+  }
+
+  /** The computer that has taken the run over from the one that began it. */
+  get taken(): string | null {
+    return this.#taken;
+  }
+
   apply(line: JournalLine): void {
+    if ("handed" in line) {
+      this.#handed = line.handed;
+      return;
+    }
+    if ("taken" in line) {
+      if (line.taken !== this.#handed) throw new Error("it was taken over by a computer that it was not handed to");
+      this.#taken = line.taken;
+      this.#handed = null;
+      return;
+    }
     if ("closed" in line) {
       this.#closed = true;
       return;
@@ -112,6 +140,11 @@ export class Entries {
     // What nobody ever saw cannot be seen to be gone, however long ago it was asked for.
     if ("gone" in line && entry.id === null) return;
     this.#entries.set(line.n, "made" in line ? { ...entry, state: "made", id: line.made } : { ...entry, state: "refused" in line ? "refused" : "unanswered" in line ? "unanswered" : "vouched" in line ? "vouched" : "gone" });
+  }
+
+  /** All that was ever asked for, whatever became of it. */
+  all(): Entry[] {
+    return [...this.#entries.values()];
   }
 
   /** What was closed on somebody's word alone. */
@@ -227,17 +260,23 @@ export class Journal {
 
 const now = (): string => new Date().toISOString();
 
+/** The text of a line after another one, whose digest stands in it. This finds a line that was lost. It keeps nobody from writing all of it anew. */
+export const chained = (line: string, last: string): string => `{"prev":"${last}",${line.slice(1)}`;
+
 /** A journal in a new file that only its owner can read. It is there for good, name and all, before anything is asked for. */
 export function fileJournal(path: string, header: Omit<JournalHeader, "journal" | "owner" | "startedAt">): Journal {
   const owner = randomUUID();
   const file = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+  let last: string | null = null;
   const write: WriteLine = (line, durable) => {
-    writeAll(file, line);
+    const text = last === null ? line.trimEnd() : chained(line.trimEnd(), last);
+    writeAll(file, `${text}\n`);
+    last = sha256(text);
     if (durable) fsyncSync(file);
   };
   const end = () => closeSync(file);
   try {
-    write(`${JSON.stringify({ journal: "forklab.journal/1", ...header, owner, startedAt: now() } satisfies JournalHeader)}\n`, true);
+    write(`${JSON.stringify({ journal: "forklab.journal/2", ...header, owner, startedAt: now() } satisfies JournalHeader)}\n`, true);
     const directory = openSync(dirname(path), constants.O_RDONLY);
     try {
       fsyncSync(directory);

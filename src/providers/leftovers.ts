@@ -11,10 +11,14 @@ export interface Labelled {
   readonly state: string | null;
   /** Until when its run meant to need it at most, where its label says so. The cluster does nothing about it. */
   readonly expires?: string | null;
+  /** The mark of the journal of its run, where it has one. */
+  readonly owner?: string | null;
 }
 
 /** As in `VirtaxRun`, which cannot be loaded here without the SDK. */
 const EXPIRES_LABEL = "forklab-expires";
+/** As in `journal.ts`. */
+const OWNER_LABEL = "forklab-owner";
 const overdue = (expires: string | null | undefined, now: Date): boolean => typeof expires === "string" && Date.parse(expires) < now.getTime();
 
 /**
@@ -32,7 +36,7 @@ export async function labelledOn(client: Client, label: string, calls?: Pick<Cal
     to.read("network.list", () => client.network.list()),
   ]);
   const of = (type: Labelled["type"], things: readonly { id: string; name?: string | undefined; labels?: Readonly<Record<string, string>> | undefined; phase?: string | undefined }[]): Labelled[] =>
-    things.flatMap(({ id, name, labels, phase }) => (labels?.[label] === undefined ? [] : [{ run: labels[label], type, id, name: name ?? "", state: phase ?? null, expires: labels[EXPIRES_LABEL] ?? null }]));
+    things.flatMap(({ id, name, labels, phase }) => (labels?.[label] === undefined ? [] : [{ run: labels[label], type, id, name: name ?? "", state: phase ?? null, expires: labels[EXPIRES_LABEL] ?? null, owner: labels[OWNER_LABEL] ?? null }]));
   return [...of("machine", machines), ...of("point", points), ...of("disk", disks), ...of("network", networks)];
 }
 

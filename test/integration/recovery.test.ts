@@ -1,7 +1,6 @@
 // What is left of runs that were killed, or that never learned whether something was made. The command line is the real one,
 // and it talks over real gRPC to the vendor's in-memory control plane in this process, which outlives it as a cluster would.
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
 import { appendFile, mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
@@ -13,9 +12,10 @@ import { PristineDisk } from "../../src/providers/virtax/pristine-disk.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
 import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
-import { anotherPort } from "../support/another-port.ts";
+import { commandLine, KEY } from "../support/command-line.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
-import { ROOT, temporary } from "../support/index.ts";
+import { temporary } from "../support/index.ts";
+import { note, rewritten } from "../support/journals.ts";
 import { inventory } from "../support/simulated-cluster.ts";
 
 const COMMAND = ["node", "-e", ""];
@@ -27,16 +27,12 @@ const runOn = ({ client }: FaultyCluster, options: Partial<VirtaxRunOptions> = {
 const kept = (path: string, run = "run-1") => fileJournal(path, { run, apiSha256: SHA, build: "made-up", process: thisProcess() });
 /** As if the process of the journal were gone: no process has this number for long, and none began then. */
 const ended = async (path: string) => {
-  const [header, ...rest] = (await readFile(path, "utf8")).split("\n");
-  const line = JSON.parse(header!);
-  await writeFile(path, [JSON.stringify({ ...line, process: { ...line.process, startedAt: "long ago" } }), ...rest].join("\n"));
+  await rewritten(path, ([header, ...rest]) => [{ ...header, process: { ...header!["process"], startedAt: "long ago" } }, ...rest]);
   return readJournal(path);
 };
 /** Removes what the plan says as it is now. Whoever calls this has read it. */
 const recovered = async (path: string, { client }: Pick<FaultyCluster, "client">, more: Partial<Confirmed> = {}) =>
   await carryOut({ path, client, apiSha256: SHA, digest: digestOfPlan(await planFor(readJournal(path), client)), waitMs: 5000, settleMs: 300, ...more });
-/** Writes lines into a journal as another process would have, long ago. */
-const note = async (path: string, ...lines: object[]) => await appendFile(path, lines.map((line) => `${JSON.stringify({ at: "2020-01-01T00:00:00.000Z", ...line })}\n`).join(""));
 /** A process of this computer that has ended. */
 const DEAD = { ...thisProcess(), startedAt: "long ago" };
 
@@ -143,9 +139,7 @@ describe("runs beside each other", () => {
   test("a run of another computer is refused however long it was silent, until it has said itself that it is over", async (t) => {
     const path = join(await temporary(t), "run-1.jsonl");
     kept(path);
-    const [header, ...rest] = (await readFile(path, "utf8")).split("\n");
-    const line = JSON.parse(header!);
-    await writeFile(path, [JSON.stringify({ ...line, process: { ...line.process, host: "another.example" } }), ...rest].join("\n"));
+    await rewritten(path, ([header, ...rest]) => [{ ...header, process: { ...header!["process"], host: "another.example" } }, ...rest]);
     await utimes(path, new Date("2020-01-01"), new Date("2020-01-01"));
     assert.throws(() => assertRecoverable(readJournal(path), SHA), /may not be over: it was begun on another computer, another\.example, and nothing here can show/);
     await note(path, { ended: true });
@@ -228,7 +222,8 @@ describe("recovery", () => {
   test("a call that may still come keeps the journal open, also one whose last line was cut off", SOON, async (t) => {
     const { cluster, path } = await abandoned(t);
     await ended(path);
-    await appendFile(path, `${JSON.stringify({ at: new Date().toISOString(), n: 90, ask: { run: "run-1", kind: "machine", name: "forklab-late" } })}\n{"at":"2026-12-27T00:00:00Z","n":91,"as`);
+    await note(path, { at: new Date().toISOString(), n: 90, ask: { run: "run-1", kind: "machine", name: "forklab-late" } });
+    await appendFile(path, `{"prev":"0","at":"2026-12-27T00:00:00Z","n":91,"as`);
     const torn = readJournal(path);
     const plan = await planFor(torn, cluster.client);
     assert.deepEqual(plan.unseen.map(({ name }) => name), ["forklab-late"]);
@@ -481,26 +476,6 @@ describe("a real cluster", () => {
 });
 
 describe("on the command line", () => {
-  const KEY = "canary-key-that-must-not-show";
-  async function commandLine(t: TestContext) {
-    // Another build than the vendor's fake gives, since the command line takes that one for no cluster, and rightly so.
-    const cluster = await faultyCluster(t, { handlers: { "Cluster.Version": () => ({ build: "made-up-for-a-test" }) } });
-    const data = await temporary(t);
-    const start = (...args: string[]): { child: ChildProcess; ended: Promise<{ code: number | null; output: string }>; said: (what: RegExp) => Promise<void> } => {
-      const child = spawn(process.execPath, ["--import", anotherPort(cluster.fake.server.port), join(ROOT, "src/cli.ts"), ...args], {
-        cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, VIRTAX_API: "127.0.0.1", VIRTAX_PLAINTEXT: "loopback", VIRTAX_API_KEY: KEY, REWIND_DATA: data },
-      });
-      t.after(() => child.kill("SIGKILL"));
-      let output = "";
-      for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
-      const said = async (what: RegExp) => {
-        for (const until = Date.now() + 20_000; !what.test(output); await new Promise((later) => setTimeout(later, 20))) if (Date.now() > until || child.exitCode !== null) throw new Error(`it never said ${what}: ${output}`);
-      };
-      return { child, said, ended: new Promise((resolve) => child.on("close", (code) => resolve({ code, output }))) };
-    };
-    return { ...cluster, data, start, cli: async (...args: string[]) => await start(...args).ended };
-  }
-
   test("a run that is killed while a machine is being made is refused while it runs, then planned, then removed on a word", SOON, async (t) => {
     const { client, faults, calls, data, start, cli } = await commandLine(t);
     assert.deepEqual(await cli("recover"), { code: 0, output: "Every run that made something on a cluster from here has seen it removed\n" });
