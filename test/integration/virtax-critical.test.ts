@@ -76,6 +76,10 @@ function change(fake: Control, id: string, changes: object, event: object = { ma
   fake.state["events"].push(told);
   for (const listener of fake.state["listeners"]) listener(told);
 }
+/** How the cluster refuses a wake or a move, whoever asked for it. */
+const noRoom = () => {
+  throw new Failed("exhausted", "no worker has room for the machine");
+};
 const calledOff = (doing: "MOVE" | "START", why: string) => ({ called_off: { doing: `DOING_${doing}`, why, at: { seconds: 1_800_000_000, nanos: 0 } } });
 
 describe("several forks of one point at once", () => {
@@ -253,10 +257,6 @@ describe("a wake or a move that fails", () => {
     assert.deepEqual(calls.arrived.filter((name) => /^Machine\.(Wake|Move|Back|Hibernate|Pause|Resume|Start)$/.test(name)), []);
     assert.deepEqual(await inventory(client), []);
   });
-
-  const noRoom = () => {
-    throw new Failed("exhausted", "no worker has room for the machine");
-  };
 
   for (const { what, fault, handler, code, outcome, asleep } of [
     { what: "is refused, as when no worker has room", handler: noRoom, code: "no-room", outcome: "refused", asleep: true },
@@ -529,11 +529,24 @@ describe("an error in the middle of a run", () => {
   const candidate = (id: string): Candidate => ({ id, title: id, hypothesis: id, provenance: { kind: "fixture", note: "made up" }, files: new Map([["app/main.mjs", Buffer.from(`// ${id}\n`)]]) });
   const CANDIDATES = ["one", "two", "three"].map(candidate);
 
+  interface Whole {
+    readonly breaks?: (name: string, id: string) => "breaks" | "stops" | undefined;
+    readonly faults?: Record<string, Fault>;
+    readonly stopped?: AbortController;
+    readonly candidates?: readonly Candidate[];
+    readonly handlers?: Parameters<typeof running>[2];
+    /** Asked before the run begins. */
+    readonly started?: (cluster: Running) => void;
+    /** Asked once every candidate has a machine and is about to run its first command in it. They all wait until it has ended. */
+    readonly allAtWork?: (cluster: Running) => Promise<void>;
+  }
   /** A whole experiment, with somebody else's machine beside it. Nothing in the test asks for a cleanup. */
-  async function whole(t: TestContext, { breaks, faults = {}, stopped }: { breaks?: (name: string, id: string) => "breaks" | "stops" | undefined; faults?: Record<string, Fault>; stopped?: AbortController } = {}) {
-    const { client, fake, made, ...cluster } = await running(t);
+  async function whole(t: TestContext, { breaks, faults = {}, stopped, candidates = CANDIDATES, handlers = {}, started, allAtWork }: Whole = {}) {
+    const all = await running(t, {}, handlers);
+    started?.(all);
+    const { client, fake, made, ...cluster } = all;
     const theirs = new VirtaxRun({ client, cluster: "vendor-fake", runId: "someone-else", ...QUICK });
-    await theirs.boot("source", DEFAULT_IMAGE, COMMAND);
+    const foreign = await theirs.boot("source", DEFAULT_IMAGE, COMMAND);
     const before = await inventory(client);
     // The fake gives a fork an empty disk. A cluster gives it a copy.
     asMade(fake, (machine) => {
@@ -541,8 +554,17 @@ describe("an error in the middle of a run", () => {
       if (source !== undefined) fake.state["files"].set(machine.id, structuredClone(fake.files(source.id)));
     });
     const nameOf = (id: string) => (fake.state["machines"].get(id).name as string).replace("forklab-", "");
+    let there = 0;
+    let meet!: () => void;
+    const met = new Promise<void>((resolve) => (meet = resolve));
+    let failed: unknown;
     const inside = altered(client.machine, {
       spawn: async (machine: OciMachine, command: string[], options: object) => {
+        if (allAtWork !== undefined && command[2] === "broken" && nameOf(machine.id).startsWith("candidate-")) {
+          // What is wrong in there is the test's to say, and no failure of a branch.
+          if (++there === candidates.length) await allAtWork(all).catch((error: unknown) => (failed = error)).finally(meet);
+          await met;
+        }
         const what = breaks?.(nameOf(machine.id), command[2]!);
         if (what === "breaks") throw new VirtaxError({ class: "unavailable", code: "unreachable", machine: machine.id, message: "the machine cannot be reached" });
         if (what === "stops") stopped!.abort(new Error("Ctrl-C"));
@@ -556,8 +578,9 @@ describe("an error in the middle of a run", () => {
       client: altered(client, { machine: inside }), cluster: "vendor-fake", image: DEFAULT_IMAGE, runId: "run-1", ...QUICK,
       observe: { created: (resource) => void made.push(resource) }, ...(stopped === undefined ? {} : { signal: stopped.signal }),
     });
-    const ended = await experiment(provider, { subject, candidates: CANDIDATES, ...(stopped === undefined ? {} : { signal: stopped.signal }) });
-    return { ...ended, made, client, before };
+    const ended = await experiment(provider, { subject, candidates, maxParallel: candidates.length, ...(stopped === undefined ? {} : { signal: stopped.signal }) });
+    if (failed !== undefined) throw failed;
+    return { ...ended, made, client, fake, calls: cluster.calls, before, theirs, foreign };
   }
 
   test("a run without one, for comparison: it comes to an end and accepts what is right", SOON, async (t) => {
@@ -585,6 +608,73 @@ describe("an error in the middle of a run", () => {
       assert.ok(made.length >= 3);
     });
   }
+
+  /**
+   * All of it at once, on one point. The wake and the move are asked for by somebody else with the same key, by the SDK, since no code of
+   * this project asks for either. And they fail here because this control plane is told to refuse them: no machine slept or moved.
+   */
+  test("five forks of one point at once, of which one is asleep and its wake fails, one is to be moved and is not, and one cannot be reached: the others end, and all of the run goes", SOON, async (t) => {
+    const candidates = ["one", "asleep", "to-move", "unreachable", "two"].map(candidate);
+    const forks = candidates.map(({ id }) => `forklab-candidate-${id}`);
+    const isFork = (request: any) => nameIn(request).startsWith("forklab-candidate-");
+    let [copies, doneByThen] = [0, -1];
+    let atWork: OciMachine[] = [];
+    const [members, refused]: [Record<string, string[]>, Record<string, string>] = [{}, {}];
+    const ended = await whole(t, {
+      candidates,
+      handlers: { "Machine.Wake": noRoom, "Machine.Move": noRoom },
+      // Copying takes a while, so that all of them are at it at once.
+      started: ({ faults, calls }) => void faults.set("Disk.Copy", { how: "slow", ms: 150, only: (request) => isFork(request) && (++copies === forks.length && (doneByThen = calls.done.filter((name) => name === "Disk.Copy").length), true) }),
+      breaks: (name, id) => (name === "candidate-unreachable" && id === "whole" ? "breaks" : undefined),
+      allAtWork: async ({ client }) => {
+        atWork = (await client.machine.list({ labels: { [RUN_LABEL]: "run-1" } })) as OciMachine[];
+        for (const machine of atWork) members[machine.name!] = (await client.network.members(networkOf(machine) as `net_${string}`)).map(({ machine: id }) => id);
+        const called = (name: string) => atWork.find((machine) => machine.name === `forklab-candidate-${name}`)!;
+        await client.machine.hibernate(called("asleep"), { wait: true, signal: AbortSignal.timeout(5000) });
+        await client.machine.wake(called("asleep")).catch((error: VirtaxError) => (refused["wake"] = error.failure.code));
+        await client.machine.move(called("to-move")).catch((error: VirtaxError) => (refused["move"] = error.failure.code));
+        refused["asleep"] = (await client.machine.get(called("asleep"))).phase;
+        refused["to-move"] = (await client.machine.get(called("to-move"))).phase;
+      },
+    });
+    const { body, cleanup, client, fake, before, made, theirs, foreign } = ended;
+
+    assert.deepEqual([copies, doneByThen], [5, 1], "they were not copied at the same time: only the control's copy was to be done by then");
+    assert.deepEqual(refused, { wake: "no-room", move: "no-room", asleep: "hibernated", "to-move": "running" });
+    // All five and their source were there at the same moment, and share nothing.
+    assert.deepEqual(atWork.map(({ name }) => name).sort(), [...forks, "forklab-source"].sort());
+    for (const idOf of [({ id }: OciMachine): string => id, diskOf, networkOf]) assert.equal(new Set([foreign, ...atWork].map(idOf)).size, 7);
+    assert.deepEqual(members, Object.fromEntries(atWork.map(({ id, name }) => [name, [id]])));
+
+    // Every fork came from the one point and a copy of its one disk: five candidates, the control before them and one look after them. No way out was asked for, by what went over the wire, and none was there.
+    const requests = fake.server.calls as readonly { method: string; request: any }[];
+    const of = (method: string) => requests.filter((each) => each.method === method).map(({ request }) => request);
+    const point = made.find(({ type }) => type === "point")!.id;
+    const starts = of("Machine.Create").filter(({ start }) => start.point !== undefined && start.point !== null);
+    assert.deepEqual(starts.map(({ start }) => start.point.point), Array(7).fill(point));
+    assert.deepEqual(of("Disk.Copy").map(({ disk }) => disk), Array(7).fill(of("Disk.Copy")[0].disk));
+    assert.equal(of("Machine.Create").length, 9);
+    for (const { devices } of of("Machine.Create")) assert.deepEqual(devices.map(({ net }: any) => [net.egress.everything, net.egress.rules ?? null]), [[false, null]]);
+    for (const machine of atWork) assert.deepEqual(netsOf(machine).map(({ egress }) => egress), [false]);
+
+    // The two that could not go on say why, and the other three were judged by both of their commands.
+    const verdicts = Object.fromEntries(body.candidates.map(({ id, verdict, scenarios }) => [id, [verdict, scenarios.length]]));
+    assert.deepEqual(verdicts, { one: ["accepted", 2], asleep: ["error", 0], "to-move": ["accepted", 2], unreachable: ["error", 0], two: ["accepted", 2] });
+    const said = (id: string) => body.candidates.find((each) => each.id === id)!.reasons.join("\n");
+    assert.match(said("asleep"), /the machine cannot do this in the phase it is in/);
+    assert.match(said("unreachable"), /the machine cannot be reached/);
+    assert.deepEqual([body.outcome, body.accepted, body.baseline?.sourceUnchanged, body.baseline?.lateForkMatches], ["inconclusive", [], true, true]);
+    // One wake and one move, by the somebody of this test. The run itself has asked for none, nor again for those that failed.
+    const count = (method: string) => ended.calls.arrived.filter((name) => name === method).length;
+    assert.deepEqual(["Hibernate", "Wake", "Move", "Back", "Pause", "Resume"].map((each) => count(`Machine.${each}`)), [1, 1, 1, 0, 0, 0]);
+
+    // Nobody asked for a cleanup. All of the run is gone, asleep or not, and somebody else's machine takes commands as before.
+    assert.deepEqual([body.cleanedUp, cleanup.left, new Set(cleanup.removed).size, made.length], [true, [], 8 * 3 + 1, 8 * 3 + 1]);
+    assert.deepEqual(made.filter(({ id }) => !cleanup.removed.includes(id)), []);
+    assert.deepEqual([await labelled(client, "run-1"), await inventory(client)], [[], before]);
+    assert.deepEqual(before, everythingOf(foreign));
+    await assertAtWork(theirs, [foreign]);
+  });
 
   test("a run that is stopped while a branch is at work is removed all the same", SOON, async (t) => {
     const stopped = new AbortController();
