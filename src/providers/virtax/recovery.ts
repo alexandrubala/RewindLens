@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Client } from "virtax";
 import { digestOf } from "../../core/canonical.ts";
-import { secretsIn } from "../../core/secrets.ts";
+import { secretIn } from "../../core/secrets.ts";
 import { UsageError } from "../../core/usage-error.ts";
 import { asLines } from "../../core/visible.ts";
 import { writeAll } from "../../core/write-all.ts";
@@ -307,8 +307,8 @@ function assertEvidence(text: string): void {
   if (text.trim().length < 20 || text.length > 2000 || /[\p{Cc}\p{Cs}]/u.test(text)) {
     throw new UsageError("--not-made takes, in one line of 20 to 2000 characters, how you know that the cluster never made it and never will. That it was long ago does not show it. Nothing was removed");
   }
-  const [secret] = secretsIn(text);
-  if (secret !== undefined) throw new UsageError(`what was given for --not-made holds what looks like ${secret}, and it would be kept. Nothing was removed`);
+  const why = secretIn(text);
+  if (why !== null) throw new UsageError(`what was given for --not-made ${why}, and it would be kept. Nothing was removed`);
 }
 
 /**

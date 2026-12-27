@@ -1,5 +1,6 @@
 import { UsageError } from "../../core/usage-error.ts";
 import { assertRelativePath } from "../../core/paths.ts";
+import { isKeptForSecrets, withoutSecrets } from "../../core/secrets.ts";
 
 /** What an event does: send one request, or let go on one that waits at a gate. */
 export type Action =
@@ -73,13 +74,14 @@ export function parseConfig(value: unknown): HttpPostgresConfig {
     return each as Record<string, unknown>;
   };
   const text = (each: unknown, what: string): string => (typeof each === "string" && each.trim() !== "" ? each : refuse(`${what} has to be a text`));
-  const named = (each: unknown, what: string, form: RegExp, like: string): string => (form.test(text(each, what)) ? (each as string) : refuse(`${what} has to be ${like}, and is ${JSON.stringify(each)}`));
+  const named = (each: unknown, what: string, form: RegExp, like: string): string => (form.test(text(each, what)) ? (each as string) : refuse(`${what} has to be ${like}, and is ${withoutSecrets(JSON.stringify(each))}`));
   const list = <Item>(each: unknown, what: string, item: (value: unknown, what: string) => Item, least = 1): Item[] =>
     Array.isArray(each) && each.length >= least && each.length <= MOST_LISTED ? each.map((one, index) => item(one, `${what}[${index}]`)) : refuse(`${what} has to be a list${least > 0 ? ` of at least ${least}` : ""}, and of at most ${MOST_LISTED}`);
   const whole = (each: unknown, what: string, least: number, most: number): number =>
     typeof each === "number" && Number.isInteger(each) && each >= least && each <= most ? each : refuse(`${what} has to be a whole number from ${least} to ${most}`);
   const file = (each: unknown, what: string): string => {
     const path = text(each, what);
+    if (isKeptForSecrets(path)) return refuse(`${what} is ${JSON.stringify(path)}, a file that programs keep secrets in. All of these files are in the machine's command and in every snapshot. It was not read`);
     try {
       return assertRelativePath(path);
     } catch (error) {

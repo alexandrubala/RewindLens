@@ -3,6 +3,8 @@ import { basename, join } from "node:path";
 import { byCodeUnit } from "../core/canonical.ts";
 import type { FileSet } from "../core/manifest.ts";
 import { assertRelativePath } from "../core/paths.ts";
+import { isKeptForSecrets } from "../core/secrets.ts";
+import { UsageError } from "../core/usage-error.ts";
 import { MOST_BYTES, parseJson, readContained, textOf } from "../core/read-file.ts";
 
 /**
@@ -51,6 +53,8 @@ export async function loadCandidate(directory: string): Promise<Candidate> {
     const path = assertRelativePath(text(file["path"], `${where}: files.path`));
     const from = assertRelativePath(text(file["from"], `${where}: files.from`));
     if (files.has(path)) throw new Error(`${where}: ${path} is listed twice`);
+    const kept = [path, from].find(isKeptForSecrets);
+    if (kept !== undefined) throw new UsageError(`${where}: ${kept} is a file that programs keep secrets in. It was not read`);
     files.set(path, readContained(directory, from, MOST_BYTES.candidate));
   }
   return {

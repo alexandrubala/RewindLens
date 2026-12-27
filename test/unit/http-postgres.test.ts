@@ -36,6 +36,8 @@ describe("a configuration that cannot be used is refused, and the reason names t
     ["an absolute file", (c) => (c.app.repairable = "/etc/passwd"), /app\.repairable/],
     ["the gate's own file", (c) => c.app.files.push("rewind-gate.mjs"), /rewind-gate\.mjs is there twice, or is a name this adapter uses itself/],
     ["a file twice", (c) => c.app.files.push("orders.mjs"), /orders\.mjs is there twice/],
+    ["a file that keeps secrets", (c) => c.app.files.push("config/.env.production"), /app\.files\[\d\] is "config\/\.env\.production", a file that programs keep secrets in/],
+    ["a password in a path", (c) => (c.app.health = "/health?token=canary-word"), /app\.health has to be a path that starts with \/, and is "\/health\?token=\[redacted\]"/],
     ["packages of its own", (c) => c.app.files.push("node_modules/pg/index.js"), /node_modules\/pg/],
     ["the port of the machine", (c) => (c.app.port = 8080), /app\.port cannot be 8080/],
     ["a port for root", (c) => (c.app.port = 80), /from 1024 to 65535/],

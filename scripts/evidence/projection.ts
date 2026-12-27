@@ -11,6 +11,7 @@ import { digestOf } from "../../src/core/canonical.ts";
 import { incidentIds } from "../../src/incidents/index.ts";
 import { areasOf, isSmoke, outcomeOf, type SmokeEvidence } from "../../src/live/smoke.ts";
 import type { CleanupReceipt } from "../../src/providers/provider.ts";
+import { GUEST_IMAGE } from "../../src/live/images.ts";
 import { instant, need, Refused, runId } from "../demo/forms.ts";
 
 export { Refused };
@@ -155,7 +156,7 @@ export function figuresOf(pairs: readonly { readonly forkMs: number; readonly re
 }
 
 /** The image that versions C and D ran in. It is public, and so is its digest. */
-export const GUEST = "ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5";
+export const GUEST = GUEST_IMAGE;
 export const SCAN = "v3-security/hardening/trivy-published-amd64.json";
 /** What the scanner writes, as far as it is read here. */
 export interface Scan {

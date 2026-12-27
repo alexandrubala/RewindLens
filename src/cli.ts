@@ -33,7 +33,7 @@ import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./e
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, withTrace, type Incident } from "./incidents/incident.ts";
-import { assertMayBeCaptured, formatInventory, type Contents, type Inventory, type Part } from "./live/capture-policy.ts";
+import { formatInventory, preflight, type Contents, type Inventory, type Part } from "./live/capture-policy.ts";
 import { apiSha256Of, DEFAULT_IMAGE, settingsFrom, warningOf, type Settings } from "./live/settings.ts";
 import { CONTAINER_LABEL, ContainerLab, containersOf, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
 import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers.ts";
@@ -105,6 +105,7 @@ Options for diagnose, reproduce, benchmark and run
   --parallel <n>        branches at once, 1 to ${MOST_CONCURRENT}, and 1 to 16 for run (default 2, and 1 for benchmark)
   --own-data            with virtax: this trace, or these candidates, are not declared to be made up, and you may put them on that
                         cluster. A snapshot keeps all memory and disks. What looks like a key or a password is refused all the same
+                        That a trace says "synthetic": true is somebody's word too. Nobody checks it here, and no data is made anonymous
   --candidates <dir>    for run: where the candidates are (default candidates/)
 
 Options for smoke
@@ -121,6 +122,8 @@ Options for all that run something
   --image <reference>   with container: an image that is already here. With a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
                         (default ${DEFAULT_IMAGE}).
                         ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
+  --own-image           with a cluster: --image is not one of the two that are known here by their digest, and you know what its files
+                        and its environment hold and may put them there. It is not scanned. This is apart from --own-data
   --json                write events to standard output as JSON lines, and the summary to standard error
 
 An option that would do nothing for a command is refused.
@@ -314,13 +317,14 @@ interface Asked {
   readonly waitMs: number;
   readonly contents: Contents;
   readonly ownAllowed: boolean;
+  readonly ownImage: boolean;
   readonly size: Size;
   /** The most machines that this run has at once. */
   readonly machines: number;
 }
 
 async function openVirtax<Made>(
-  { proof: proofPath, image, waitMs, contents, ownAllowed, size, machines }: Asked,
+  { proof: proofPath, image, waitMs, contents, ownAllowed, ownImage, size, machines }: Asked,
   make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
@@ -330,8 +334,7 @@ async function openVirtax<Made>(
     );
   }
   const settings = clusterSettings();
-  const about = { what: "the image reference", text: image };
-  const inventory: Inventory = assertMayBeCaptured({ ...contents, parts: [...contents.parts, about] }, { ownAllowed, key: settings.apiKey });
+  const inventory = preflight(contents, image, { ownAllowed, ownImage, key: settings.apiKey });
   const live = await loadLive();
   const evidence = readReport(proofPath);
   const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
@@ -377,7 +380,7 @@ async function openVirtax<Made>(
         provider,
         inventory,
         room,
-        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
+        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, image: inventory.image, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
         image: () => ({ reference: image, digest }),
         close: async () => {
           endJournal(kept, runId);
@@ -439,7 +442,7 @@ const BESIDE = 2;
 
 async function openLab(values: Values, incident: Incident, trace: Trace, concurrency: number): Promise<Open<Lab>> {
   if (values.provider !== "container") return await opener(values, incident, async () => contentsOf(incident, trace), async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made), concurrency + BESIDE);
-  onlyForCluster(values, ["proof", "wait", "own-data", "cpus", "memory"]);
+  onlyForCluster(values, ["proof", "wait", "own-image", "own-data", "cpus", "memory"]);
   return await openContainerLab(incident, values.image);
 }
 
@@ -566,10 +569,11 @@ const inJson = (what: string, data: unknown): Part => ({ what, text: JSON.string
 
 /** Everything of a diagnosis or a benchmark that gets into a machine. */
 function contentsOf(incident: Incident, trace: Trace): Contents {
+  const command = adapterOf(incident).serve(8080, incident.app);
   return {
     own: incident.synthetic === true ? null : `the trace of ${incident.id}`,
     parts: [
-      { what: `the application ${incident.id}`, text: adapterOf(incident).serve(8080, incident.app).join("\n") },
+      { what: `the application ${incident.id}`, text: command.join("\n"), words: command },
       inJson("the trace", { title: trace.title, events: trace.events }),
       inJson("the warm-up", incident.warmUp),
       inJson("the rehearsals", [incident.ordinary.events, incident.cleanRoom.events]),
@@ -581,7 +585,7 @@ function contentsOf(incident: Incident, trace: Trace): Contents {
 /** The same for the earlier experiment, whose shop is this repository's own. Candidates from elsewhere are somebody's. */
 async function contentsOfRun(directory: string): Promise<Contents> {
   const [subject, candidates] = await Promise.all([checkoutSubject(), loadCandidates(directory)]);
-  const files = (whose: string, all: ReadonlyMap<string, Uint8Array>): Part[] => [...all].map(([path, bytes]) => ({ what: `${whose}: ${path}`, text: new TextDecoder().decode(bytes) }));
+  const files = (whose: string, all: ReadonlyMap<string, Uint8Array>): Part[] => [...all].map(([path, bytes]) => ({ what: `${whose}: ${path}`, path, text: new TextDecoder().decode(bytes) }));
   return {
     own: resolve(directory) === resolve(OWN_CANDIDATES) ? null : `the candidates in ${directory}`,
     parts: [...files("the shop", subject.files), ...candidates.flatMap(({ id, files: all }) => files(`the candidate ${id}`, all))],
@@ -589,7 +593,7 @@ async function contentsOfRun(directory: string): Promise<Contents> {
 }
 
 /** On this computer there is no machine to wait for, and nothing that a proof could vouch for. */
-function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image" | "own-data" | "cpus" | "memory")[]): void {
+function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image" | "own-image" | "own-data" | "cpus" | "memory")[]): void {
   const odd = options.find((option) => values[option] !== undefined && values[option] !== false);
   if (odd !== undefined) throw new UsageError(`--${odd} goes with --provider virtax`);
 }
@@ -616,12 +620,12 @@ async function opener<Made>(
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
       throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
     }
-    const asked = { proof: values.proof, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], size: sizeFrom(values), machines };
+    const asked = { proof: values.proof, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], ownImage: values["own-image"], size: sizeFrom(values), machines };
     return await openVirtax(asked, (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
-  onlyForCluster(values, ["proof", "wait", "image", "own-data", "cpus", "memory"]);
+  onlyForCluster(values, ["proof", "wait", "image", "own-image", "own-data", "cpus", "memory"]);
   return mock;
 }
 
@@ -633,6 +637,8 @@ async function smoke(args: string[]): Promise<number> {
   const size = sizeFrom(values);
   const settings = clusterSettings();
   const live = await loadLive();
+  const image = values.image ?? DEFAULT_IMAGE;
+  const inventory = preflight(live.SMOKE_CONTENTS, image, { ownAllowed: false, ownImage: values["own-image"], key: settings.apiKey });
   const runId = newRunId();
   return await interruptible(async (signal) => {
     const connection = await live.openCluster(settings);
@@ -648,10 +654,12 @@ async function smoke(args: string[]): Promise<number> {
       journal = await openJournal(live, runId, connection);
       announce(connection.build, runId);
       if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
+      warn(formatInventory(inventory));
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
+      emit("capture.inventory", inventory);
       emit("capacity.checked", room);
-      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal, journal, size })));
+      const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image, secrets: [settings.apiKey], expires: inventory.expires, emit, waitMs, execTimeoutMs, signal, journal, size })));
       const tape = onTape(emit);
       tape.emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
       const lost = tape.problem();

@@ -85,7 +85,7 @@ describe("benchmark --boot pristine", () => {
     const { code, output, path, report, events } = await onSimulated(t, proof, ["--pairs", "2", "--workload", "10", "--parallel", "2", "--memory", "2048"]);
     assert.equal(code, 0, output);
     // Its machines never had to wait for room, or this would have taken minutes.
-    assert.deepEqual([report.run.live!.machines, report.run.live!.data], [{ cpus: 1, memoryBytes: 2 ** 31, atOnce: 4 }, "synthetic"]);
+    assert.deepEqual([report.run.live!.machines, report.run.live!.data], [{ cpus: 1, memoryBytes: 2 ** 31, atOnce: 4 }, "declared-synthetic"]);
     const room = events.find(({ type }) => type === "capacity.checked").data;
     assert.deepEqual([room.machines, room.workers, room.silent, room.fits], [4, 2, 1, 4]);
     assert.match(output, /CAPTURED .*data declared to be made up/);
@@ -126,7 +126,8 @@ describe("benchmark --boot pristine", () => {
       [["benchmark", ...prepared], /--proof <smoke\.json>/, CLUSTER],
       [["benchmark", ...prepared, "--proof", proof], /set VIRTAX_API and VIRTAX_API_KEY/],
       [["benchmark", ...prepared, "--proof", "package.json"], /no evidence of a smoke test/, CLUSTER],
-      [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22"], /made with the image/, CLUSTER],
+      [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22", "--own-image"], /made with the image/, CLUSTER],
+      [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22", "--own-data"], /--own-image/, CLUSTER],
       [["benchmark", ...prepared, "--proof", proof], /another VIRTAX_API/, { ...CLUSTER, VIRTAX_API: "127.0.0.9" }],
       [["benchmark", "--boot", "pristine", "--incident", "orders"], /mock has only Node/],
       [["benchmark", "--boot", "pristine", "--provider", "container"], /nothing to compare or to time/],

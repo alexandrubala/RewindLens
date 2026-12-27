@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint, Point } from "virtax";
-import { assertNoSecret } from "../../core/secrets.ts";
+import { assertNoSecret, isKeptForSecrets, secretInData, secretInWords } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
@@ -143,7 +143,7 @@ export class VirtaxRun {
     const client = this.#client;
     const [program, ...args] = command;
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
-    this.assertHarmless(`the command of machine ${name}`, command.join("\n"));
+    this.assertHarmless(`the command of machine ${name}`, command);
     this.assertHarmless(`the image reference of machine ${name}`, image);
     const shared = beside === undefined ? undefined : this.#networks.get(beside);
     if (beside !== undefined && shared === undefined) throw new Error(`there is no machine ${beside} to put ${name} beside`);
@@ -156,8 +156,14 @@ export class VirtaxRun {
   }
 
   /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
-  assertHarmless(where: string, text: string): void {
-    assertNoSecret(where, text, this.#secrets);
+  assertHarmless(where: string, content: string | readonly string[]): void {
+    assertNoSecret(where, content, this.#secrets);
+  }
+
+  /** The same for a file, which its path can give away as well. */
+  assertHarmlessFile(path: string, bytes: Uint8Array): void {
+    if (isKeptForSecrets(path)) throw new Error(`the file ${path} is one that programs keep secrets in. It was not sent, since everything in a machine is in every snapshot and every fork of it`);
+    this.assertHarmless(`the file ${path}`, new TextDecoder().decode(bytes));
   }
 
   /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
@@ -205,7 +211,7 @@ export class VirtaxRun {
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
-    this.assertHarmless(`a command for machine ${machine.id}`, command.join("\n"));
+    this.assertHarmless(`a command for machine ${machine.id}`, command);
     this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
     return await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
   }
@@ -325,6 +331,10 @@ export class VirtaxRun {
     const digest = from.digest ?? null;
     this.#tell(({ image }) => image?.({ reference: from.reference ?? null, digest }));
     if (this.#provenDigest !== undefined) assertProven(image, digest, this.#provenDigest);
+    // The cluster says this in the same answer, and no machine has started yet. Nobody here has seen the files of the image.
+    const { env, command, args } = from.defaults;
+    const why = secretInData(env, this.#secrets) ?? secretInWords([...command, ...args], this.#secrets);
+    if (why !== null) throw new Error(`what the image sets for its machines ${why}. No machine was started from it. The cluster has fetched the image, and may keep it`);
     return from;
   }
 

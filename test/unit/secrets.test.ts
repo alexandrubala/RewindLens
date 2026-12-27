@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adapterOf } from "../../src/causal/adapter.ts";
-import { assertNoSecret, namesOfSecrets, secretsIn, withoutSecrets } from "../../src/core/secrets.ts";
+import { assertNoSecret, isKeptForSecrets, namesOfSecrets, secretIn, secretInWords, secretsIn, withoutSecrets } from "../../src/core/secrets.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 import { loadCandidates } from "../../src/experiment/candidate.ts";
 import { incidentIds, incidentOf } from "../../src/incidents/index.ts";
 import { readTrace, tracePath } from "../../src/incidents/incident.ts";
-import { assertMayBeCaptured, formatInventory, type Contents } from "../../src/live/capture-policy.ts";
+import { assertMayBeCaptured, formatInventory, preflight, type Contents } from "../../src/live/capture-policy.ts";
+import { DEFAULT_IMAGE, GUEST_IMAGE, imageKindOf } from "../../src/live/images.ts";
 import { ROOT } from "../support/index.ts";
 
 /** Put together here, so that no scanner takes this file for a leak. */
@@ -63,7 +64,7 @@ test("data that nobody declared to be made up takes a word, and a secret is refu
   const allow = { ownAllowed: true, key: "canary-key" };
   const made: Contents = { own: null, parts: [{ what: "the trace", text: "{}", data: {} }] };
   const own: Contents = { ...made, own: "the trace of checkout" };
-  assert.equal(assertMayBeCaptured(made, { ...allow, ownAllowed: false }).data, "synthetic");
+  assert.equal(assertMayBeCaptured(made, { ...allow, ownAllowed: false }).data, "declared-synthetic");
   assert.throws(() => assertMayBeCaptured(own, { ...allow, ownAllowed: false }), (error) => error instanceof UsageError && /--own-data/.test(error.message));
   assert.equal(assertMayBeCaptured(own, allow).data, "own");
   for (const part of [{ what: "the trace", text: "x canary-key x" }, { what: "the trace", text: "{}", data: { password: "canary-key" } }]) {
@@ -99,4 +100,150 @@ test("somebody else's words of a failure lose what looks like a secret, and keep
     "disk dsk_1 is in use by machine mch_2, key: k-1, attempts=4, tokens: 3",
     "something still refers to a secret in the store",
   ]) assert.equal(withoutSecrets(plain), plain);
+});
+
+/** Made up, and like no known form of a key. All that gives it away is the name beside it. */
+const WORD = "synthetic-demo-credential";
+const refusedAs = (text: string, why: RegExp, label = text) => {
+  const said = secretIn(text);
+  assert.match(said ?? "accepted", why, label);
+  assert.ok(!said!.includes(WORD), label);
+};
+
+test("a value is found by its name in a raw text, however the text is written", () => {
+  for (const [text, name] of [
+    [`DB_PASSWORD=${WORD}`, "DB_PASSWORD"],
+    [`# for the shop\nPORT=8080\nexport DB_PASSWORD=${WORD}\n`, "DB_PASSWORD"],
+    [`PORT=8080\r\nDB_PASSWORD="${WORD}"\r\n`, "DB_PASSWORD"],
+    ["DB_PASSWORD=123456", "DB_PASSWORD"],
+    [`DB_PASSWORD=\${DB_PASSWORD:-${WORD}}`, "DB_PASSWORD"],
+    [`services:\n  db:\n    environment:\n      - POSTGRES_PASSWORD=${WORD}`, "POSTGRES_PASSWORD"],
+    [`db:\n  password: ${WORD}\n`, "password"],
+    [`[db]\npassword = ${WORD}\n`, "password"],
+    [`spring.datasource.password=${WORD}`, "spring.datasource.password"],
+    [`//registry.example/:_authToken=${WORD}`, "_authToken"],
+    [`Server=db;User Id=app;Password=${WORD};`, "Password"],
+    [`host=db user=app password=${WORD} dbname=orders`, "password"],
+    [`<server><id>a</id><password>${WORD}</password></server>`, "password"],
+    [`GET / HTTP/1.1\nX-Api-Key: ${WORD}`, "X-Api-Key"],
+    [`{"apiKey":"${WORD}"}`, "apiKey"],
+    [`{ "a": [ { "client_secret": "${WORD}" } ] }`, "a\\[0\\]\\.client_secret"],
+    // Written with an escape, given twice so that only the first counts here and not to a parser, and not quite JSON.
+    [`{"api\\u004bey":"${WORD}"}`, "apiKey"],
+    [`{"apiKey":"${WORD}","apiKey":""}`, "apiKey"],
+    [`{ apiKey: '${WORD}', }`, "apiKey"],
+    [`{"at":1}\n{"at":2,"token":"${WORD}"}`, "token"],
+    [`{"env":[{"name":"DB_PASSWORD","value":"${WORD}"}]}`, "env\\[0\\]\\.value"],
+    [`{"password":["${WORD}"]}`, "password"],
+  ] as const) refusedAs(text, new RegExp(`^has a value under the name ${name}$`));
+});
+
+test("an address, a head of a request and a login are found in a raw text", () => {
+  for (const [text, why] of [
+    [`redis://:${WORD}@cache/0`, /an address with a password/],
+    [`{"url":"postgres:\\/\\/app:${WORD}@db\\/orders"}`, /an address with a password/],
+    [`https://api.example/v1?access_token=${WORD}&page=2`, /under the name access_token/],
+    [`Authorization: Bearer ${WORD}`, /bearer token/],
+    ["Authorization: Basic c3ludGg6ZGVtbw==", /under the name Authorization/],
+    [`fetch(url, { headers: { "authorization": "Basic c3ludGg6ZGVtbw==" } });`, /under the name authorization/],
+    [`curl -H 'Authorization: Token ${WORD}' https://api.example`, /under the name Authorization/],
+    [`machine api.example login app password ${WORD}`, /a login of a \.netrc file/],
+    [`create role app login password '${WORD}';`, /under the name password/],
+    [`alter user app identified by '${WORD}'`, /under the name identified by/],
+  ] as const) refusedAs(text, why);
+});
+
+test("code that holds a value is refused, and code that speaks of one is not", () => {
+  for (const text of [
+    `const dbPassword = "${WORD}";`, `const token: string = '${WORD}';`, `export const settings = { apiKey: \`${WORD}\` };`, `config["password"] = "${WORD}";`,
+    `const password = process.env.DB_PASSWORD ?? "${WORD}";`, `const ran = spawn("sh", ["-c", "PGPASSWORD=${WORD} psql"]);`, `const text = "{\\"apiKey\\":\\"${WORD}\\"}";`,
+  ]) refusedAs(text, /^has a value under the name /);
+  for (const text of [
+    "const password = process.env.DB_PASSWORD;", "const token = await globalThis.rewindSecret;", "interface User {\n  password: string;\n  token?: string;\n}", "function login(user, password) {\n  return check(user, password);\n}",
+    "const headers = { authorization: `Bearer ${token}` };", "const url = `/v1?token=${encodeURIComponent(token)}`;", 'const kind = is ? token : "none";', 'return pass ? "pass" : "FAIL";', "const kinds = { token: 'token', secret: 'secret' };", 'if (token === "x") throw new Error("no token: give one");',
+    "type Credentials = 'omit' | 'include';", "create table users (id text primary key, password text not null);", "update users set password = $1 where token = $2;", 'const token = "";', "const idempotencyKey = 'k-1';",
+    "DB_PASSWORD=\n", "DB_PASSWORD=${DB_PASSWORD}", "DB_PASSWORD=${DB_PASSWORD:?has to be set}", 'PGPASSWORD="$DB_PASSWORD" psql', "PGPASSWORD=$password psql", "TOKEN=$(cat /run/token)", "password: <your password>", "password: {{ db_password }}", "password: # from the vault",
+    "DB_PASSWORD=[redacted]", '{"password":"[redacted]","token":"***","cookie":""}', '{"body":{"token":"{token}"}}', "The password was reset, and the token had run out.", "tokens: 3\nkeyboard: x",
+  ]) assert.equal(secretIn(text), null, text);
+});
+
+test("a configuration inside a command is taken apart, with the files that it has in it", () => {
+  const bundle = (files: Record<string, string>) => ["node", "-e", "start()", "8080", JSON.stringify({ app: { port: 8081 }, files })];
+  for (const [files, why] of [
+    [{ "config.json": JSON.stringify({ apiKey: WORD }) }, /under the name apiKey, in files\.config\.json$/],
+    [{ "config.json": JSON.stringify({ nested: JSON.stringify({ apiKey: WORD }) }) }, /under the name apiKey, in nested, in files\.config\.json$/],
+    [{ "settings.ini": `password = ${WORD}` }, /under the name password, in files\.settings\.ini$/],
+    [{ "server.mjs": `const token = "${WORD}";` }, /under the name token/],
+    [{ ".env": "PORT=8081" }, /a file that programs keep secrets in, files\.\.env$/],
+    [{ "home/.aws/credentials": "anything" }, /a file that programs keep secrets in, files\.home\/\.aws\/credentials$/],
+  ] as const) {
+    const said = secretInWords(bundle(files as Record<string, string>));
+    assert.match(said ?? "accepted", why);
+    assert.ok(!said!.includes(WORD));
+    // Put together in one text as well.
+    assert.notEqual(secretIn(bundle(files as Record<string, string>).join("\n")), null);
+  }
+  assert.equal(secretInWords(bundle({ "server.mjs": "const password = process.env.DB_PASSWORD;\nimport './db.mjs';", "schema.sql": "create table users (password text);" })), null);
+  // Deeper than it is taken apart, it is still read.
+  let deep = `{"apiKey":"${WORD}"}`;
+  for (let level = 0; level < 9; level++) deep = JSON.stringify({ deep }).slice(0, 200_000);
+  assert.notEqual(secretIn(deep.length < 200_000 ? deep : "password=x"), null);
+});
+
+test("the words of a command are looked at one by one, and as pairs", () => {
+  for (const words of [["serve", "--password", WORD], ["serve", `--api-key=${WORD}`], ["env", `DB_PASSWORD=${WORD}`, "serve"], ["sh", "-c", `serve --token ${WORD}`]]) {
+    assert.match(secretInWords(words) ?? "accepted", /^has a value under the name /, words.join(" "));
+    assert.throws(() => assertNoSecret("the command", words), (error: Error) => !error.message.includes(WORD));
+  }
+  for (const words of [["serve", "--password-file", "/run/x"], ["serve", "--token", "--verbose"], ["serve", "--password"], ["serve", "--token", "$TOKEN"]]) assert.equal(secretInWords(words), null, words.join(" "));
+});
+
+test("a file is known by its name for one that keeps secrets, and an example of one is not", () => {
+  for (const path of [".env", "app/.env.production", ".env.local", "prod.env", ".envrc", "home/.aws/credentials", ".aws/config", ".ssh/known", "id_ed25519", "keys/server.key", "store.p12", ".npmrc", ".pgpass", ".netrc", ".git-credentials", ".docker/config.json", ".kube/config", "credentials.json", "secrets.yaml", "service-account-1.json", ".virtax-state/api-key", "A/.ENV"]) assert.ok(isKeptForSecrets(path), path);
+  for (const path of [".env.example", "app/.env.sample", "server.mjs", "environment.ts", "keys.mjs", "id_rsa.pub", "ca.pem", "config.json", "secrets.ts", "credentials.mjs", "docker/config.json", "app/monkey"]) assert.ok(!isKeptForSecrets(path), path);
+  const allow = { ownAllowed: true, key: undefined };
+  assert.throws(() => assertMayBeCaptured({ own: null, parts: [{ what: "the shop: .env", path: ".env", text: "PORT=1" }] }, allow), /the shop: \.env is a file that programs keep secrets in\. Nothing was sent/);
+});
+
+test("a refusal repeats no value, also where a name is somebody else's data", () => {
+  const odd = `${WORD}\u001b[2J <b>`;
+  assert.deepEqual(namesOfSecrets({ [odd]: { password: "x" } }), ["….password"]);
+  for (const part of [
+    { what: "the settings", text: `DB_PASSWORD=${WORD}` }, { what: "the settings", text: `{"apiKey":"${WORD}"}` }, { what: "the settings", text: "x", data: { apiKey: WORD } }, { what: "the settings", text: "x", words: ["--password", WORD] },
+  ]) assert.throws(() => assertMayBeCaptured({ own: null, parts: [part] }, { ownAllowed: true, key: undefined }), (error) => error instanceof UsageError && /^the settings has a value under the name /.test(error.message) && !error.message.includes(WORD));
+});
+
+test("a long text costs no more than its length", () => {
+  const long = 120_000;
+  for (const piece of ["a", "a-", "a+", "a:", "\\", " ", 'password="', "token:", "<a>", "password=", '{"a":', "://a:", "?token=", "Bearer ", "\\\"token\\\":"]) {
+    const started = performance.now();
+    secretIn(piece.repeat(long / piece.length));
+    assert.ok(performance.now() - started < 1500, JSON.stringify(piece));
+  }
+});
+
+test("an image is taken by its digest and place, or for a word of its own, and data's word does not count for it", () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  for (const known of [DEFAULT_IMAGE, GUEST_IMAGE, DEFAULT_IMAGE.replace("node@", "node:22-alpine@"), DEFAULT_IMAGE.replace("public.ecr.aws/docker", "docker.io")]) assert.equal(imageKindOf(known, false), "test", known);
+  for (const other of [
+    "public.ecr.aws/docker/library/node:22-alpine", "node:22", `registry.example/node@${digest}`, `${DEFAULT_IMAGE.split("@")[0]}@${digest}`,
+    // The right digest at another place: nobody says that the cluster compares it.
+    `registry.example/node@${DEFAULT_IMAGE.split("@")[1]}`, `registry.example:5000/a/b:tag@${GUEST_IMAGE.split("@")[1]}`,
+  ]) {
+    assert.throws(() => imageKindOf(other, false), (error) => error instanceof UsageError && /none of the images that are known here[^]*--own-image[^]*not scanned/.test(error.message), other);
+    assert.equal(imageKindOf(other, true), "own", other);
+  }
+  for (const no of ["", " ", "https://registry.example/a", `user:${WORD}@registry.example/a`, `registry.example/a?key=${WORD}`, "a b", "../a", "a@sha256:abc", "a\nb", "-v", "a".repeat(600)]) {
+    assert.throws(() => imageKindOf(no, true), (error) => error instanceof UsageError && /is no image reference/.test(error.message) && !error.message.includes(WORD), no);
+  }
+  const contents: Contents = { own: null, parts: [] };
+  const allow = { ownAllowed: true, ownImage: false, key: "registry-key" };
+  assert.throws(() => preflight(contents, "registry.example/a", allow), /--own-image/);
+  assert.throws(() => preflight({ ...contents, own: "the trace of x" }, "registry.example/a", { ...allow, ownAllowed: false, ownImage: true }), /--own-data/);
+  for (const image of ["registry.example/registry-key", `registry.example/${Buffer.from("registry-key").toString("hex")}`]) {
+    assert.throws(() => preflight(contents, image, { ...allow, ownImage: true }), (error) => error instanceof UsageError && /the image reference holds what looks like the key of the cluster/.test(error.message) && !error.message.includes(image));
+  }
+  const own = preflight(contents, "registry.example/a", { ...allow, ownImage: true });
+  assert.deepEqual([own.image, own.data], ["own", "declared-synthetic"]);
+  assert.match(formatInventory(own), /declared to be made up, which nobody has checked: .*AN IMAGE OF YOUR OWN/);
 });

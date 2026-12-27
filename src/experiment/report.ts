@@ -59,7 +59,9 @@ export interface RunInfo {
     /** How the key got there. Earlier reports do not say. */
     readonly transport?: "tls" | "loopback" | "private";
     /** Whose data was put on the cluster: declared to be made up, or somebody's own. Earlier reports do not say. */
-    readonly data?: "synthetic" | "own";
+    readonly data?: "declared-synthetic" | "own";
+    /** Whether the image is one that is known here by its digest, or somebody gave their word for it. */
+    readonly image?: "test" | "own";
     /** What each machine had, and how many there were at most. Earlier reports do not say, and had 1 processor and 1 GiB. */
     readonly machines?: { readonly cpus: number; readonly memoryBytes: number; readonly atOnce: number };
     /** The separate smoke test that showed RAM carried into forks here. This experiment does not show it itself. */

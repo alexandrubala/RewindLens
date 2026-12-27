@@ -46,6 +46,7 @@ export class VirtaxProvider implements ForkProvider {
   }
 
   async provision(name: string, files: FileSet): Promise<Machine> {
+    this.#assertHarmless(files);
     const machine = this.#known(await this.#run.boot(name, this.#image, ["sleep", "infinity"]), name);
     await this.#run.once("fs.mkdir", () => this.#client.machine.fs.mkdir(this.#machine(machine), WORKSPACE, AS_ROOT));
     await this.write(machine, files);
@@ -67,10 +68,7 @@ export class VirtaxProvider implements ForkProvider {
   async write(machine: Machine, files: FileSet): Promise<void> {
     const { fs } = this.#client.machine;
     const target = this.#machine(machine);
-    for (const [path, bytes] of files) {
-      assertRelativePath(path);
-      this.#run.assertHarmless(`the file ${path}`, new TextDecoder().decode(bytes));
-    }
+    this.#assertHarmless(files);
     for (const [path, bytes] of files) {
       const segments = path.split("/").slice(0, -1);
       for (let depth = 1; depth <= segments.length; depth++) {
@@ -79,6 +77,14 @@ export class VirtaxProvider implements ForkProvider {
         if (!there) await this.#run.once("fs.mkdir", () => fs.mkdir(target, directory, AS_ROOT));
       }
       await this.#run.ask("fs.write", () => fs.write(target, posix.join(WORKSPACE, path), bytes, AS_ROOT));
+    }
+  }
+
+  /** All of them before the first is written, and before there is a machine for them. */
+  #assertHarmless(files: FileSet): void {
+    for (const [path, bytes] of files) {
+      assertRelativePath(path);
+      this.#run.assertHarmlessFile(path, bytes);
     }
   }
 

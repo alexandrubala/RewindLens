@@ -70,7 +70,7 @@ describe("refused, with nothing made", { concurrency: 4 }, () => {
     const { body } = await smokeOn(await simulatedCluster(t));
     const proof = join(await temporary(t), "smoke.json");
     await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256: settingsFrom(env).apiSha256 } })));
-    const { code, output } = await rewindlens(["diagnose", "--incident", "orders", "--provider", "virtax", "--image", "registry.example/guest", "--proof", proof], env);
+    const { code, output } = await rewindlens(["diagnose", "--incident", "orders", "--provider", "virtax", "--image", "registry.example/guest", "--own-image", "--proof", proof], env);
     assert.equal(code, 2, output);
     assert.match(output, /it was made with the image public\.ecr\.aws\/docker\/library\/node@sha256:83d923b3/);
     assert.doesNotMatch(output, /not-a-key/);

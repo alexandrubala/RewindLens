@@ -23,6 +23,7 @@ const OPTIONS = {
   confirm: { type: "string" },
   "not-made": { type: "string" },
   "own-data": { type: "boolean" },
+  "own-image": { type: "boolean" },
   cpus: { type: "string" },
   memory: { type: "string" },
   live: { type: "boolean" },
@@ -32,10 +33,10 @@ const OPTIONS = {
 export type Option = keyof typeof OPTIONS;
 
 const SIZE = ["cpus", "memory"] as const;
-const CLUSTER = ["provider", "proof", "image", "wait", "own-data", ...SIZE] as const;
+const CLUSTER = ["provider", "proof", "image", "own-image", "wait", "own-data", ...SIZE] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
-const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, pin: false, live: false, json: false };
+const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, "own-image": false, pin: false, live: false, json: false };
 
 /** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
 const TAKES = {
@@ -46,7 +47,7 @@ const TAKES = {
   verify: ["parallel", "candidates", "timeout"],
   view: [],
   publish: ["reviewed"],
-  smoke: ["live", "image", "wait", ...SIZE, "timeout", "json"],
+  smoke: ["live", "image", "own-image", "wait", ...SIZE, "timeout", "json"],
   leftovers: ["provider"],
   recover: ["confirm", "not-made"],
   stored: [],

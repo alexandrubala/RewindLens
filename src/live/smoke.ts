@@ -10,6 +10,7 @@ import { problemOf, type CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
+import type { Contents } from "./capture-policy.ts";
 import { sdkVersion, type Connection } from "./connection.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -19,6 +20,12 @@ const PORT = 8080;
 /** Where the service listens that says who it is to anybody who gets there, and does nothing else. */
 const INERT_PORT = 8081;
 const SERVE = ["node", "--input-type=module", "-e", COUNTER, String(PORT), String(INERT_PORT)] as const;
+const PROBE_COMMAND = ["node", "--input-type=module", "-e", PROBE] as const;
+/** What the machines of this test are given besides their image. It is all of this repository's own. */
+export const SMOKE_CONTENTS: Contents = {
+  own: null,
+  parts: ([["the counter service", SERVE], ["the probe", PROBE_COMMAND]] as const).map(([what, words]) => ({ what, words, text: words.join("\n") })),
+};
 const WORKSPACE = "/forklab";
 const MARKER = posix.join(WORKSPACE, "marker.txt");
 /** Addresses that answer from the open internet, and a name that is reserved for examples. A fork that gets to one of them has a way out. */
@@ -152,6 +159,10 @@ export interface SmokeOptions {
   readonly signal?: AbortSignal;
   readonly journal?: Journal;
   readonly size?: Size;
+  /** Values that never go into a machine, whatever they look like. */
+  readonly secrets?: readonly string[];
+  /** When whatever is left of the test is overdue. */
+  readonly expires?: string;
 }
 
 /** The status of each area, worked out from the checks alone. */
@@ -207,6 +218,8 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     signal,
     ...(options.journal === undefined ? {} : { journal: options.journal }),
     size,
+    ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
+    ...(options.expires === undefined ? {} : { expires: options.expires }),
     observe: {
       timed,
       image: (resolved) => {
@@ -245,7 +258,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       nonce, port: PORT, readyMs: 20_000, increment: job.increment ?? 0, marker: MARKER, mark: job.mark ?? null, outside: job.outside ?? null, reach: job.reach ?? [],
     });
     const started = performance.now();
-    const ran = await run.exec(machine, ["node", "--input-type=module", "-e", PROBE], { input, timeoutMs });
+    const ran = await run.exec(machine, PROBE_COMMAND, { input, timeoutMs });
     timed({ operation: `${name}.probe.${moment}`, ms: Math.round((performance.now() - started) * 10) / 10 });
     const problem = problemOf(ran, timeoutMs);
     if (ran.timedOut) throw new Error(`the probe in ${name} ${problem}`);
