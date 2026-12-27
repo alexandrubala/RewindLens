@@ -1,15 +1,19 @@
 // The two pages in a real Chromium: the evidence viewer with reports made here, and the public demo. What a page works out
 // is tested in test/unit without one. This is about what only a browser shows: files, focus, keys, width and colour.
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test, type TestContext } from "node:test";
+import type { Projection } from "../../scripts/demo/projection.ts";
+import { RUNS } from "../../scripts/evidence/projection.ts";
 import { benchmark } from "../../src/benchmark/benchmark.ts";
 import { sealBenchmark } from "../../src/benchmark/report.ts";
 import { incidentOf } from "../../src/incidents/index.ts";
 import { readTrace, tracePath } from "../../src/incidents/incident.ts";
 import { Browser, withoutBrowser, type Page } from "../support/browser.ts";
 import { ROOT, temporary } from "../support/index.ts";
+import { holdsFrom, ordersFrom } from "../support/made-up-orders.ts";
 import { diagnosisOf, inProcess, RUN } from "../support/page.ts";
 import { AUDIT } from "../support/page-audit.ts";
 
@@ -62,6 +66,65 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
     assert.equal(await page.evaluate(`fetch("https://example.invalid/").then(() => "sent", () => "blocked")`), "blocked");
     assert.equal(await page.evaluate(`(() => { const made = document.createElement("script"); made.textContent = "window.injected = true"; document.body.append(made); return window.injected ?? "blocked"; })()`), "blocked");
     assert.deepEqual(page.requests, []);
+  });
+
+  /** Reports in the shape that version 7 writes on a cluster: made up here from what is published, and the recorded ones too where they are at hand. */
+  const PUBLISHED = JSON.parse(readFileSync(join(ROOT, "docs/projection.json"), "utf8")) as Projection;
+  const ids = { machine: "mch_0badc0de0badc0de", disk: "dsk_0badc0de0badc0de", instance: "0badc0de-0bad-4bad-8bad-0badc0de0bad" };
+  const live = { ...RUN, live: { build: "made-up-build", apiSha256: "5ec4e7".padEnd(64, "ab"), memoryProof: { runId: "20260101T000000Z-0000000b", digest: "0".repeat(64), finishedAt: "2026-01-01T00:00:00.000Z" } } };
+  const given = { smoke: undefined as never, ids, run: live };
+  const recorded = RUNS.filter(({ version, file }) => version === "I" && file === "diagnosis.json").map(({ name, file }) => join(ROOT, ".forklab/evidence", name, file)).filter((path) => existsSync(path));
+  const SHOWN = { orders: { shorter: 70, asked: 22, repairs: 4 }, holds: { shorter: 49, asked: 26, repairs: 5 } } as const;
+
+  for (const [name, options] of [["a desktop", {}], ["a phone", PHONE]] as const) {
+    test(`on ${name} the viewer opens the PostgreSQL reports of version 7, and counts their replays again`, async (t) => {
+      const made = [ordersFrom(PUBLISHED, given), holdsFrom(PUBLISHED, given)].map((report) => JSON.stringify(report));
+      for (const source of [...made, ...recorded.map((path) => readFileSync(path, "utf8"))]) {
+        const { incident, search } = JSON.parse(source).body;
+        const page = await opened(t, { "diagnosis.json": source }, options);
+        await page.evaluate("for (const each of document.querySelectorAll('details')) each.open = true");
+        const text = await page.evaluate<string>("document.getElementById('main').innerText");
+        assert.match(text, /matches both digests/, incident.id);
+        assert.equal(await page.evaluate("document.getElementById('problems').hidden"), true);
+        // The run of `reproduce` has no witness, and nothing is claimed of it.
+        if (search.witness.length === 3) {
+          const { shorter, asked, repairs } = SHOWN[incident.id as keyof typeof SHOWN];
+          assert.match(text, /3 events of 14 are enough to give the failure/);
+          assert.match(text, new RegExp(`Of ${shorter} shorter traces that can happen, ${shorter} were replayed with at least 2 replays that agree, each on a branch of its own`));
+          assert.match(text, new RegExp(`Counted again on this page: ${asked} of ${asked} rehearsals`));
+          assert.equal(await page.evaluate("document.querySelectorAll('.repairs tbody tr').length"), repairs);
+        } else assert.doesNotMatch(text, /are enough to give the failure/);
+        assert.deepEqual(await page.evaluate(AUDIT), [], incident.id);
+        quiet(page);
+      }
+    });
+  }
+
+  test("a report of version 7 that says more than its replays is not opened, or is told apart from them", async (t) => {
+    const problems = async (source: string) => {
+      const page = await opened(t, { "diagnosis.json": source });
+      quiet(page);
+      return await page.evaluate<string[]>("[document.getElementById('problems').innerText, document.getElementById('main').innerText, document.querySelector('.seal')?.textContent ?? '']") as [string, string, string];
+    };
+    const sealed = (change: Parameters<typeof holdsFrom>[2]) => JSON.stringify(holdsFrom(PUBLISHED, given, change));
+    const refused = /was not opened[^]*the report claims what its own replays do not show/;
+    // A false fix that calls itself one, with the seal broken, with it made anew, and with its tests changed to fit.
+    const broken = JSON.parse(sealed(() => {}));
+    broken.body.interventions[3].verdict = "fixes";
+    for (const source of [
+      JSON.stringify(broken),
+      sealed(({ body }) => (body.interventions[3].verdict = "fixes")),
+      sealed(({ body }) => (body.interventions[3].verdict = "fixes", ["witness", "recorded"].forEach((test) => Object.assign(body.interventions[3][test], { pass: true, reproduces: false, failedChecks: [] })))),
+      sealed(({ evidence }) => evidence.counterfactuals.pop()),
+      sealed(({ evidence }) => (evidence.counterfactuals.at(-1).branch.id = evidence.counterfactuals[0].branch.id)),
+    ]) assert.match((await problems(source))[0], refused);
+    // One replay of a shorter trace is gone. The page counts again, and leaves the claim to the report.
+    const [, lost] = await problems(sealed(({ evidence }) => evidence.counterfactuals.splice(evidence.counterfactuals.findIndex(({ purpose }: { purpose: string }) => purpose === "exact"), 1)));
+    assert.match(lost, /each by 2 replays that agreed, says the report\./);
+    assert.match(lost, /Of 49 shorter traces that can happen, 48 were replayed with at least 2 replays that agree/);
+    const titled = JSON.parse(sealed(() => {}));
+    titled.body.interventions[3].title = "Another title";
+    assert.match((await problems(JSON.stringify(titled)))[2], /Changed file/);
   });
 
   test("a report with markup in it stays text", async (t) => {
@@ -157,8 +220,8 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
     assert.equal(await page.evaluate("document.querySelector('.detail').getAttribute('aria-live')"), "polite");
   });
 
-  test("everything in the viewer can be done with the keyboard, the measured values included", async (t) => {
-    const page = await opened(t, { "diagnosis.json": reports.checkout });
+  for (const [name, source] of [["a report made here", () => reports.checkout], ["a report of version 7 on PostgreSQL", () => JSON.stringify(holdsFrom(PUBLISHED, given))]] as const) test(`everything in the viewer can be done with the keyboard, the measured values included: ${name}`, async (t) => {
+    const page = await opened(t, { "diagnosis.json": source() });
     await page.evaluate("document.querySelector('.event input').focus()");
     await page.press("Space");
     assert.equal(await page.evaluate("document.querySelector('.event input').checked"), true);
@@ -214,7 +277,7 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
     assert.equal(await page.evaluate("window.asked.filter((ms) => ms === 5000).length * 5"), 30);
     assert.deepEqual([(await told(page)).step, (await told(page)).live], ["6", "polite"]);
     const words = await page.evaluate<string>("document.getElementById('stage').innerText");
-    for (const said of [/104 of 104 forks|17 marks/, /70 \/ 70/, /1 \/ 4/, /idle in transaction/, /VASE 1 left/]) assert.match(words, said);
+    for (const said of [/17 marks/, /70 \/ 70/, /1 \/ 4/, /idle in transaction/, /VASE 1 left/]) assert.match(words, said);
     quiet(page);
   });
 
@@ -297,6 +360,64 @@ describe("the pages in a real browser", { skip: withoutBrowser, timeout: 90_000 
     assert.equal(await focused(page), "The captured moment");
     quiet(page);
   });
+
+  for (const [name, options] of [["a desktop", {}], ["a phone", PHONE]] as const) {
+    test(`on ${name} the five stops for judges lead where they say, with the keyboard alone`, async () => {
+      const page = await browser.open(DEMO, options);
+      const stops = await page.evaluate<{ to: string; name: string; shown: boolean }[]>(`[...document.querySelectorAll("#path a")].map((each) => ({ to: each.getAttribute("href"), name: each.querySelector("b").textContent, shown: each.checkVisibility() }))`);
+      assert.deepEqual(stops.map(({ to, name, shown }) => [to, name, shown]), [["#stage", "Watch one captured transaction", true], ["#try", "Break it yourself", true], ["#fixes", "Catch a false fix", true], ["#holds", "See a second race", true], ["#evidence", "Check us", true]]);
+      const words = await page.evaluate<string>("document.getElementById('path').innerText");
+      for (const said of [/All 184 forks carry it on/, /Three of four repairs pass the usual tests\. One holds/]) assert.match(words, said);
+      // One after the other with Tab, and each brings its part of the page into view, under the bar.
+      await page.evaluate("document.querySelector('#path a').focus()");
+      for (const [index, { to }] of stops.entries()) {
+        assert.equal(await page.evaluate("document.activeElement.getAttribute('href')"), to);
+        await page.press("Enter");
+        await page.until(`location.hash === ${JSON.stringify(to)}`);
+        const heading = `document.querySelector(${JSON.stringify(to)}).querySelector("h2, h3")`;
+        await page.until(`${heading}.getBoundingClientRect().bottom > 0 && ${heading}.getBoundingClientRect().top < innerHeight`);
+        await page.evaluate(`document.querySelectorAll("#path a")[${index}].focus({ preventScroll: true })`);
+        if (index + 1 < stops.length) await page.press("Tab");
+      }
+      quiet(page);
+    });
+
+    test(`on ${name} the held lamp has its counts, its controls, its false fixes, and what did not run on Virtax`, async () => {
+      const page = await browser.open(DEMO, options);
+      const text = await page.evaluate<string>("document.getElementById('holds').innerText");
+      for (const said of [
+        /Recorded on version 7 \(4de835e\)/, /All 49 shorter selections were ruled out, each by two replays that agree\. 152 of 152 forks had all 17 marks/, /Five repairs\. Two hold\./, /Two of the others pass the race on a fresh start/,
+        /26 of 26 tests[^.]*were each replayed twice on machines of their own/, /That is no probability/, /It is what ran on Virtax\. WooCommerce did not\./, /WooCommerce 11\.3\.0, in local containers and without RewindLens/, /The second customer was refused, 6 of 6/, /The last unit was sold twice, 6 of 6/,
+      ]) assert.match(text, said);
+      const board = await page.evaluate<string[][]>("[...document.querySelectorAll('#holds-board > li')].map((each) => [each.querySelector('.says').textContent, ...[...each.querySelectorAll('.seen > span')].map((test) => test.textContent.split(': ')[1])])");
+      assert.deepEqual(board, [
+        ["Holds", "passes", "passes", "passes", "passes"], ["Holds", "passes", "passes", "passes", "passes"], ["Does not fix it", "sold twice", "sold twice", "passes", "sold twice"],
+        ["Does not fix it", "sold twice", "fails", "passes", "passes"], ["Breaks something else", "passes", "passes", "fails", "passes"],
+      ]);
+      for (const id of ["orders", "holds"]) assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('#${id}-controls use')].map((each) => each.getAttribute('href'))`), ["#no", "#yes", "#no"], id);
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#holds a')].map((each) => each.href)"), ["https://github.com/woocommerce/woocommerce/issues/70974"]);
+
+      // The drawers open with the keyboard, and the events in them can be taken away.
+      const answer = () => page.evaluate<string[]>("[...document.querySelectorAll('#lab-holds .says [role=status] > *')].map((each) => each.textContent)");
+      const press = async (selector: string, key = "Space") => {
+        await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+        await page.press(key);
+      };
+      await press("#holds details:nth-of-type(1) > summary", "Enter");
+      assert.equal(await page.evaluate("document.querySelector('#lab-holds').checkVisibility()"), true);
+      assert.deepEqual((await answer()).slice(0, 2), ["Recorded", "Sold twice"]);
+      await press("#lab-holds .pushes button:nth-child(2)", "Enter");
+      for (const at of [5, 7, 11]) await press(`#lab-holds li:nth-child(${at}) input`);
+      assert.deepEqual((await answer()).slice(0, 2), ["Recorded", "Sold twice"]);
+      assert.match(await page.evaluate("document.querySelector('#lab-holds .best').textContent"), /You found it: 3 events\. All 49 shorter selections were replayed too, and none still sells the held lamp twice/);
+      await press("#lab-holds li:nth-child(5) input");
+      assert.equal((await answer())[0], "Recorded");
+      assert.match((await answer()).join(" "), /nothing was waiting at order:H-204:card/);
+      await press("#holds details:nth-of-type(2) > summary", "Enter");
+      assert.deepEqual(await page.evaluate("[document.querySelectorAll('#holds-tiles li').length, document.querySelectorAll('#holds-tiles li.not').length, document.querySelectorAll('#holds-tiles li.hot').length]"), [49, 1, 0]);
+      quiet(page);
+    });
+  }
 
   test("light and dark can be chosen, start as the system has them, and leave nothing behind", async () => {
     const page = await browser.open(DEMO, { dark: true });
