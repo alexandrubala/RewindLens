@@ -5,10 +5,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createSecureServer } from "node:http2";
-import { createServer, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { describe, test } from "node:test";
-import { control } from "virtax/testing";
+import { describe, test, type TestContext } from "node:test";
+import { control, type Control, type ControlOptions } from "virtax/testing";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
 import { anotherPort, selfSigned } from "../support/another-port.ts";
@@ -44,13 +44,11 @@ async function node(env: Record<string, string>, ...args: string[]): Promise<{ c
 /** Where smoke tests on a cluster leave their evidence. Refused ones must leave none. */
 const evidence = () => (existsSync(join(DATA, "live")) ? readdirSync(join(DATA, "live")).sort() : []);
 
-/** One that nobody listens at. */
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
+/** The vendor's fake at a port that it takes by itself. One that is looked for first can be somebody else's by the time it is used. */
+async function fakeCluster(t: TestContext, options: Pick<ControlOptions, "handlers"> = {}): Promise<{ readonly fake: Control; readonly port: number }> {
+  const fake = await control({ address: "127.0.0.1", port: 0, dial: false, ...options });
+  t.after(() => fake.close());
+  return { fake, port: fake.server.port };
 }
 
 describe("commands that need a cluster", { concurrency: true }, () => {
@@ -106,10 +104,8 @@ describe("commands that need a cluster", { concurrency: true }, () => {
   });
 
   test("a cluster that repeats the key, a token and control characters gets none of them onto the screen, and its code stays", async (t) => {
-    const port = await freePort();
     const refuse = () => { throw Object.assign(new Error("no"), { code: 7, details: `denied for ${KEY}, token=canary-token \u001b[2J` }); };
-    const fake = await control({ address: "127.0.0.1", port, dial: false, handlers: { "Cluster.Version": refuse } });
-    t.after(() => fake.close());
+    const { port } = await fakeCluster(t, { handlers: { "Cluster.Version": refuse } });
     const { code, output } = await node(HERE, "--import", anotherPort(port), join(ROOT, "src/cli.ts"), "leftovers", "--provider", "virtax");
     assert.equal(code, 3, output);
     assert.match(output, /no live run: denied for \[redacted\], token=\[redacted\] .*\(cluster\.version: refused, forbidden\/unlisted, 1 attempt, \d+ ms\)/);
@@ -117,9 +113,7 @@ describe("commands that need a cluster", { concurrency: true }, () => {
   });
 
   test("a key does not leave as plain text unless that is asked for, and is said when it is", async (t) => {
-    const port = await freePort();
-    const fake = await control({ address: "127.0.0.1", port, dial: false });
-    t.after(() => fake.close());
+    const { fake, port } = await fakeCluster(t);
     const cli = (env: Record<string, string>) => node({ VIRTAX_API_KEY: KEY, ...env }, "--import", anotherPort(port), join(ROOT, "src/cli.ts"), "leftovers", "--provider", "virtax");
     for (const [env, why] of [
       [{ VIRTAX_API: "127.0.0.1" }, /has no https:\/\/, so the key and everything else would go there as plain text/],
@@ -164,10 +158,8 @@ describe("commands that need a cluster", { concurrency: true }, () => {
   });
 
   test("a control node cannot lead the key to an address that was not allowed", async (t) => {
-    const port = await freePort();
     // It says that its leader is elsewhere. The SDK would call there with the key, as soon as something answers.
-    const fake = await control({ address: "127.0.0.1", port, dial: false, handlers: { "Cluster.Nodes": () => ({ controls: [{ name: "one", at: "203.0.113.10" }], leader: "one" }), "Cluster.Version": () => ({ build: "made-up" }) } });
-    t.after(() => fake.close());
+    const { port } = await fakeCluster(t, { handlers: { "Cluster.Nodes": () => ({ controls: [{ name: "one", at: "203.0.113.10" }], leader: "one" }), "Cluster.Version": () => ({ build: "made-up" }) } });
     const asked = `data:text/javascript,${encodeURIComponent(`
       import dns from "node:dns/promises";
       import { syncBuiltinESMExports } from "node:module";
@@ -181,26 +173,29 @@ describe("commands that need a cluster", { concurrency: true }, () => {
     assert.match(output, /DIALS 127\.0\.0\.1/);
     assert.doesNotMatch(output, /203\.0\.113\.10/);
   });
+});
 
-  test("the vendor's fake is not taken for a cluster, not even with a proof made up for it", async (t) => {
-    // First evidence that would be accepted for this address, made up from a simulated run and kept in a temporary file.
-    const { body } = await smokeOn(await simulatedCluster(t));
-    const { apiSha256 } = settingsFrom(HERE);
-    const proof = join(await temporary(t), "made-up.json");
-    await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256 } })));
+/**
+ * Not beside the others. It is the only one here with a client in this very process, for a simulated smoke test, and whenever any
+ * fake of `virtax/testing` 0.1.21 is closed, all clients of its process are sent to the real address again, also where that fake
+ * was begun with `dial: false`. So whether this one reached its own depended on when its neighbours ended.
+ */
+test("the vendor's fake is not taken for a cluster, not even with a proof made up for it", async (t) => {
+  // First evidence that would be accepted for this address, made up from a simulated run and kept in a temporary file.
+  const { body } = await smokeOn(await simulatedCluster(t));
+  const { apiSha256 } = settingsFrom(HERE);
+  const proof = join(await temporary(t), "made-up.json");
+  await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256 } })));
 
-    const port = await freePort();
-    const fake = await control({ address: "127.0.0.1", port, dial: false });
-    t.after(() => fake.close());
-    const before = evidence();
-    const env = HERE;
-    for (const args of [["smoke", "--live"], ["run", "--provider", "virtax", "--proof", proof]]) {
-      const { code, output } = await node(env, "--import", anotherPort(port), join(ROOT, "src/cli.ts"), ...args);
-      assert.equal(code, 3, output);
-      assert.match(output, /no live run: what answers at VIRTAX_API is no cluster/);
-      assert.ok(!output.includes(KEY));
-    }
-    assert.equal(fake.state["machines"].size + fake.state["disks"].size + fake.state["networks"].size, 0);
-    assert.deepEqual(evidence(), before);
-  });
+  const { fake, port } = await fakeCluster(t);
+  const before = evidence();
+  const env = HERE;
+  for (const args of [["smoke", "--live"], ["run", "--provider", "virtax", "--proof", proof]]) {
+    const { code, output } = await node(env, "--import", anotherPort(port), join(ROOT, "src/cli.ts"), ...args);
+    assert.equal(code, 3, output);
+    assert.match(output, /no live run: what answers at VIRTAX_API is no cluster/);
+    assert.ok(!output.includes(KEY));
+  }
+  assert.equal(fake.state["machines"].size + fake.state["disks"].size + fake.state["networks"].size, 0);
+  assert.deepEqual(evidence(), before);
 });
