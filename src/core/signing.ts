@@ -1,8 +1,8 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { canonicalJson, sha256 } from "./canonical.ts";
 import { UsageError } from "./usage-error.ts";
-import { writeAll } from "./write-all.ts";
+import { writeNew } from "./write-all.ts";
 
 /** Something that somebody with a key has said. The key is not in it: whoever reads it has to have it from somewhere else. */
 export interface Signed<Statement> {
@@ -40,18 +40,11 @@ export function newKeys(path: string): { readonly keyId: string; readonly public
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const publicPath = `${path}.pub`;
   for (const [to, text, mode] of [[path, privateKey.export({ type: "pkcs8", format: "pem" }), 0o600], [publicPath, publicKey.export({ type: "spki", format: "pem" }), 0o644]] as const) {
-    let file: number;
     try {
-      file = openSync(to, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+      writeNew(to, text as string, mode);
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
       throw new UsageError(code === "EEXIST" ? `${to} is there already, and no key is ever written over` : `${to} cannot be written: ${code}`);
-    }
-    try {
-      writeAll(file, text as string);
-      fsyncSync(file);
-    } finally {
-      closeSync(file);
     }
   }
   return { keyId: keyIdOf(publicKey), publicPath };

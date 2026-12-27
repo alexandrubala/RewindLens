@@ -13,6 +13,7 @@ const FORMS: readonly (readonly [what: string, form: RegExp])[] = [
   ["a live key of Stripe", /\b(?:sk|rk)_live_[A-Za-z0-9]{10,}/],
   ["a key of Google", /\bAIza[A-Za-z0-9_-]{30,}/],
   ["a key of a language model's provider", /\bsk-(?:ant|proj|svcacct|or)-[A-Za-z0-9_-]{16,}/],
+  ["a token of this program's service", /\brwl_[0-9a-f]{16}_[A-Za-z0-9_-]{43}/],
   ["a token of npm", /\bnpm_[A-Za-z0-9]{30,}/],
   ["a signed web token", /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
   ["an address with a password in it", /\b[a-z][a-z0-9+.-]{0,40}:\/\/[^\s:@/"'`$]*:[^\s@/"'`$]+@/i],

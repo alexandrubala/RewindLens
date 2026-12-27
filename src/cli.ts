@@ -86,6 +86,8 @@ and finds out which events the failure needs.
   node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
                                            says what is left, came late, is overdue or is in no journal, and removes nothing
   node src/cli.ts keygen <file>            make a key to sign with, and its public half beside it. No file is written over
+  node src/cli.ts service <what> [options] jobs of several tenants on this computer, each with a token, limits and credits of its own.
+                                           It says what it takes. It runs the incidents above on mock alone, and never on a cluster
   node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
@@ -127,6 +129,10 @@ Options for leftovers
 Options for recover
   --key <file>          the private key of keygen, to sign what is handed over
   --trust <file>        the public key of whoever may hand over runs to this computer
+
+Options for service
+  --token <file>        the file with the token of the tenant who asks. A token on a command line could be read by everybody here
+  --out <file>          where a new token is written, for you alone. --credits <n>: seconds of one processor that a new tenant has
 
 Options for reconcile
   --every <s>           look again after this many seconds, 10 to 86400, until it is stopped. It stays in this terminal and installs nothing
@@ -834,6 +840,13 @@ async function keygen(args: string[]): Promise<number> {
   return EXIT.ok;
 }
 
+/** Loaded only here, since the store it uses is one that Node still calls experimental, and says so. */
+async function service(args: string[]): Promise<number> {
+  const { given, positionals } = parseOptions("service", args);
+  const { serviceCommand } = await import("./service/command.ts");
+  return await interruptible((signal) => serviceCommand(positionals, given, DATA, say, signal));
+}
+
 /** What earlier runs have stored here. It is a list to read as well. */
 async function stored(args: string[]): Promise<number> {
   parseOptions("stored", args);
@@ -1027,7 +1040,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, stored,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, stored, service,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

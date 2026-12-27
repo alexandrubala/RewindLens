@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { onlyThese, parseOptions, type Command, type Option } from "../../src/core/options.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 
-const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made hand-over take-over key trust every times own-data cpus memory pin live json".split(" ") as Option[];
+const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made hand-over take-over key trust every times token out credits own-data cpus memory pin live json".split(" ") as Option[];
 const TAKEN: Record<Command, string> = {
   diagnose: "incident trace seed time exact budget provider proof image wait own-data cpus memory parallel timeout json",
   reproduce: "incident trace seed time provider proof image wait own-data cpus memory timeout json",
@@ -18,6 +18,7 @@ const TAKEN: Record<Command, string> = {
   recover: "confirm not-made hand-over take-over key trust",
   reconcile: "every times",
   keygen: "",
+  service: "token out credits incident time parallel not-made json",
   stored: "",
 };
 const given = (option: Option) => (["exact", "own-data", "pin", "live", "json"].includes(option) ? [`--${option}`] : [`--${option}`, "7"]);
@@ -34,7 +35,7 @@ test("a command takes its own options, and refuses every other with the name of 
       assert.throws(() => parseOptions(command, given(option)), (error) => error instanceof UsageError && error.message.startsWith(`--${option} belongs to `) && error.message.includes(`does nothing for ${command}`), `${command} --${option}`);
     }
   }
-  assert.equal(refused, 13 * 31 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
+  assert.equal(refused, 14 * 34 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
 });
 
 test("what is not given has its usual value, and is not taken for given", () => {

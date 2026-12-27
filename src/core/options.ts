@@ -28,6 +28,9 @@ const OPTIONS = {
   trust: { type: "string" },
   every: { type: "string" },
   times: { type: "string" },
+  token: { type: "string" },
+  out: { type: "string" },
+  credits: { type: "string" },
   "own-data": { type: "boolean" },
   "own-image": { type: "boolean" },
   cpus: { type: "string" },
@@ -59,6 +62,7 @@ const TAKES = {
   reconcile: ["every", "times"],
   keygen: [],
   stored: [],
+  service: ["token", "out", "credits", "incident", "time", "parallel", "not-made", "json"],
 } as const satisfies Record<string, readonly Option[]>;
 
 export type Command = keyof typeof TAKES;
@@ -85,9 +89,10 @@ export function parseOptions(command: Command, args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   onlyThese(parsed.values, TAKES[command], command);
-  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen", "service"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
   const { values: given, positionals } = parsed;
   return { given, values: { ...DEFAULTS, ...given }, positionals };
 }
 
 export type Values = ReturnType<typeof parseOptions>["values"];
+export type Given = ReturnType<typeof parseOptions>["given"];
