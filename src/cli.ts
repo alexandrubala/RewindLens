@@ -32,7 +32,7 @@ import { eventStream, type Emit, type EventSink } from "./experiment/events.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
-import { readTrace, tracePath, type Incident } from "./incidents/incident.ts";
+import { readTrace, tracePath, withTrace, type Incident } from "./incidents/incident.ts";
 import { DEFAULT_IMAGE, settingsFrom } from "./live/settings.ts";
 import { CONTAINER_LABEL, ContainerLab, containersOf, LOCAL_GUEST_IMAGE, localImage } from "./providers/container/container-lab.ts";
 import { formatLabelled, labelledOn, type Labelled } from "./providers/leftovers.ts";
@@ -71,7 +71,8 @@ and finds out which events the failure needs.
 
 Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
-  --trace <file>        a recorded trace of your own for that application (default the incident's own)
+  --trace <file>        a recorded trace of your own for that application (default the incident's own). Its data counts as
+                        real unless it says "synthetic": true
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
   --time <ms>           longest time for all of it (default 600000). When it is up nothing new is begun, what runs is let
                         finish, and everything is removed. A benchmark looks at it before each pair
@@ -296,8 +297,7 @@ async function run(args: string[]): Promise<number> {
 
 type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact"> & { readonly json: boolean };
 
-async function executeDiagnosis(trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string }> {
-  const incident = incidentOf(trace.incident);
+async function executeDiagnosis(incident: Incident, trace: Trace, { json, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string }> {
   const started = new Date();
   return await recorded("diagnoses", open, json, async ({ provider: lab, live, image }, { runId, emit, signal }, into) => {
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, ...limits });
@@ -344,7 +344,7 @@ async function reproduceCommand(args: string[]): Promise<number> {
     exact: false,
     json: values.json,
   };
-  const { report, directory } = await executeDiagnosis(trace, settings, await openLab(values, incident));
+  const { report, directory } = await executeDiagnosis(incident, trace, settings, await openLab(values, incident));
   print(values.json, [formatReproduction(report), `Report       ${fromHere(directory, "diagnosis.json")}`]);
   if (reportLeftovers(report.evidence.cleanup)) return EXIT.leftovers;
   if (isReproduced(report)) return EXIT.ok;
@@ -364,7 +364,7 @@ async function diagnoseCommand(args: string[]): Promise<number> {
     json: values.json,
   };
   const open = await openLab(values, incident);
-  const { report, directory } = await executeDiagnosis(trace, settings, open);
+  const { report, directory } = await executeDiagnosis(incident, trace, settings, open);
   print(values.json, [
     formatDiagnosis(report),
     `Report       ${fromHere(directory, "diagnosis.json")}`,
@@ -439,7 +439,8 @@ function recordedTrace(values: Values, incidentByDefault: string): { incident: I
     if (problem !== null) throw new UsageError(`this trace cannot be used: ${event.id}: ${problem}`);
   }
   const trace = values.seed === undefined ? recorded : { ...recorded, seed: wholeNumber("--seed", values.seed, 0, 2 ** 32 - 1) };
-  return { incident: incidentOf(recorded.incident), trace };
+  const incident = incidentOf(recorded.incident);
+  return { incident: withTrace(incident, trace, readTrace(tracePath(incident.id))), trace };
 }
 
 function workloadsOf(given: string | undefined, { id, workload }: Incident): (number | null)[] {
@@ -662,9 +663,10 @@ async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<
   const trace = parseTrace(old.body.trace);
   wholeNumber("the report's budget of replays", String(maxRuns), 1, 100_000);
   wholeNumber("the report's longest time", String(maxMs), 100, 86_400_000);
-  const incident = incidentOf(trace.incident);
+  // Whether the data is synthetic was declared for that report, and running it again cannot tell.
+  const incident = { ...incidentOf(trace.incident), synthetic: old.body.incident.synthetic === true };
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
-  const { report, directory } = await executeDiagnosis(trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
+  const { report, directory } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, json: false }, open);
   say(`Report     ${fromHere(directory, "diagnosis.json")}`);
   const compared = compareDiagnoses(old, report);
   if (compared.result !== "not-comparable") return compare(old, report);

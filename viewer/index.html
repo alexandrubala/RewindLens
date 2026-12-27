@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-W02RhGUbV7QkBbKH7wakAZfQjix22gIlHPVlnze7T0g=' 'sha256-Zpj5xFOJqNbbSPL2JaCy05y8SALKO0eEf1uevKk0wDU='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XxAcx0TCDxBJzQWPUF4/nG/KxB1mT2K+gHDUVKVSZ/o=' 'sha256-DA7m6iaJERe8UdsXkvTrrG6J6EjcBjSnCYoNhy4LDsA='; style-src 'sha256-iFo3QOzYAkKsagXwVBDP0TlrQgENSqB0CANQ7QKxong='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>RewindLens evidence viewer</title>
@@ -322,10 +322,11 @@ const RewindModel = (() => {
   const PROVIDER = shape({ kind: oneOf("mock", "virtax"), label: text, live: flag, capturesMemory: flag });
   const RECEIPT = shape({ removed: list(text), left: list(shape({ id: text, why: text })) });
   const CHECK = shape({ id: text, pass: flag, expected: present, actual: present });
-  const INCIDENT = shape({ id: text, title: text, synthetic: oneOf(true), appSha256: digest, oracleSha256: digest, guestSha256: digest });
+  const INCIDENT = shape({ id: text, title: text, synthetic: flag, appSha256: digest, oracleSha256: digest, guestSha256: digest });
   const TRACE = shape({
     schema: oneOf("rewind.trace/1"), incident: text, title: text, seed: count, failure: FAILURE,
     events: list(shape({ id: text, action: text, deps: ids, args: record((value, path) => ["string", "number", "boolean"].includes(typeof value) || fail(path, "has to be a text, a number, true or false")) }), 200),
+    synthetic: optional(flag),
   });
   const RUN = shape({
     id: text, startedAt: text, durationMs: time, maxParallel: count, node: text, platform: text,
@@ -707,7 +708,7 @@ const RewindApp = (() => {
           h("h1", null, trace.title),
           h("p", { class: "claim" }, claimOf(report)),
           h("p", { class: "muted" }, "For each replay, RewindLens took the program to the moment just before the incident, played part of the recording, and judged the outcome outside the program."),
-          h("p", { class: "muted" }, "Synthetic incident. Declared failure: ", mono(failure(trace.failure)), ". Seed ", mono(trace.seed), ".")),
+          h("p", { class: "muted" }, report.body.incident.synthetic ? "Synthetic incident. Declared failure: " : "Not declared synthetic, so take its data for real. Declared failure: ", mono(failure(trace.failure)), ". Seed ", mono(trace.seed), ".")),
         h("div", { class: "counts" },
           h("b", null, trace.events.length),
           witness && h("i", { class: "to", "aria-hidden": "true" }),
@@ -986,12 +987,13 @@ const RewindApp = (() => {
         body.problems.length > 0 && h("ul", { class: "plain" }, body.problems.map((each) => h("li", null, each))));
     }
 
-    function limits() {
+    function limits(reports) {
       return h("section", { "aria-labelledby": "limits-title" }, h("header", null, h("h2", { id: "limits-title" }, "What this does not show")),
         h("ul", { class: "plain" },
           h("li", null, "Needed is not guilty. An event can be needed for the failure without being the bug."),
           h("li", null, "It holds for parts of this trace, in this order, from this state and with this seed. Another trace can have another cause."),
-          h("li", null, "The incidents are synthetic, and the programs are written for the tool's scheduler. It does not debug any program on its own."),
+          h("li", null, reports.every(({ body }) => body.incident.synthetic) ? "The incidents are synthetic." : "Nobody declared all of this data to be synthetic. Treat it as somebody's real data."),
+          h("li", null, "The programs are written for the tool's scheduler. It does not debug any program on its own."),
           h("li", null, "A digest finds a changed file. It does not say who wrote it.")));
     }
 
@@ -1003,7 +1005,7 @@ const RewindApp = (() => {
       const parts = diagnosis === null ? [h("h1", { class: "sr" }, "RewindLens benchmark")] : [originOf(diagnosis, "diagnosis"), hero(diagnosis.report), traceView(diagnosis.report), proof(diagnosis.report), repairs(diagnosis.report), times(diagnosis.report)];
       if (benchmark !== null) parts.push(benchmarkView(benchmark));
       if (diagnosis !== null) parts.push(evidenceView(diagnosis.report));
-      fill(main, parts, limits());
+      fill(main, parts, limits([diagnosis, benchmark].filter((each) => each !== null).map(({ report }) => report)));
     }
 
     /**

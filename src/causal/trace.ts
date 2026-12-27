@@ -29,6 +29,8 @@ export interface Trace {
   readonly seed: number;
   readonly failure: Failure;
   readonly events: readonly TraceEvent[];
+  /** What whoever wrote it says of its data: made up, or not. Left out where they say nothing. */
+  readonly synthetic?: boolean;
 }
 
 const MOST_EVENTS = 200;
@@ -67,6 +69,8 @@ export function parseTrace(value: unknown): Trace {
     known.add(id);
     return { id, action: text(each["action"], `the action of ${id}`), deps: [...new Set(deps as string[])], args: args as Record<string, Scalar> };
   });
+  const { synthetic } = value;
+  if (synthetic !== undefined && typeof synthetic !== "boolean") return refuse("whether it is synthetic has to be true or false");
   return {
     schema: "rewind.trace/1",
     incident: text(value["incident"], "its incident"),
@@ -78,6 +82,7 @@ export function parseTrace(value: unknown): Trace {
       found: whole(failure["found"], "what the failure found"),
     },
     events,
+    ...(synthetic === undefined ? {} : { synthetic }),
   };
 }
 

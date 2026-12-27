@@ -69,7 +69,7 @@ export interface DiagnosisBody {
   readonly schema: "rewind.diagnosis/1";
   readonly provider: ProviderInfo;
   readonly forks: Lab["forks"];
-  readonly incident: { readonly id: string; readonly title: string; readonly synthetic: true; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string; readonly adapter?: string };
+  readonly incident: { readonly id: string; readonly title: string; readonly synthetic: boolean; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string; readonly adapter?: string };
   readonly trace: Trace;
   readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[]; readonly continuity?: readonly string[] } | null;
   readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean };
@@ -322,7 +322,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     incident: {
       id: incident.id,
       title: incident.title,
-      synthetic: true,
+      synthetic: incident.synthetic === true && trace.synthetic !== false,
       appSha256: sha256(incident.app),
       oracleSha256: incident.oracleSha256,
       guestSha256: adapter.sha256,
@@ -493,6 +493,9 @@ function verdictOf(witness: RehearsalResult, recorded: RehearsalResult, ordinary
   if (!witness.pass || !recorded.pass || !ordinary.pass) return "regression";
   return cleanRoom.pass ? "fixes" : "does-not-fix";
 }
+
+/** The title never stands without this word on its data. It is a declaration, and no finding. */
+export const titleOf = ({ trace, incident }: Pick<DiagnosisBody, "trace" | "incident">): string => `${trace.title} (${incident.synthetic === true ? "" : "not declared "}synthetic)`;
 
 const skippedIn = (replayed: Replayed | null): string[] => (replayed?.steps ?? []).filter(({ applied }) => !applied).map(({ id }) => id);
 export const describeFailure = ({ invariant, subject, found }: Failure): string => `${invariant} of ${subject}, found ${found}`;

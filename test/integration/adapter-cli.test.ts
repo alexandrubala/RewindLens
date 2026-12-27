@@ -159,3 +159,26 @@ test("--reviewed belongs to publish", async () => {
   assert.equal(code, 2, output);
   assert.match(output, /--reviewed belongs to publish/);
 });
+
+test("a trace of one's own is not called synthetic, and a report from before there was such a word is still reproduced", async (t) => {
+  const trace = JSON.parse(await readFile(join(ROOT, "fixtures/incidents/checkout/trace.json"), "utf8"));
+  const directory = await temporary(t);
+  const made = async (name: string, changes: object) => {
+    const path = join(directory, name);
+    await writeFile(path, JSON.stringify({ ...trace, title: "Another case", ...changes }));
+    const { code, output } = await rewindlens(["reproduce", "--trace", path]);
+    assert.equal(code, 0, output);
+    return { output, report: join(ROOT, /Report +(\S+diagnosis\.json)/.exec(output)![1]!) };
+  };
+  const [real, declared] = await Promise.all([made("real.json", {}), made("declared.json", { synthetic: true })]);
+  assert.match(real.output, /Another case \(not declared synthetic\)/);
+  assert.match(declared.output, /Another case \(synthetic\)/);
+  // As it was written then: every report said it, and no trace did.
+  const { run, body, evidence } = JSON.parse(await readFile(declared.report, "utf8"));
+  delete body.trace.synthetic;
+  const before = join(directory, "before.json");
+  await writeFile(before, JSON.stringify(sealDiagnosis(run, body, evidence)));
+  const verified = await Promise.all([before, real.report, declared.report].map((path) => rewindlens(["verify", path])));
+  assert.deepEqual(verified.map(({ code }) => code), [0, 0, 0], verified.map(({ output }) => output).join("\n"));
+  assert.match(verified[0]!.output, /Reproduced/);
+});

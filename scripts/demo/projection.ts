@@ -182,7 +182,7 @@ const originOf = (run: RunInfo, sourceDigest: string, smokeRunId: string): Origi
 function checkCode(what: string, { incident, trace }: Pick<DiagnosisReport["body"], "incident" | "trace">) {
   const ours = incidentOf(incident.id);
   const recording: Trace = readTrace(tracePath(ours.id));
-  need(incident.synthetic === true && ours.synthetic, `${what} is not synthetic`);
+  need(incident.synthetic === true && ours.synthetic === true, `${what} is not synthetic`);
   need(isReviewed(ours.id), `${what} is about a fixture that was changed since it was read for the public`);
   need(canonicalJson(trace) === canonicalJson(recording) && sha256(ours.app) === incident.appSha256, `${what} was made from another trace or application than this repository has`);
   return { ours, recording };

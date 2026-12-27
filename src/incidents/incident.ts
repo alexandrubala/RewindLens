@@ -39,7 +39,11 @@ export interface Intervention {
 export interface Incident {
   readonly id: string;
   readonly title: string;
-  readonly synthetic: true;
+  /**
+   * True only where somebody declares that the application, its data and its recording are made up. Nothing here can find
+   * that out. Without the declaration a report says that there is none, and is never published by itself.
+   */
+  readonly synthetic?: boolean;
   /** What runs the application in its machine. Left out for the applications made of suspended tasks. */
   readonly adapter?: Adapter;
   /** The application's code, or that part of it which a repair may change. */
@@ -69,6 +73,16 @@ export const readApp = (id: string): string => readFileSync(join(FIXTURES, id, "
 export const tracePath = (id: string): string => join(FIXTURES, id, "trace.json");
 
 export const readTrace = (path: string): Trace => parseTrace(readJsonFile(path, MOST_BYTES.trace));
+
+/**
+ * The incident as it goes with this trace. A trace of somebody's own can hold real data although the application is made up.
+ * So it has to say that it is synthetic, unless all of it is a part of the recording that comes with the incident.
+ */
+export function withTrace(incident: Incident, trace: Trace, recording: Trace): Incident {
+  const known = new Set(recording.events.map((event) => canonicalJson(event)));
+  const own = trace.title === recording.title && canonicalJson(trace.failure) === canonicalJson(recording.failure) && trace.events.every((event) => known.has(canonicalJson(event)));
+  return { ...incident, synthetic: incident.synthetic === true && (trace.synthetic ?? own) };
+}
 
 /** The application with an intervention in it. An edit that does not fit exactly once is an error, not a guess. */
 export function patched(app: string, { id, edits }: Intervention): string {

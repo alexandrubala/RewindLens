@@ -1,6 +1,6 @@
 import { canonicalJson } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
-import { describeFailure } from "../causal/diagnosis.ts";
+import { describeFailure, titleOf } from "../causal/diagnosis.ts";
 import { figuresOf, type HOLDS, type PreparedBenchmarkBody, type PreparedBenchmarkEvidence } from "./prepared.ts";
 import { equivalence, measurements, type Sealed } from "./report.ts";
 import { ARMS, type Arm } from "./sample.ts";
@@ -26,7 +26,7 @@ export function formatPrepared({ run, body, digest, evidence }: PreparedBenchmar
     `RewindLens benchmark on a prepared disk${provider.live ? "" : ", NOT LIVE"}`,
     `Provider     ${provider.label}`,
     ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}`]),
-    `Incident     ${trace.title} (synthetic), ${describeFailure(trace.failure)}, seed ${trace.seed}`,
+    `Incident     ${titleOf(body)}, ${describeFailure(trace.failure)}, seed ${trace.seed}`,
     ...(holds === null
       ? ["Boot disk    none. There are no disks here, so nothing was prepared or copied, and every fork is a new process that is warmed up again"]
       : [

@@ -440,6 +440,9 @@ Like `fixtures/incidents/checkout/trace.json`, for one of the applications:
 node src/cli.ts diagnose --trace my-trace.json
 ```
 
+Say `"synthetic": true` in it only if every name and number in it is made up. Without that, the report calls it *not declared
+synthetic*, and `publish` takes a review of the very text. A part of an incident's own trace needs no such word.
+
 `deps` names earlier events that this one cannot happen without. The `seed` decides who goes first when one event wakes
 several suspended tasks. Another application needs a module in `src/incidents/`, with its warm-up, its invariants and its
 rehearsals, and for an HTTP service on PostgreSQL [a configuration](guides/adapters.md#http-on-postgresql). The engine stays as

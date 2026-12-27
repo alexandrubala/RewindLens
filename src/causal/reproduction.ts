@@ -1,4 +1,4 @@
-import { describeFailure } from "./diagnosis.ts";
+import { describeFailure, titleOf } from "./diagnosis.ts";
 import { continuityLine, type DiagnosisReport } from "./report.ts";
 import { asLines } from "../core/visible.ts";
 
@@ -25,7 +25,7 @@ export function formatReproduction(report: DiagnosisReport): string {
   return asLines([
     "RewindLens reproduction",
     `Provider     ${body.provider.label}`,
-    `Incident     ${trace.title} (synthetic)`,
+    `Incident     ${titleOf(body)}`,
     `Failure      ${describeFailure(trace.failure)}`,
     `Captured     ${captured === null ? "never" : `with ${captured.suspended.map((task) => `"${task}"`).join(" and ")} suspended, ${captured.checks.filter(({ pass }) => pass).length} of ${captured.checks.length} checks passed`}`,
     `Alone        ${said("baseline")}`,

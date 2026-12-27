@@ -157,7 +157,7 @@ export async function benchmark(options: BenchmarkOptions): Promise<{ body: Benc
     incident: {
       id: options.incident.id,
       title: options.incident.title,
-      synthetic: true,
+      synthetic: options.incident.synthetic === true && trace.synthetic !== false,
       appSha256: sha256(options.incident.app),
       oracleSha256: options.incident.oracleSha256,
       guestSha256: adapterOf(options.incident).sha256,

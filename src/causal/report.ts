@@ -1,7 +1,7 @@
 import { digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import type { RunInfo } from "../experiment/report.ts";
-import { describeFailure, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
+import { describeFailure, titleOf, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
 
 export interface DiagnosisReport {
   readonly run: RunInfo;
@@ -47,7 +47,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
     `Provider     ${body.provider.label}`,
     `Forks        ${FORKS[body.forks]}`,
     ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}`]),
-    `Incident     ${trace.title} (synthetic)`,
+    `Incident     ${titleOf(body)}`,
     `Failure      ${describeFailure(trace.failure)}`,
     `Captured     ${body.captured === null ? "never" : `with ${body.captured.suspended.map((task) => `"${task}"`).join(" and ")} suspended`}`,
     "",

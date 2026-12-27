@@ -24,6 +24,9 @@ stopped at chosen places. See [What has to be said about it](#what-has-to-be-sai
 
 An incident names its adapter in `adapter`. Without one it is `tasks`.
 
+`synthetic: true` declares that its application, its data and its recording are made up. Leave it out for anything else: then
+every report and page says *not declared synthetic*, and nothing of it is published without somebody's review.
+
 **On MOCK, 127.0.0.1 is that of your own computer,** where every program and every web page can knock, and a job can bring code.
 So `serve` is told `locked` there. The program then takes a secret from `await globalThis.rewindSecret` before it loads the
 application, deletes it there, and does no job without it. `question` gets the same secret. It comes through standard input, is

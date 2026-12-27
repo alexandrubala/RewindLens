@@ -70,7 +70,8 @@ export function unreviewedIn({ body, evidence }: DiagnosisReport): string[] {
   const same = (what: string, holds: boolean) => {
     if (!holds) found.push(what);
   };
-  same("the application is another one than this repository's", incident.synthetic === true && incident.title === ours.title && incident.appSha256 === sha256(ours.app));
+  same("nobody declared its data to be synthetic", incident.synthetic === true && trace.synthetic !== false);
+  same("the application is another one than this repository's", incident.title === ours.title && incident.appSha256 === sha256(ours.app));
   same("what runs beside the application, with its data, is another version than those that were read", isReviewedGuest(ours.id, incident.guestSha256));
   const known = new Set(recording.events.map((event) => canonicalJson(event)));
   same("the trace is not a part of this repository's", canonicalJson({ ...trace, events: [] }) === canonicalJson({ ...recording, events: [] }) && trace.events.every((event) => known.has(canonicalJson(event))));
