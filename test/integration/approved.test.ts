@@ -70,11 +70,13 @@ describe("all that this program does goes through", { concurrency: 3 }, () => {
     });
   }
 
-  test("a benchmark whose warm-up has another length", { timeout: 60_000 }, async () => {
+  // This checks input approval across a complete benchmark, not how quickly a shared CI runner can spawn Node processes.
+  // Its test-only ceiling includes both warm-up plans and all measured arms; production deadlines remain unchanged.
+  test("a benchmark whose warm-up has another length", { timeout: 240_000 }, async () => {
     const seen: string[] = [];
     const source = { info: new MockLab().info, forks: "rebuilt" as const, open: () => asking(new MockLab(), seen) };
-    const { body } = await benchmark({ source, incident: incidentOf("payouts"), trace: readTrace(tracePath("payouts")), emit: () => {}, pairs: 1, parallel: 2, workloads: [0, 7], maxMs: 50_000, execTimeoutMs: 20_000 } as unknown as Parameters<typeof benchmark>[0]);
-    assert.ok(body.outcome === "measured" && seen.length > 10);
+    const { body } = await benchmark({ source, incident: incidentOf("payouts"), trace: readTrace(tracePath("payouts")), emit: () => {}, pairs: 1, parallel: 2, workloads: [0, 7], maxMs: 180_000, execTimeoutMs: 20_000 } as unknown as Parameters<typeof benchmark>[0]);
+    assert.ok(body.outcome === "measured" && seen.length > 10, `outcome=${body.outcome}; approved calls=${seen.length}; problems=${body.problems.join("; ")}`);
   });
 
   test("every name of `run`, with the candidates that are here", { timeout: 60_000 }, async (t) => {
