@@ -6,6 +6,7 @@ import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
+import { askedOf, assertAsAsked, type Asked } from "./as-asked.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type AttemptRecord, type CallRecord } from "./calls.ts";
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
@@ -120,6 +121,8 @@ export class VirtaxRun {
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
   readonly #fence: Fence;
+  /** What each machine of this run was asked for with, and what each point of this run was captured from, by their ids. */
+  readonly #asked = new Map<string, Asked>();
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -160,7 +163,7 @@ export class VirtaxRun {
     const onDisk = async () => await this.#imageOn(await this.#disk(`${name}-boot`, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => client.disk.fromImage(image, described)), image);
     const [from, network] = await both(onDisk(), shared ?? this.#ownNetwork(name));
     const { cpus, memoryBytes: memory } = this.#size;
-    return await this.#start(name, network, this.#size, (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] }));
+    return await this.#start(name, network, this.#size, askedOf(from, command), (described) => client.machine.create({ ...described, from, cpus, memory, command: [program], args, devices: [this.#net(network)] }));
   }
 
   /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
@@ -207,12 +210,14 @@ export class VirtaxRun {
    */
   async capture(machine: Machine, name: string): Promise<OciPoint> {
     await this.assertStillCutOff(machine);
+    const asked = this.#asked.get(machine.id)!;
     const point = await this.#timed(`${name}.capture`, () => this.#make("point", name, `${name}.machine.capture`, (described) => this.#client.machine.capture(machine, described)));
     const ready = await this.#timed(`${name}.ready`, () => this.#calls.wait(`${name}.point.ready`, this.#waitMs, (signal) => this.#client.waitForReady(point, { signal })));
     this.#tell(({ storage }) => storage?.(pointSeen(ready, "ready")));
     if (ready.kind !== "oci") throw new Error(`point ${ready.id} is not of an oci machine`);
     assertVouchedFor(`point ${named(name)} (${ready.id})`, ready);
     await this.assertStillCutOff(machine);
+    this.#asked.set(ready.id, asked);
     return ready;
   }
 
@@ -224,6 +229,8 @@ export class VirtaxRun {
     assertVouchedFor(`point ${point.name} (${point.id})`, point);
     // All that was in the memory of its source is in it. So a run starts nothing from what another one has captured.
     if (!carries(point, this.labels)) throw new Error(`point ${point.id} does not carry the labels of this run, so no machine is started from it`);
+    const asked = this.#asked.get(point.id);
+    if (asked === undefined) throw new Error(`point ${point.id} was not captured here, so nobody can say what its machine was started with, and no machine is started from it`);
     await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
@@ -231,7 +238,7 @@ export class VirtaxRun {
       return await this.#calls.wait(`${name}.image.point`, this.#waitMs, (signal) => client.image.point(point, { disk, signal }));
     };
     const [from, network] = await both(onDisk(), this.#ownNetwork(name));
-    return await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
+    return await this.#start(name, network, { cpus: point.shape.cpus, memoryBytes: point.shape.memory }, asked, (described) => client.machine.create({ ...described, from, devices: [this.#net(network)] }));
   }
 
   /** Asks a machine for something. Before that it has to be as it was started, and after it too, or its answer does not count. */
@@ -368,15 +375,19 @@ export class VirtaxRun {
     return from;
   }
 
-  async #start(name: string, network: Network, size: Size, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
+  async #start(name: string, network: Network, size: Size, asked: Asked, create: (described: Described) => Promise<OciMachine>): Promise<OciMachine> {
     return await this.#timed(`${name}.start`, async () => {
       const made = await this.#make("machine", name, `${name}.machine.create`, create);
       assertCutOff(made, network, name);
+      assertAsAsked(made, asked, name);
       const running = await this.#untilRunning(made, name);
       assertCutOff(running, network, name);
+      // Before the fence takes the machine as it is for how it should be. From then on every look compares it with this.
+      assertAsAsked(running, asked, name);
       if (running.cpus !== size.cpus || running.memory !== size.memoryBytes) {
         throw new Error(`machine ${name} (${running.id}) has ${running.cpus} processors and ${running.memory} bytes of memory, and not ${size.cpus} and ${size.memoryBytes}`);
       }
+      this.#asked.set(running.id, asked);
       this.#fence.keep(name, running, network);
       return running;
     });
