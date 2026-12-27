@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adapterOf } from "../../src/causal/adapter.ts";
-import { assertNoSecret, namesOfSecrets, secretsIn } from "../../src/core/secrets.ts";
+import { assertNoSecret, namesOfSecrets, secretsIn, withoutSecrets } from "../../src/core/secrets.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 import { loadCandidates } from "../../src/experiment/candidate.ts";
 import { incidentIds, incidentOf } from "../../src/incidents/index.ts";
@@ -78,4 +78,25 @@ test("the inventory says what a snapshot holds and until when, and none of the d
   const text = formatInventory(inventory);
   assert.match(text, /^CAPTURED .*DATA OF YOUR OWN: the trace/);
   assert.ok(!(text + JSON.stringify(inventory)).includes("Ana"));
+});
+
+test("somebody else's words of a failure lose what looks like a secret, and keep all that says what failed", () => {
+  for (const [, secret] of CANARIES) {
+    const left = withoutSecrets(`the image was not fetched: ${secret} refused, 401`);
+    assert.ok(!left.includes(secret), left);
+    assert.match(left, /^the image was not fetched: .*\[redacted\].* refused, 401$/);
+  }
+  for (const [said, left] of [
+    ["GET /v2/?token=canary-1&scope=pull answered 403", "GET /v2/?token=[redacted]&scope=pull answered 403"],
+    ['{"apiKey": "canary \\" 2", "disk": "dsk_1"}', '{"apiKey": [redacted], "disk": "dsk_1"}'],
+    ["Authorization: Bearer canary.3+/=, code no-room", "Authorization: [redacted], code no-room"],
+    ["sent Bearer canary-canary to worker-1", "sent Bearer [redacted] to worker-1"],
+    ["db_password='canary 4' is wrong", "db_password=[redacted] is wrong"],
+  ] as const) assert.equal(withoutSecrets(said), left);
+  // Words that the vendor's own refusals are made of.
+  for (const plain of [
+    "no worker has room for the machine: 3 of 3 workers have too little memory (needs 1073741824, has 52428800)",
+    "disk dsk_1 is in use by machine mch_2, key: k-1, attempts=4, tokens: 3",
+    "something still refers to a secret in the store",
+  ]) assert.equal(withoutSecrets(plain), plain);
 });

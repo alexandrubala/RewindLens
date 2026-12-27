@@ -1,7 +1,9 @@
 // The live smoke test, on SIMULATED machines behind the vendor's fake control plane. Nothing here is live.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { VirtaxError } from "virtax";
 import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
+import { altered } from "../support/simulated-applications.ts";
 import { inventory, simulatedCluster, smokeOn, type Faults } from "../support/simulated-cluster.ts";
 
 const failedChecks = (body: SmokeBody) => body.checks.filter(({ pass }) => !pass).map(({ id }) => id);
@@ -223,5 +225,23 @@ test("stopping gives up the wait for a machine and still cleans up", async (t) =
   // And not that the wait was over.
   assert.equal(body.error, "the run was stopped");
   assert.equal(body.outcome, "failed");
+  assert.deepEqual(await inventory(cluster.client), []);
+});
+
+test("a call that failed, and one that was got over, are in the events with their code and without a secret", async (t) => {
+  const cluster = await simulatedCluster(t);
+  let captures = 0;
+  const client = altered(cluster.client, { machine: altered(cluster.client.machine, { capture: async (...given: Parameters<typeof cluster.client.machine.capture>) => {
+    if (++captures === 1) throw new VirtaxError({ class: "conflict", code: "wrong-phase", message: "not yet" } as never);
+    void given;
+    throw new VirtaxError({ class: "exhausted", code: "pool-full", message: "the pool has no free segment, password=canary-word" } as never);
+  } }) });
+  const { body, events } = await smokeOn({ ...cluster, client });
+  const problems = events.flatMap((event) => (event.type === "call.problem" ? [event.data] : []));
+  const [capture] = problems.filter(({ stage }) => stage.includes("capture"));
+  assert.deepEqual([capture!.outcome, capture!.class, capture!.code, capture!.attempts, capture!.message], ["refused", "exhausted", "pool-full", 2, "the pool has no free segment, password=[redacted]"]);
+  assert.match(body.error!, /the pool has no free segment, .*exhausted\/pool-full, 2 attempts/);
+  assert.equal(body.outcome, "failed");
+  assert.ok(!JSON.stringify([body, events]).includes("canary-word"));
   assert.deepEqual(await inventory(cluster.client), []);
 });

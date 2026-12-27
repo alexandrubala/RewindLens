@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { VirtaxError } from "virtax";
+import { withoutSecrets } from "../../core/secrets.ts";
 import { answeredBy, NEVER_SENT } from "./transport.ts";
 
 /** Longest wait for the answer to one call that does not itself wait for a machine, disk or point. */
@@ -27,6 +28,7 @@ export interface CallRecord {
   readonly outcome: Outcome | "answered";
   /** As the SDK sorts failures, or null for one that is not the SDK's, such as that this side gave up waiting. */
   readonly class: string | null;
+  /** The SDK's, or `unlisted` for a refusal that it has no code for. */
   readonly code: string | null;
   readonly attempts: number;
   /** For all attempts and the pauses between them. */
@@ -67,6 +69,18 @@ export function failureOf(error: unknown): VirtaxError["failure"] | undefined {
   return from instanceof VirtaxError ? from.failure : undefined;
 }
 
+/** Where the SDK knows no code for a refusal it makes one up from the words, and those may be anything. The words are kept apart. */
+const UNLISTED = "unlisted";
+
+/** The class and the code, or nulls for what is not the SDK's failure. */
+function sorted(error: unknown): Pick<CallRecord, "class" | "code"> {
+  const failure = failureOf(error);
+  if (failure === undefined) return { class: null, code: null };
+  const { code, message } = failure;
+  const ofWords = code !== message && code === message.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "");
+  return { class: failure.class, code: ofWords ? UNLISTED : code };
+}
+
 const isMomentary = (error: unknown): boolean => MOMENTARY.includes(failureOf(error)?.code ?? "");
 
 /** The thing is not there. That is how a removal ends whose first answer was lost. */
@@ -81,8 +95,12 @@ export function outcomeOf(error: unknown): Outcome {
   return NOT_SENT.includes(failure.code) || failure.message.includes(NEVER_SENT) ? "not-sent" : "unknown";
 }
 
-/** gRPC adds the address it talked to, which evidence names only by its digest. */
-const withoutPeer = (message: string): string => message.replaceAll(/\s*,?\s*(?:remote_addr|local_addr|peer)=[^\s,;)]+/g, "").trim();
+/**
+ * What the cluster or the SDK says, as it may be kept: without what looks like a secret, and without the addresses that gRPC
+ * adds, since evidence names the cluster only by a digest. The class, the code and all other words stay.
+ */
+export const toldBy = (message: string): string =>
+  withoutSecrets(message.replaceAll(/\s*,?\s*(?:remote_addr|local_addr|peer)=[^\s,;)]+/g, "").replaceAll(/\b(E[A-Z]{4,}) (?:\[?[0-9a-f.:]+\]?(?::\d+)?)(?=$|[\s,;)])/g, "$1 [address]").trim());
 
 export interface CallsOptions {
   /** For one attempt of a call that does not wait. */
@@ -152,7 +170,7 @@ export class Calls {
       const failure = failureOf(error);
       if (!limit.aborted && failure === undefined) throw error;
       const record: CallRecord = {
-        stage, outcome: outcomeOf(error), class: failure?.class ?? null, code: failure?.code ?? null, attempts: 1, ms: Math.round(performance.now() - began), message: withoutPeer(messageOf(error)),
+        stage, outcome: outcomeOf(error), ...sorted(error), attempts: 1, ms: Math.round(performance.now() - began), message: toldBy(messageOf(error)),
       };
       observe?.(record);
       throw limit.aborted ? new TookTooLong(`${stage} took longer than ${most} ms`, { cause: error }) : new CallFailed(record, error);
@@ -174,9 +192,8 @@ export class Calls {
           await sleep(pause, undefined, signal === undefined ? {} : { signal }).catch(() => signal!.throwIfAborted());
           continue;
         }
-        const message = withoutPeer(messageOf(error));
-        const { class: kind = null, code = null } = failureOf(error) ?? {};
-        const record: CallRecord = { stage, outcome: outcomeOf(error), class: kind, code, attempts, ms: spent(), message };
+        const message = toldBy(messageOf(error));
+        const record: CallRecord = { stage, outcome: outcomeOf(error), ...sorted(error), attempts, ms: spent(), message };
         observe?.(record);
         throw new CallFailed(record, error);
       }

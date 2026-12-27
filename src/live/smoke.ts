@@ -207,6 +207,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
         emit("resource.created", { ...resource, label: `${RUN_LABEL}=${id}` });
       },
       waiting: (machine, why) => emit("machine.waiting", { machine, why }),
+      call: (record) => emit("call.problem", record),
     },
   });
   const [run, others] = [runOf(runId), runOf(`${runId}-stranger`)];

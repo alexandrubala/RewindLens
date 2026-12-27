@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { redact } from "../../src/core/redact.ts";
+import { redact, withoutAddress } from "../../src/core/redact.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 import { mayBePlain, settingsFrom, warningOf } from "../../src/live/settings.ts";
 
@@ -99,4 +99,12 @@ test("an address is encrypted unless an exception is named, and the settings say
   assert.equal(of({ VIRTAX_API: "cluster.example", VIRTAX_PLAINTEXT: "loopback" }), "loopback");
   for (const api of ["one.example", "192.168.7.7", "127.0.0.1"]) assert.throws(() => of({ VIRTAX_API: api }), UsageError);
   assert.deepEqual([warningOf("tls"), /private network may read it/.test(warningOf("private")!)], [null, true]);
+});
+
+test("the cluster's address is taken out as a whole name, and one of this computer is left", () => {
+  const said = { why: "Name resolution failed for target dns:API.one.example:443", list: ["https://api.one.example/x", "api.one.example.", "my-api.one.example", "api.one.example.org"], n: 1 };
+  assert.deepEqual(withoutAddress(said, " https://api.one.example:443/ "), { why: "Name resolution failed for target dns:API.one.example:443".replace("API.one.example", "[cluster]"), list: ["https://[cluster]/x", "[cluster].", "my-api.one.example", "api.one.example.org"], n: 1 });
+  assert.equal(withoutAddress("10.0.0.1:7400, 10.0.0.12 and 110.0.0.1", "10.0.0.1"), "[cluster]:7400, 10.0.0.12 and 110.0.0.1");
+  assert.equal(withoutAddress("[fd00::7]:7400 and fd00::71", "[fd00::7]:7400"), "[[cluster]]:7400 and fd00::71");
+  for (const here of [undefined, "", "127.0.0.1", "localhost", "[::1]:7400"]) assert.deepEqual(withoutAddress({ at: "127.0.0.1 localhost ::1" }, here), { at: "127.0.0.1 localhost ::1" });
 });

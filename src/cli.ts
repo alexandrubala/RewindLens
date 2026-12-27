@@ -20,7 +20,7 @@ import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./core/private-files.ts";
 import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
-import { redact } from "./core/redact.ts";
+import { redact, withoutAddress } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
 import { runtimeProblem } from "./core/runtime.ts";
 import { formatStored, storedIn } from "./core/stored.ts";
@@ -180,8 +180,8 @@ function clusterSettings(): Settings {
 
 const newRunId = () => `${new Date().toISOString().replaceAll(/[-:]|\.\d+/g, "")}-${randomUUID().slice(0, 8)}`;
 
-/** Nothing leaves this process with the key in it, whatever an error message or a cluster may repeat. */
-const clean = <Value>(value: Value): Value => redact(value, process.env["VIRTAX_API_KEY"]);
+/** Nothing leaves this process with the key or the cluster's address in it, whatever an error message or a cluster may repeat. */
+const clean = <Value>(value: Value): Value => withoutAddress(redact(value, process.env["VIRTAX_API_KEY"]), process.env["VIRTAX_API"]);
 
 /** All that is printed goes through these two. What comes from a report, a cluster or a file cannot steer the terminal. */
 const say = (text: string): void => console.log(visible(clean(text)));
@@ -359,6 +359,7 @@ async function openVirtax<Made>(
             emit("image.resolved", resolved);
           },
           waiting: (machine, why) => emit("machine.waiting", { machine, why }),
+          call: (record) => emit("call.problem", record),
         },
       }, { emit });
       return {

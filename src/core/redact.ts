@@ -36,8 +36,23 @@ function patternOf(secret: string): RegExp | null {
 /** Takes a secret out of every string inside a value, however deep, names of fields included. All else stays as it is. */
 export function redact<Value>(value: Value, secret: string | undefined): Value {
   const pattern = patternOf(secret ?? "");
-  if (pattern === null) return value;
-  const without = (text: string) => text.replaceAll(pattern, TAKEN);
+  return pattern === null ? value : replaced(value, pattern, TAKEN);
+}
+
+/**
+ * Takes the address of the cluster out in the same way, since evidence names it by a digest alone. An address of this computer
+ * says nothing about anybody, and it is in many other places. Only a whole name counts, so `10.0.0.1` is not found in `10.0.0.12`.
+ */
+export function withoutAddress<Value>(value: Value, api: string | undefined): Value {
+  const host = (api ?? "").trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[/?#].*$/s, "").replace(/^\[(.*)\](?::\d+)?$/, "$1").replace(/^([^:]*):\d+$/, "$1");
+  if (host === "" || /^(?:localhost|127\..*|::1)$/i.test(host)) return value;
+  const plain = host.replaceAll(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+  const whole = host.includes(":") ? `(?<![\\w:])${plain}(?![\\w:])` : `(?<![\\w.-])${plain}(?![\\w-]|\\.\\w)`;
+  return replaced(value, new RegExp(whole, "gi"), "[cluster]");
+}
+
+function replaced<Value>(value: Value, pattern: RegExp, by: string): Value {
+  const without = (text: string) => text.replaceAll(pattern, by);
   const clean = (item: unknown): unknown => {
     if (typeof item === "string") return without(item);
     if (Array.isArray(item)) return item.map(clean);

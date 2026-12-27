@@ -4,7 +4,7 @@ import { assertNoSecret } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
-import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
+import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type CallRecord } from "./calls.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
 import { sweep, type Kind, type Labelled } from "./sweep.ts";
@@ -305,12 +305,12 @@ export class VirtaxRun {
       const running = await this.#calls.wait(`${name}.machine.running`, this.#waitMs, async (signal) => {
         for await (const now of this.#client.machine.watch(machine, { signal })) {
           if (now.waiting !== undefined && now.waiting !== why) {
-            const why = now.waiting;
+            const why = toldBy(now.waiting);
             this.#tell(({ waiting }) => waiting?.(now.id, why));
           }
           why = now.waiting ?? why;
           if (now.phase === "running" && now.kind === "oci") return now;
-          if (now.calledOff !== undefined) throw new Error(`machine ${name} (${now.id}) was called off: ${now.calledOff.why}`);
+          if (now.calledOff !== undefined) throw new Error(`machine ${name} (${now.id}) was called off: ${toldBy(now.calledOff.why)}`);
           if (now.phase === "stopped" && now.wanted === "stopped") {
             const ended = now.kind === "oci" && now.ended !== undefined ? ` (${JSON.stringify(now.ended)})` : "";
             throw new Error(`machine ${name} (${now.id}) stopped by itself${ended}`);
@@ -380,7 +380,7 @@ interface Described {
 }
 
 const named = (name: string): string => `forklab-${name}`;
-const reasonOf = (waiting: string | undefined): string => (waiting === undefined ? "the cluster gives no reason" : `the cluster says: ${waiting}`);
+const reasonOf = (waiting: string | undefined): string => (waiting === undefined ? "the cluster gives no reason" : `the cluster says: ${toldBy(waiting)}`);
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

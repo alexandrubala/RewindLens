@@ -38,6 +38,19 @@ export function namesOfSecrets(data: unknown, path = ""): string[] {
   });
 }
 
+/** A name for a secret, and what is given for it, as in `token=x`, `"password": "x"` or `Authorization: Bearer x`. */
+const GIVEN = /(["']?)([A-Za-z][\w.-]*)\1(\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|(?:(?:Bearer|Basic|Token)\s+)?[^\s,;&"'()]+)/gi;
+
+/**
+ * What somebody else's program says of a failure, without what looks like a secret in it. For such words alone: evidence is
+ * refused with a secret in it, and never changed.
+ */
+export function withoutSecrets(text: string): string {
+  const named = text.replaceAll(GIVEN, (all, quote: string, name: string, between: string) => (NAMED.test(words(name)) ? `${quote}${name}${quote}${between}[redacted]` : all));
+  const plain = named.replaceAll(/\bBearer\s+(?!\[redacted\])[\w.~+/=-]{8,}/gi, "Bearer [redacted]");
+  return FORMS.reduce((left, [, form]) => left.replaceAll(new RegExp(form, `${form.flags}g`), "[redacted]"), plain);
+}
+
 /** Refuses a text with a secret in it. Says where and of what kind, and never repeats it. */
 export function assertNoSecret(where: string, text: string, known: readonly string[] = []): void {
   const [found] = secretsIn(text, known);

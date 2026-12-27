@@ -105,6 +105,17 @@ describe("commands that need a cluster", { concurrency: true }, () => {
     assert.deepEqual(evidence(), before);
   });
 
+  test("a cluster that repeats the key, a token and control characters gets none of them onto the screen, and its code stays", async (t) => {
+    const port = await freePort();
+    const refuse = () => { throw Object.assign(new Error("no"), { code: 7, details: `denied for ${KEY}, token=canary-token \u001b[2J` }); };
+    const fake = await control({ address: "127.0.0.1", port, dial: false, handlers: { "Cluster.Version": refuse } });
+    t.after(() => fake.close());
+    const { code, output } = await node(HERE, "--import", anotherPort(port), join(ROOT, "src/cli.ts"), "leftovers", "--provider", "virtax");
+    assert.equal(code, 3, output);
+    assert.match(output, /no live run: denied for \[redacted\], token=\[redacted\] .*\(cluster\.version: refused, forbidden\/unlisted, 1 attempt, \d+ ms\)/);
+    assert.ok(!/canary|\u001b/.test(output), output);
+  });
+
   test("a key does not leave as plain text unless that is asked for, and is said when it is", async (t) => {
     const port = await freePort();
     const fake = await control({ address: "127.0.0.1", port, dial: false });

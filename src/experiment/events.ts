@@ -10,6 +10,7 @@ import type { Sample } from "../benchmark/sample.ts";
 import type { Counterfactual, InterventionResult, ResetResult } from "../causal/diagnosis.ts";
 import type { Reduction } from "../causal/search.ts";
 import type { Failure } from "../causal/trace.ts";
+import type { CallRecord } from "../providers/virtax/calls.ts";
 import type { Room } from "../providers/virtax/capacity.ts";
 import type { ResolvedImage, Resource, Timing } from "../providers/virtax/virtax-run.ts";
 
@@ -37,6 +38,8 @@ export interface EventData {
   "operation.timed": Timing;
   "image.resolved": ResolvedImage;
   "machine.waiting": { machine: string; why: string };
+  /** A call to the cluster that failed or had to be asked again, also one that the run then got over. */
+  "call.problem": CallRecord;
   "smoke.started": { image: string; build: string; label: string };
   "check.finished": SmokeCheck;
   "smoke.finished": { outcome: "passed" | "failed"; digest: string };

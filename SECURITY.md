@@ -95,6 +95,11 @@ still works and can still be repaired. It runs in local containers.
   [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan.
 - **A run that cannot write its log ends.** On a full disk nothing new is begun, what is running is waited for, everything is
   removed, and the outcome is `inconclusive` with exit code 3. The log then stops in the middle.
+- **What a cluster says of a failure is kept, with less in it.** Every call that failed or had to be asked again is in the log as
+  `call.problem`: what it was for, the SDK's class and code, how often and how long it was tried, and whether it was refused, was
+  never sent, or may have been carried out. From the words that come with it, the key, the cluster's address, and what has the form
+  or the name of a secret are taken out. That goes by form and name, so a password in the middle of a sentence is not found. What
+  your own application prints loses the key and the address alone, since it is evidence. Read a log before you give it away.
 - **A call that got no answer may still be carried out.** It is ended at its deadline, and the server is told. What Virtax does
   with it then is not documented. So such a thing is looked for, and reported as unknown when it does not show up.
 

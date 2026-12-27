@@ -84,3 +84,27 @@ test("an address that gRPC adds to a failure is not kept", async () => {
     (error) => error instanceof CallFailed && !error.message.includes("192.0.2.7") && /Deadline exceeded after 0\.3s/.test(error.message),
   );
 });
+
+test("a record of a failure keeps its class, code, stage and outcome, and nothing that must not be read", async () => {
+  const records: CallRecord[] = [];
+  const calls = new Calls({ callMs: 1000, retryMs: 0, observe: (record) => void records.push(record) });
+  const said = "No connection established. Last error: connect ECONNREFUSED 192.0.2.7:7400 (token=canary-token, postgres" + "://app:canary-password@db.internal/x)";
+  await assert.rejects(calls.once("fork-a.machine.create", async () => { throw unavailable("connection-lost", said); }), (error) => error instanceof CallFailed && !/canary|192\.0\.2\.7/.test(error.message));
+  await assert.rejects(calls.ask("disk.get", async () => { throw new VirtaxError({ class: "exhausted", code: "over-limit", message: "secret=canary-2, 65 labels" } as never); }), /65 labels/);
+  await assert.rejects(calls.wait("point.ready", 1000, async () => { throw unavailable("outcome-unknown", "authorization: Bearer canary-3"); }), CallFailed);
+  assert.deepEqual(records.map(({ ms: _, ...record }) => record), [
+    { stage: "fork-a.machine.create", outcome: "unknown", class: "unavailable", code: "connection-lost", attempts: 1, message: "No connection established. Last error: connect ECONNREFUSED [address] (token=[redacted], [redacted]db.internal/x)" },
+    { stage: "disk.get", outcome: "refused", class: "exhausted", code: "over-limit", attempts: 1, message: "secret=[redacted], 65 labels" },
+    { stage: "point.ready", outcome: "unknown", class: "unavailable", code: "outcome-unknown", attempts: 1, message: "authorization: [redacted]" },
+  ]);
+  assert.ok(records.every(({ ms }) => Number.isInteger(ms) && ms >= 0));
+});
+
+test("a code that the SDK made up from the words of a refusal is not kept, and every other one is", async () => {
+  const codes: (string | null)[] = [];
+  const calls = new Calls({ callMs: 1000, retryMs: 0, observe: ({ code }) => void codes.push(code) });
+  for (const [code, message] of [["denied-for-canary-key", "Denied for canary/key"], ["no-room", "no worker has room for the machine"], ["internal", "internal"], ["wrong-phase", "Wrong phase of mch_1"]]) {
+    await assert.rejects(calls.ask("machine.get", async () => { throw new VirtaxError({ class: "forbidden", code, message, proposed: true } as never); }), CallFailed);
+  }
+  assert.deepEqual(codes, ["unlisted", "no-room", "internal", "wrong-phase"]);
+});
