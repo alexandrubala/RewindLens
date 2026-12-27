@@ -208,6 +208,26 @@ npm run check
 The tests on a real PostgreSQL need Docker and `npm run guest:build`. Without those they are left out, with a line that says
 `SKIP NOT TESTED`. `npm run test:postgres` runs them alone, and fails when it cannot.
 
+### The critical cases on Virtax, simulated
+
+```bash
+npm run test:virtax-critical
+```
+
+It needs no key and no cluster, and calls none. The SDK is the real one and talks real gRPC, to the vendor's in-memory control plane
+on this computer. **That has no machines, no memory and no network.** So these tests show what RewindLens asks for, what it
+makes of each answer and what it leaves behind, and never what Virtax does. `npm test` runs them as well.
+
+| Case | Shown here, simulated | Only a cluster can show |
+| - | - | - |
+| Several forks of one point at once | Each is asked for from that point and a copy of its disk, and gets a machine, a disk and a network of its own. One that fails takes nothing from the others | That a fork goes on with the memory of its source: the smoke test and the diagnoses [recorded above](#recorded-on-real-virtax--26-and-27-december-2026), for the versions named there |
+| A wake or a move that fails | The test asks for it by the SDK, as somebody else with the same key could, and the control plane is told to refuse it, to lose the answer or to call it off. Then the run has to go on with the others and remove that machine too | **No real machine was put to sleep, woken or moved, here or in a recorded run.** RewindLens never asks for either, and a test holds it to that |
+| No way out | `egress: false` in every request as it goes over the wire, and in what the cluster says of each machine. One of which it says something else is not used | That no packet gets out: the smoke test tries it from inside a machine |
+| Cleanup after an error | All that the run made is removed when the run ends, without anybody asking, and nothing of anybody else's | That nothing stays on a real cluster: the cleanups recorded above. A process that is killed cleans up nothing, see [guides/recovery.md](guides/recovery.md) |
+
+One test has all four on one point: five forks at once, one asleep whose wake is refused, one whose move is refused, and one that cannot
+be reached in the middle of its work.
+
 The project was first called ForkLab. The data folder `.forklab`, the label `forklab-run` on a cluster and the schema
 names of older reports keep that name, so that evidence made earlier stays valid.
 

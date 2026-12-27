@@ -19,6 +19,7 @@
     "test": "node --test --test-concurrency=3 \"test/**/*.test.ts\"",
     "test:local": "node --test --test-concurrency=3 \"test/{unit,integration,browser}/*.test.ts\"",
     "test:postgres": "REWIND_POSTGRES=required node --test --test-concurrency=3 \"test/postgres/*.test.ts\"",
+    "test:virtax-critical": "node --test --test-concurrency=2 test/integration/virtax-critical.test.ts test/integration/cut-off.test.ts",
     "check": "npm run typecheck && npm test",
     "demo:check": "node scripts/build-demo.ts --check",
     "evidence:check": "node scripts/build-evidence.ts --check",

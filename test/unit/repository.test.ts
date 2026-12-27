@@ -64,6 +64,10 @@ test("the scripts are checked with the code, and the tests on PostgreSQL cannot 
   assert.deepEqual(folders, ["browser", "integration", "postgres", "unit"]);
   assert.equal(manifest.scripts["test:local"], `node --test --test-concurrency=3 "test/{unit,integration,browser}/*.test.ts"`);
   assert.equal(manifest.scripts.test, `node --test --test-concurrency=3 "test/**/*.test.ts"`);
+  // Those are among them. A name that is not there would be an error, and one that is left out would go unnoticed.
+  assert.equal(manifest.scripts["test:virtax-critical"], "node --test --test-concurrency=2 test/integration/virtax-critical.test.ts test/integration/cut-off.test.ts");
+  for (const file of ["virtax-critical", "cut-off"]) assert.match(read(`test/integration/${file}.test.ts`), /^\/\/ SIMULATED\. /, file);
+  assert.match(read("README.md"), /^npm run test:virtax-critical$/m);
 });
 
 test("the image that is used unless another is given is the one the guest is built from, by its digest", async () => {
