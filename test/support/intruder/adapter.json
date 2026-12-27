@@ -1,7 +1,7 @@
 {
   "schema": "rewind.http-postgres/1",
   "id": "intruder",
-  "app": { "command": ["node", "service.mjs"], "files": ["service.mjs"], "repairable": "rules.mjs", "port": 9100, "health": "/up", "reload": "/reload" },
+  "app": { "command": ["node", "service.mjs"], "files": ["service.mjs", "server-process.mjs"], "repairable": "rules.mjs", "port": 9100, "health": "/up", "reload": "/reload" },
   "database": { "name": "notes", "role": "intruder", "setup": ["lies.sql"], "sessions": ["intruder-1"] },
   "actions": {
     "tried": { "task": "{what}", "request": ["POST", "/tries/{what}"] },

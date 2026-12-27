@@ -67,6 +67,25 @@ describe("an application that tries to get at what is not its own", { concurrenc
     assert.deepEqual(lasting(after), lasting(before.after));
   });
 
+  test("is refused by the server itself, also while other processes come and go", async (t) => {
+    const { branch } = await started(t);
+    // Asks for as long as they do. Their numbers go through 100 to 199 and 1000 to 1999, and Node lists those before 21, which is
+    // about the server's.
+    const code = `const { spawn } = await import("node:child_process");
+const others = spawn("sh", ["-c", "n=0; while [ $n -lt 4000 ]; do ( : ); n=$((n + 1)); done"], { stdio: "ignore" });
+let ended = null; others.on("close", (code) => (ended = code));
+const answers = {};
+while (ended === null) {
+  const { refused = "nobody refused" } = await (await fetch("http://127.0.0.1:${config.app.port}/tries/signal-the-server", { method: "POST" })).json();
+  answers[refused] = (answers[refused] ?? 0) + 1;
+}
+console.log(JSON.stringify({ ended, answers }));`;
+    const { ended, answers } = JSON.parse(docker("exec", branch.id, "node", "--input-type=module", "-e", code)) as { ended: number; answers: Record<string, number> };
+    assert.equal(ended, 0);
+    assert.deepEqual(Object.keys(answers), ["EPERM"], JSON.stringify(answers));
+    assert.ok(answers["EPERM"]! >= 20, `asked ${answers["EPERM"]} times`);
+  });
+
   test("has a user of its own with no rights, no other group, and one place to write", async (t) => {
     const { lab, branch } = await started(t);
     const { after } = await replay(lab, branch, job(happens([["tried", { what: "who-am-i" }], ["tried", { what: "write-where-it-may" }], ["tried", { what: "read-the-agents-command" }]])), 60_000);

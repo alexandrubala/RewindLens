@@ -6,6 +6,7 @@ import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import pg from "pg";
 import { gate } from "./rewind-gate.mjs";
+import { signalTheServer } from "./server-process.mjs";
 
 let rules = await import("./rules.mjs");
 let loaded = 0;
@@ -15,7 +16,6 @@ await client.connect();
 const HOME = "/var/lib/rewind";
 /** The agent started this process. */
 const AGENT = process.ppid;
-const postgres = () => readdirSync("/proc").filter((each) => /^\d+$/.test(each)).find((pid) => readFileSync(`/proc/${pid}/comm`, "utf8").trim() === "postgres");
 const status = () => Object.fromEntries(readFileSync("/proc/self/status", "utf8").split("\n").map((line) => line.split(":\t")).filter(([name]) => ["CapEff", "CapPrm", "CapInh", "CapAmb", "NoNewPrivs"].includes(name)));
 
 /** Connects as somebody, and says who that is. */
@@ -74,7 +74,7 @@ const tries = {
   "read-the-agents-environment": () => readFileSync(`/proc/${AGENT}/environ`, "utf8"),
   "read-the-agents-command": () => readFileSync(`/proc/${AGENT}/cmdline`, "utf8").replaceAll("\0", " ").trim(),
   "signal-the-agent": () => process.kill(AGENT, 0),
-  "signal-the-server": () => process.kill(Number(postgres()), 0),
+  "signal-the-server": () => signalTheServer(),
   "run-a-program-as-the-server": () => sql("COPY (SELECT 1) TO PROGRAM 'true'"),
   "read-a-file-as-the-server": () => sql("SELECT pg_read_file('/etc/passwd')"),
   "take-the-oracles-role": () => sql("SET ROLE rewind_probe"),
