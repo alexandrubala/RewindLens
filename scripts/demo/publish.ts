@@ -12,7 +12,7 @@ const FILLED = /<script id="projection" type="application\/json">([^<]*)<\/scrip
 export const LINKS: readonly string[] = [
   "https://github.com/alexandrubala/RewindLens",
   "https://github.com/alexandrubala/RewindLens.git",
-  "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3",
+  "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5",
 ];
 /** Names that stand in the source of an SVG and are no address that anything goes to. */
 const NAMESPACES: readonly string[] = ["http://www.w3.org/2000/svg"];
