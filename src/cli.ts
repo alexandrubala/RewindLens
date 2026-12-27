@@ -69,7 +69,8 @@ Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
   --trace <file>        a recorded trace of your own for that application (default the incident's own)
   --seed <n>            who goes first when an event wakes several tasks (default the trace's own)
-  --time <ms>           longest time, checked before each replay or each pair (default 600000)
+  --time <ms>           longest time for all of it (default 600000). When it is up nothing new is begun, what runs is let
+                        finish, and everything is removed. A benchmark looks at it before each pair
 
 Options for diagnose
   --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events

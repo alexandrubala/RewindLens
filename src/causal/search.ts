@@ -34,6 +34,8 @@ export interface SearchOptions {
    */
   readonly maxRuns: number;
   readonly maxMs: number;
+  /** Trips when `maxMs` are over, for a search that is one part of what has that much time. Else they begin with the search. */
+  readonly outOfTime?: AbortSignal;
   /** Agreeing replays behind each verdict that a claim rests on: the full trace, the witness, and each deletion. */
   readonly confirmRuns?: number;
   /** How often an inconclusive replay is tried again before it is taken as the answer. */
@@ -143,7 +145,7 @@ class Oracle {
   constructor(options: SearchOptions, dependencies: Dependencies) {
     this.#options = options;
     this.#dependencies = dependencies;
-    this.#outOfTime = AbortSignal.timeout(options.maxMs);
+    this.#outOfTime = options.outOfTime ?? AbortSignal.timeout(options.maxMs);
     this.#signal = options.signal === undefined ? this.#outOfTime : AbortSignal.any([options.signal, this.#outOfTime]);
   }
 

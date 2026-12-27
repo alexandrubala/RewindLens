@@ -32,7 +32,8 @@ function cutShort(which: string, { body, evidence }: Report): string[] {
   const lost = evidence.counterfactuals.filter(({ verdict }) => verdict === "inconclusive").length;
   return [
     ...(body.search === null ? [`${which} did not get as far as a search`] : []),
-    ...(stopped?.by === "time" ? [`${which} ran out of time`] : []),
+    // During the search, or in what comes after it.
+    ...(stopped?.by === "time" || body.problems.some((problem) => /^the time limit of \d+ ms is used up$/.test(problem)) ? [`${which} ran out of time`] : []),
     ...(stopped?.by === "cancelled" ? [`${which} was cancelled`] : []),
     // Before the budget was charged in the order of the trace, the place where it ran out depended on `--parallel`.
     ...(stopped?.by === "budget" && evidence.charged === undefined ? [`${which} is from before budgets ended a search at the same place at any --parallel, and its budget ran out`] : []),

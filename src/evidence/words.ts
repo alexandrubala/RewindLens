@@ -135,7 +135,7 @@ export function vocabularyOf(incident: Incident, recording: Trace): Vocabulary {
     reason: only(reason),
     missing: only(`the search did not get this far|the search ended before every deletion of this witness was replayed|without ${event}: ${reason}|the witness itself: (?:${reason}|${VERDICT})`),
     stopped: only(ENDED),
-    problem: only(`the search ended early: ${ENDED}`),
+    problem: only(`the search ended early: ${ENDED}|the time limit of \\d+ ms is used up`),
     "search problem": () => false,
     repair: among(incident.interventions.map(({ id }) => id)),
     "repair title": among(incident.interventions.map(({ title }) => title)),

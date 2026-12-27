@@ -110,6 +110,7 @@ export interface DiagnosisOptions {
   readonly emit: Emit;
   readonly concurrency: number;
   readonly maxRuns: number;
+  /** For all of it. Nothing new is begun after that. What runs then is let finish, and everything is removed. */
   readonly maxMs: number;
   readonly execTimeoutMs: number;
   readonly exact: boolean;
@@ -149,6 +150,9 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   const leak = new AbortController();
   const signal = options.signal === undefined ? leak.signal : AbortSignal.any([options.signal, leak.signal]);
   const look = { seed: trace.seed, events: [], patch: null, onInapplicable: "stop" } as const;
+  /** One limit for the search and for all that follows it. */
+  const outOfTime = new AbortController();
+  const timer = setTimeout(() => outOfTime.abort(new Error(`the time limit of ${options.maxMs} ms is used up`)), options.maxMs);
 
   /** Runs `work` on a branch of its own, and removes the branch before anything else goes on, whatever happened. */
   const onBranch = async (
@@ -244,6 +248,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       concurrency,
       maxRuns: options.maxRuns,
       maxMs: options.maxMs,
+      outOfTime: outOfTime.signal,
       confirmRuns,
       exact: options.exact,
       signal,
@@ -280,17 +285,22 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
 
     // Being told to stop leaves nothing to conclude, and may have ended the processes that would be asked.
     options.signal?.throwIfAborted();
-    const [sourceNow, bystanderNow] = [await replay(lab, source, look, execTimeoutMs), await replay(lab, bystander, look, execTimeoutMs)];
-    const unchanged = (then: Replayed, now: Replayed) =>
-      now.instance === then.instance && now.pid === then.pid && fingerprintOf(now.after) === fingerprintOf(then.after) && brokenOff(then.after.continuity, now.after.continuity).length === 0;
-    isolation = { sourceUnchanged: unchanged(warmed, sourceNow), bystanderUnchanged: unchanged(bystanderThen, bystanderNow) };
-    emit("isolation.checked", isolation);
-    if (!isolation.sourceUnchanged) problems.push("the source changed while branches ran, so they were not isolated from it");
-    if (!isolation.bystanderUnchanged) problems.push("a branch that was left alone changed, so branches are not isolated from each other");
+    // The same when the time is up. A search that was ended by it has said so already.
+    if (found.stopped?.by !== "time") {
+      outOfTime.signal.throwIfAborted();
+      const [sourceNow, bystanderNow] = [await replay(lab, source, look, execTimeoutMs), await replay(lab, bystander, look, execTimeoutMs)];
+      const unchanged = (then: Replayed, now: Replayed) =>
+        now.instance === then.instance && now.pid === then.pid && fingerprintOf(now.after) === fingerprintOf(then.after) && brokenOff(then.after.continuity, now.after.continuity).length === 0;
+      isolation = { sourceUnchanged: unchanged(warmed, sourceNow), bystanderUnchanged: unchanged(bystanderThen, bystanderNow) };
+      emit("isolation.checked", isolation);
+      if (!isolation.sourceUnchanged) problems.push("the source changed while branches ran, so they were not isolated from it");
+      if (!isolation.bystanderUnchanged) problems.push("a branch that was left alone changed, so branches are not isolated from each other");
+    }
   } catch (error) {
     problems.push(messageOf(error));
     emit("run.failed", { message: messageOf(error) });
   } finally {
+    clearTimeout(timer);
     const receipt = await lab.cleanup().catch((error: unknown) => ({ removed: [], left: [{ id: "unknown", why: messageOf(error) }] }));
     cleanup = { removed: [...removed, ...receipt.removed], left: receipt.left };
     emit("cleanup.finished", cleanup);
@@ -339,6 +349,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   /** The witness, and then the whole recording, each on an application that was started just now and never warmed up. */
   async function tryReset(witness: readonly TraceEvent[]): Promise<ResetResult> {
     const attempt = async (events: readonly TraceEvent[], onInapplicable: "stop" | "skip") => {
+      outOfTime.signal.throwIfAborted();
       const { replayed, attempt: shown } = await onBranch(
         { purpose: "reset", removed: without(idsOf(events)), kept: idsOf(events) },
         (name) => lab.start(name, incident.app),
@@ -427,7 +438,9 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   async function atMost(work: readonly (() => Promise<RehearsalResult>)[]): Promise<RehearsalResult[]> {
     const notRun: RehearsalResult = { pass: false, reproduces: false, failedChecks: [], skipped: [], error: "it was not run" };
     // A rejection would leave the others running unattended, so each is turned into a result.
-    const results = await mapLimit(work, concurrency, (each) => each().catch((error: unknown) => ({ ...notRun, error: messageOf(error) })), signal);
+    const results = await mapLimit(work, concurrency, (each) => each().catch((error: unknown) => ({ ...notRun, error: messageOf(error) })), AbortSignal.any([signal, outOfTime.signal]));
+    // Some of them alone judge nothing. When the last one was done just in time, they are all there.
+    if (results.includes(undefined)) outOfTime.signal.throwIfAborted();
     return results.map((result) => result ?? notRun);
   }
 }
