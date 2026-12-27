@@ -42,6 +42,27 @@ hidden under another name or made to disagree.
 node src/cli.ts view .forklab/diagnoses/<run>
 ```
 
+### Count the recorded replays, without running anything
+
+[`docs/judge`](../docs/judge/README.md) has every single replay of the two diagnoses of `orders` and of the one of `holds` that version 7 made on real Virtax, a row each. This counts them again in less than a second. It has code of its own,
+and reads nothing but that directory:
+
+```bash
+node docs/judge/recount.mjs
+```
+
+Look for `ADDS UP` three times, `70 of 70 ruled out, by 140 replays` for `orders`, and `49 of 49 … by 98` for `holds`. Delete a row, give two rows the same branch, or call a repair good that is not: it says which claim no longer holds.
+The files are these, by their SHA-256:
+
+| File | SHA-256 |
+| - | - |
+| `orders-1.json` | `20ae0c576ee1365426e47a441995e00202dad16c0f23ca17859738a10b7ebbbf` |
+| `orders-2.json` | `44db32c3d8a3eaed69a72a4493bbe5889bae2b01c0a009f9ecb842ce3ba3c0ca` |
+| `holds.json` | `67f2701f057838bd830e7ea9bb27ed28063012ea3a13ecf3c4012f233e63579c` |
+
+**It shows that the rows add up, and not that they are true.** The files are copies without the names of machines, processes and the cluster, and nobody signed them, neither we nor Virtax. For the tests of the repairs a row does not say which events were played,
+so there only the number of rows, that they agree, and the verdict that follows can be counted. [What else it cannot show](../docs/judge/README.md#what-it-cannot-show) is said beside it.
+
 ## 2. A real PostgreSQL, with Docker
 
 ```bash
@@ -126,6 +147,7 @@ So an oracle that forgets a rule misses what breaks it. `fixes` means that these
 | The same without `attest` | Digests, and checks that have to add up | That nothing was changed by accident. The run says `NOT SIGNED` |
 | Every diagnosis and benchmark | Digests, and a claim that can be counted again. **None of them is signed** | That it fits together, and not who made it |
 | [`docs/evidence.json`](../docs/evidence.json), [`docs/projection.json`](../docs/projection.json) | Taken field by field from private reports, whose digests they name | What we say was in them. **You cannot check it**, since the reports name machines and a cluster and are not public |
+| The three copies in [`docs/judge`](../docs/judge/README.md) | Every replay as a row, without those names, and the digest of each file | That the claims follow from the rows. Not that the rows are true, and not what was left out |
 
 Both smoke tests of version 7 were signed, and the signatures hold against the operator's key. The five runs after them name those very tests by digest. The signed files name the cluster and
 are private, so for you this is our word as well.

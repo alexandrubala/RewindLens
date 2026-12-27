@@ -27,6 +27,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run demo:check
       - run: npm run evidence:check
+      - run: npm run judge:check
       - run: npm run test:local
         env:
           # The pages are tested in the Chrome of the runner. Without one this fails, and does not skip.

@@ -1,0 +1,6522 @@
+{
+  "schema": "rewind.public-diagnosis/1",
+  "notice": "Written out of a private report field by field. The machines, processes, connections and the cluster it names are left out. It is no signed proof: the digest is that of the private report",
+  "source": {
+    "runId": "20261227T214553Z-c289b856",
+    "startedAt": "2026-12-27T21:45:53.109Z",
+    "durationMs": 208213,
+    "digest": "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43"
+  },
+  "provider": {
+    "label": "Virtax cluster",
+    "live": true,
+    "capturesMemory": true
+  },
+  "smokeTest": "20261227T213511Z-73c479ed",
+  "forks": "memory",
+  "incident": {
+    "id": "orders",
+    "title": "Synthetic shop on PostgreSQL: an order has read the stock in an open transaction and has not written yet",
+    "synthetic": true,
+    "appSha256": "bd3c1b809b1b731175726ff64029adb081ec650657754244124e99733f56770e",
+    "oracleSha256": "5274559b4591946faf9cf20117e6386d73be0111b9b16ac31483f09150b27ca5",
+    "guestSha256": "5da1f1ee4092f4682307e544a776873568954cc224ee7baad266c120723df5ab",
+    "adapter": "http-postgres:orders"
+  },
+  "trace": {
+    "schema": "rewind.trace/1",
+    "incident": "orders",
+    "title": "Two vases are delivered, and three are sold",
+    "seed": 1,
+    "failure": {
+      "invariant": "no-oversell",
+      "subject": "VASE",
+      "found": 3
+    },
+    "events": [
+      {
+        "id": "p01",
+        "action": "health.checked",
+        "deps": [],
+        "args": {}
+      },
+      {
+        "id": "p02",
+        "action": "catalog.viewed",
+        "deps": [],
+        "args": {}
+      },
+      {
+        "id": "p03",
+        "action": "basket.placed",
+        "deps": [],
+        "args": {
+          "order": "O-102",
+          "sku": "PLATE",
+          "quantity": 2,
+          "sku2": "BOWL",
+          "quantity2": 1
+        }
+      },
+      {
+        "id": "p04",
+        "action": "order.continues",
+        "deps": [
+          "p03"
+        ],
+        "args": {
+          "order": "O-102"
+        }
+      },
+      {
+        "id": "p05",
+        "action": "stock.delivered",
+        "deps": [],
+        "args": {
+          "sku": "MUG",
+          "units": 6
+        }
+      },
+      {
+        "id": "p06",
+        "action": "order.placed",
+        "deps": [],
+        "args": {
+          "order": "O-103",
+          "sku": "VASE",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "p07",
+        "action": "health.checked",
+        "deps": [],
+        "args": {}
+      },
+      {
+        "id": "p08",
+        "action": "order.continues",
+        "deps": [
+          "p06"
+        ],
+        "args": {
+          "order": "O-103"
+        }
+      },
+      {
+        "id": "p09",
+        "action": "order.placed",
+        "deps": [],
+        "args": {
+          "order": "O-103",
+          "sku": "VASE",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "p10",
+        "action": "price.changed",
+        "deps": [],
+        "args": {
+          "sku": "VASE",
+          "price": 6900
+        }
+      },
+      {
+        "id": "p11",
+        "action": "order.continues",
+        "deps": [],
+        "args": {
+          "order": "O-101"
+        }
+      },
+      {
+        "id": "p12",
+        "action": "order.placed",
+        "deps": [],
+        "args": {
+          "order": "O-104",
+          "sku": "VASE",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "p13",
+        "action": "order.placed",
+        "deps": [],
+        "args": {
+          "order": "O-105",
+          "sku": "PLATE",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "p14",
+        "action": "order.continues",
+        "deps": [
+          "p13"
+        ],
+        "args": {
+          "order": "O-105"
+        }
+      }
+    ]
+  },
+  "captured": {
+    "suspended": [
+      "order O-101"
+    ],
+    "checks": [
+      {
+        "id": "request-under-way",
+        "pass": true
+      },
+      {
+        "id": "stock-it-has-read",
+        "pass": true
+      },
+      {
+        "id": "transaction-is-open",
+        "pass": true
+      },
+      {
+        "id": "its-last-statement",
+        "pass": true
+      },
+      {
+        "id": "nothing-of-it-is-written",
+        "pass": true
+      },
+      {
+        "id": "stock",
+        "pass": true
+      }
+    ],
+    "continuity": [
+      "application.process",
+      "application.started",
+      "postgres.process",
+      "postgres.started",
+      "postgres.system",
+      "shop-1.backend",
+      "shop-1.connected",
+      "shop-1.last-statement-began",
+      "shop-1.transaction",
+      "shop-1.transaction-began",
+      "shop-1.transaction-id",
+      "shop-2.backend",
+      "shop-2.connected",
+      "shop-2.last-statement-began",
+      "shop-2.transaction",
+      "shop-2.transaction-began",
+      "shop-2.transaction-id"
+    ]
+  },
+  "settings": {
+    "confirmRuns": 2,
+    "maxRuns": 800,
+    "maxMs": 3600000,
+    "exact": true,
+    "confidence": "strict"
+  },
+  "search": {
+    "confirmed": true,
+    "fullTrace": "reproduces",
+    "problem": null,
+    "stopped": null,
+    "witness": [
+      "p06",
+      "p08",
+      "p11"
+    ],
+    "reductions": [
+      {
+        "by": "subset",
+        "from": 14,
+        "to": [
+          "p06",
+          "p08",
+          "p09",
+          "p10",
+          "p11",
+          "p12",
+          "p13",
+          "p14"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 8,
+        "to": [
+          "p06",
+          "p08",
+          "p11",
+          "p12",
+          "p13",
+          "p14"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 6,
+        "to": [
+          "p06",
+          "p08",
+          "p11",
+          "p12"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 4,
+        "to": [
+          "p06",
+          "p08",
+          "p11"
+        ]
+      }
+    ],
+    "oneMinimal": {
+      "proven": true,
+      "missing": [],
+      "deletions": [
+        {
+          "event": "p06",
+          "removed": [
+            "p06",
+            "p08"
+          ],
+          "kept": [
+            "p11"
+          ],
+          "verdict": "clean",
+          "runs": 2,
+          "reason": null
+        },
+        {
+          "event": "p08",
+          "removed": [
+            "p08"
+          ],
+          "kept": [
+            "p06",
+            "p11"
+          ],
+          "verdict": "clean",
+          "runs": 2,
+          "reason": null
+        },
+        {
+          "event": "p11",
+          "removed": [
+            "p11"
+          ],
+          "kept": [
+            "p06",
+            "p08"
+          ],
+          "verdict": "clean",
+          "runs": 2,
+          "reason": null
+        }
+      ]
+    },
+    "exact": {
+      "exhaustedThrough": 2,
+      "evaluated": 70,
+      "inadmissible": 36,
+      "unresolved": [],
+      "globalMinimum": true,
+      "lengths": [
+        {
+          "events": 0,
+          "admissible": 1,
+          "ruledOut": 1
+        },
+        {
+          "events": 1,
+          "admissible": 11,
+          "ruledOut": 11
+        },
+        {
+          "events": 2,
+          "admissible": 58,
+          "ruledOut": 58
+        }
+      ],
+      "missing": []
+    }
+  },
+  "claim": "global-minimum",
+  "timeline": [
+    {
+      "id": "p06",
+      "action": "order.placed",
+      "applied": true,
+      "why": null,
+      "resumed": [],
+      "notes": [
+        "order O-103 waits at order:O-103:stock-read, having read {\"VASE\":1}"
+      ]
+    },
+    {
+      "id": "p08",
+      "action": "order.continues",
+      "applied": true,
+      "why": null,
+      "resumed": [
+        "order O-103"
+      ],
+      "notes": [
+        "order O-103: 201 {\"order\":\"O-103\",\"status\":\"confirmed\"}"
+      ]
+    },
+    {
+      "id": "p11",
+      "action": "order.continues",
+      "applied": true,
+      "why": null,
+      "resumed": [
+        "order O-101"
+      ],
+      "notes": [
+        "order O-101: 201 {\"order\":\"O-101\",\"status\":\"confirmed\"}"
+      ]
+    }
+  ],
+  "freshStart": {
+    "strict": {
+      "verdict": "invalid",
+      "reason": "p11 cannot happen: nothing was waiting at order:O-101:stock-read",
+      "runs": 2
+    },
+    "lenient": {
+      "verdict": "clean",
+      "reason": null,
+      "skipped": [
+        "p11"
+      ],
+      "runs": 2
+    },
+    "recorded": {
+      "verdict": "clean",
+      "reason": null,
+      "skipped": [
+        "p11"
+      ],
+      "runs": 2
+    }
+  },
+  "unrepaired": {
+    "sound": true,
+    "witness": {
+      "pass": false,
+      "reproduces": true,
+      "failedChecks": [
+        "invariants"
+      ],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    },
+    "ordinary": {
+      "pass": true,
+      "reproduces": false,
+      "failedChecks": [],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    },
+    "cleanRoom": {
+      "pass": false,
+      "reproduces": false,
+      "failedChecks": [
+        "one-order",
+        "invariants"
+      ],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    }
+  },
+  "interventions": [
+    {
+      "id": "guarded-update",
+      "title": "Take the units off with one guarded UPDATE, and drop the whole order when a line gets none",
+      "hypothesis": "The number an order has read is out of date by the time it writes. Only the write itself can tell whether there is one left.",
+      "provenance": "fixture",
+      "verdict": "fixes",
+      "witness": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "lock-on-read",
+      "title": "Read the stock with SELECT … FOR UPDATE",
+      "hypothesis": "Two orders read the same number at once. With the rows locked from the read on, the second has to wait.",
+      "provenance": "fixture",
+      "verdict": "does-not-fix",
+      "witness": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "s4"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "repeatable-read",
+      "title": "Run every order at REPEATABLE READ",
+      "hypothesis": "PostgreSQL refuses an update of a row that changed since the transaction's snapshot, so the isolation level is enough.",
+      "provenance": "fixture",
+      "verdict": "does-not-fix",
+      "witness": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "send-what-is-left",
+      "title": "Take the units off with a guarded UPDATE, and leave out a line that gets none",
+      "hypothesis": "Nothing is sold twice when the write is guarded. A customer would rather have most of an order than none of it.",
+      "provenance": "fixture",
+      "verdict": "regression",
+      "witness": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          "one-order",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    }
+  ],
+  "isolation": {
+    "sourceUnchanged": true,
+    "bystanderUnchanged": true
+  },
+  "branches": {
+    "replays": 200,
+    "mostAtOnce": 4,
+    "machines": 200,
+    "disks": 200,
+    "startedAsCaptured": 184,
+    "inTheSourcesProcess": 184,
+    "continuity": {
+      "marks": 17,
+      "forks": 184,
+      "same": 184
+    },
+    "removed": 607,
+    "left": 0
+  },
+  "replays": [
+    {
+      "run": 1,
+      "purpose": "baseline",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 1,
+      "observation": 1,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 771.6,
+        "replay": 271.1,
+        "release": 238
+      }
+    },
+    {
+      "run": 2,
+      "purpose": "baseline",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 2,
+      "observation": 1,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 520.6,
+        "replay": 276.3,
+        "release": 263.1
+      }
+    },
+    {
+      "run": 3,
+      "purpose": "confirm",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 3,
+      "observation": 2,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.1,
+        "replay": 657.6,
+        "release": 257.9
+      }
+    },
+    {
+      "run": 4,
+      "purpose": "confirm",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 4,
+      "observation": 2,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 810.9,
+        "replay": 641.7,
+        "release": 209.3
+      }
+    },
+    {
+      "run": 5,
+      "purpose": "reduce",
+      "removed": [
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 5,
+      "observation": 3,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 603.7,
+        "replay": 782,
+        "release": 293.6
+      }
+    },
+    {
+      "run": 6,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 6,
+      "observation": 4,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 589.7,
+        "replay": 827.6,
+        "release": 296.2
+      }
+    },
+    {
+      "run": 8,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 7,
+      "observation": 5,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 775.3,
+        "replay": 386,
+        "release": 364.7
+      }
+    },
+    {
+      "run": 7,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 8,
+      "observation": 6,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 746.5,
+        "replay": 428.8,
+        "release": 383.8
+      }
+    },
+    {
+      "run": 11,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 9,
+      "observation": 7,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 750.5,
+        "replay": 384.6,
+        "release": 384.1
+      }
+    },
+    {
+      "run": 9,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 10,
+      "observation": 8,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 732.9,
+        "replay": 398.1,
+        "release": 415.2
+      }
+    },
+    {
+      "run": 12,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 11,
+      "observation": 9,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 767.9,
+        "replay": 398.2,
+        "release": 436.2
+      }
+    },
+    {
+      "run": 10,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 12,
+      "observation": 10,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 774.6,
+        "replay": 369,
+        "release": 472.8
+      }
+    },
+    {
+      "run": 16,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p13",
+        "p14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 13,
+      "observation": 11,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 682.3,
+        "replay": 538.1,
+        "release": 314.5
+      }
+    },
+    {
+      "run": 15,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p11",
+        "p12"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 14,
+      "observation": 12,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 727.9,
+        "replay": 527.5,
+        "release": 416.1
+      }
+    },
+    {
+      "run": 13,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 15,
+      "observation": 13,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 800.5,
+        "replay": 512,
+        "release": 406.8
+      }
+    },
+    {
+      "run": 14,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 16,
+      "observation": 14,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 818.6,
+        "replay": 554.5,
+        "release": 360.5
+      }
+    },
+    {
+      "run": 17,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p11",
+        "p12"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 17,
+      "observation": 15,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 682.1,
+        "replay": 413.1,
+        "release": 209.9
+      }
+    },
+    {
+      "run": 18,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p13",
+        "p14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 18,
+      "observation": 16,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.7,
+        "replay": 434.7,
+        "release": 286.1
+      }
+    },
+    {
+      "run": 19,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 19,
+      "observation": 17,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 562.7,
+        "replay": 349.9,
+        "release": 306.5
+      }
+    },
+    {
+      "run": 21,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 20,
+      "observation": 18,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 578.8,
+        "replay": 357.2,
+        "release": 359.1
+      }
+    },
+    {
+      "run": 20,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 21,
+      "observation": 19,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 639.4,
+        "replay": 346.4,
+        "release": 350.8
+      }
+    },
+    {
+      "run": 22,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 22,
+      "observation": 20,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 590.6,
+        "replay": 529.4,
+        "release": 1217.8
+      }
+    },
+    {
+      "run": 23,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 23,
+      "observation": 21,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 669.6,
+        "replay": 503.2,
+        "release": 1226
+      }
+    },
+    {
+      "run": 24,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 24,
+      "observation": 22,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 685.6,
+        "replay": 596.9,
+        "release": 1121.7
+      }
+    },
+    {
+      "run": 25,
+      "purpose": "reduce",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 25,
+      "observation": 23,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 837.2,
+        "replay": 366.6,
+        "release": 221.9
+      }
+    },
+    {
+      "run": 26,
+      "purpose": "recheck",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 26,
+      "observation": 22,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 610.2,
+        "replay": 508.3,
+        "release": 249.6
+      }
+    },
+    {
+      "run": 27,
+      "purpose": "recheck",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 27,
+      "observation": 19,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 656.7,
+        "replay": 354.3,
+        "release": 230
+      }
+    },
+    {
+      "run": 29,
+      "purpose": "recheck",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 28,
+      "observation": 8,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.5,
+        "replay": 394.4,
+        "release": 292.5
+      }
+    },
+    {
+      "run": 28,
+      "purpose": "recheck",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 29,
+      "observation": 23,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 734.7,
+        "replay": 385,
+        "release": 312.6
+      }
+    },
+    {
+      "run": 31,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 30,
+      "observation": 24,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 609.8,
+        "replay": 362.9,
+        "release": 254.5
+      }
+    },
+    {
+      "run": 30,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 31,
+      "observation": 25,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 710.4,
+        "replay": 337.3,
+        "release": 346.8
+      }
+    },
+    {
+      "run": 32,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 32,
+      "observation": 26,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 714.8,
+        "replay": 387.3,
+        "release": 403.5
+      }
+    },
+    {
+      "run": 33,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 33,
+      "observation": 27,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 762.7,
+        "replay": 392.6,
+        "release": 457.5
+      }
+    },
+    {
+      "run": 34,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 34,
+      "observation": 24,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 717.1,
+        "replay": 384.7,
+        "release": 270.9
+      }
+    },
+    {
+      "run": 35,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 35,
+      "observation": 25,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 666.3,
+        "replay": 371.5,
+        "release": 260.3
+      }
+    },
+    {
+      "run": 36,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 36,
+      "observation": 26,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 607.9,
+        "replay": 399,
+        "release": 336.4
+      }
+    },
+    {
+      "run": 37,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 37,
+      "observation": 27,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 643.9,
+        "replay": 442.3,
+        "release": 316.2
+      }
+    },
+    {
+      "run": 38,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 38,
+      "observation": 17,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 718.3,
+        "replay": 360.3,
+        "release": 304.1
+      }
+    },
+    {
+      "run": 41,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 39,
+      "observation": 28,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 735.6,
+        "replay": 381.9,
+        "release": 334.2
+      }
+    },
+    {
+      "run": 39,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 40,
+      "observation": 29,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 851.4,
+        "replay": 332.1,
+        "release": 454.4
+      }
+    },
+    {
+      "run": 40,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 41,
+      "observation": 30,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 796.9,
+        "replay": 389.4,
+        "release": 454.3
+      }
+    },
+    {
+      "run": 42,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 42,
+      "observation": 28,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 650.2,
+        "replay": 357.6,
+        "release": 305.8
+      }
+    },
+    {
+      "run": 43,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 43,
+      "observation": 29,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 528.4,
+        "replay": 318.9,
+        "release": 285.7
+      }
+    },
+    {
+      "run": 44,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 44,
+      "observation": 30,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 574.1,
+        "replay": 355.1,
+        "release": 320.8
+      }
+    },
+    {
+      "run": 46,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 45,
+      "observation": 31,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 873.9,
+        "replay": 338.4,
+        "release": 299.5
+      }
+    },
+    {
+      "run": 45,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 46,
+      "observation": 18,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 869.7,
+        "replay": 345.9,
+        "release": 406.2
+      }
+    },
+    {
+      "run": 47,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 47,
+      "observation": 31,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 549.7,
+        "replay": 639.4,
+        "release": 208.5
+      }
+    },
+    {
+      "run": 48,
+      "purpose": "exact",
+      "removed": [
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 48,
+      "observation": 32,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 720.2,
+        "replay": 463.4,
+        "release": 243.2
+      }
+    },
+    {
+      "run": 49,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 49,
+      "observation": 33,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1047,
+        "replay": 421.3,
+        "release": 830.5
+      }
+    },
+    {
+      "run": 51,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 50,
+      "observation": 34,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1030.6,
+        "replay": 412.7,
+        "release": 883.5
+      }
+    },
+    {
+      "run": 50,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 51,
+      "observation": 35,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1014.8,
+        "replay": 414.9,
+        "release": 899.4
+      }
+    },
+    {
+      "run": 52,
+      "purpose": "exact",
+      "removed": [
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 52,
+      "observation": 32,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 990.5,
+        "replay": 452.7,
+        "release": 271.1
+      }
+    },
+    {
+      "run": 53,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 53,
+      "observation": 33,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 630.7,
+        "replay": 393.9,
+        "release": 235.7
+      }
+    },
+    {
+      "run": 55,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 54,
+      "observation": 35,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 675,
+        "replay": 384.7,
+        "release": 275.3
+      }
+    },
+    {
+      "run": 54,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 55,
+      "observation": 34,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 700.3,
+        "replay": 388.1,
+        "release": 267
+      }
+    },
+    {
+      "run": 56,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 56,
+      "observation": 36,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 758.8,
+        "replay": 343.7,
+        "release": 366.3
+      }
+    },
+    {
+      "run": 59,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 57,
+      "observation": 37,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 745.2,
+        "replay": 381.3,
+        "release": 491.6
+      }
+    },
+    {
+      "run": 57,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 58,
+      "observation": 38,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 820.8,
+        "replay": 374.1,
+        "release": 443.2
+      }
+    },
+    {
+      "run": 58,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 59,
+      "observation": 39,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 843.8,
+        "replay": 400.5,
+        "release": 539.6
+      }
+    },
+    {
+      "run": 60,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 60,
+      "observation": 36,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 673.9,
+        "replay": 377.3,
+        "release": 278.5
+      }
+    },
+    {
+      "run": 61,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 61,
+      "observation": 37,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 696.2,
+        "replay": 449.3,
+        "release": 403.5
+      }
+    },
+    {
+      "run": 62,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 62,
+      "observation": 38,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 780.6,
+        "replay": 389.1,
+        "release": 374.2
+      }
+    },
+    {
+      "run": 63,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 63,
+      "observation": 39,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 622.2,
+        "replay": 419.1,
+        "release": 367.8
+      }
+    },
+    {
+      "run": 65,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 64,
+      "observation": 40,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 705,
+        "replay": 440.7,
+        "release": 367.5
+      }
+    },
+    {
+      "run": 64,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 65,
+      "observation": 41,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 698.1,
+        "replay": 453.6,
+        "release": 495.1
+      }
+    },
+    {
+      "run": 66,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 66,
+      "observation": 42,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 768.6,
+        "replay": 463.2,
+        "release": 472
+      }
+    },
+    {
+      "run": 67,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 67,
+      "observation": 43,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 856.3,
+        "replay": 494.9,
+        "release": 489.8
+      }
+    },
+    {
+      "run": 68,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 68,
+      "observation": 40,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.9,
+        "replay": 391.8,
+        "release": 248
+      }
+    },
+    {
+      "run": 69,
+      "purpose": "exact",
+      "removed": [
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 69,
+      "observation": 41,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 659.8,
+        "replay": 410.2,
+        "release": 266.3
+      }
+    },
+    {
+      "run": 70,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 70,
+      "observation": 42,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 708.1,
+        "replay": 409.1,
+        "release": 275.6
+      }
+    },
+    {
+      "run": 71,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 71,
+      "observation": 43,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 638.4,
+        "replay": 439.7,
+        "release": 276.9
+      }
+    },
+    {
+      "run": 75,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 72,
+      "observation": 44,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 719.6,
+        "replay": 395.3,
+        "release": 281.6
+      }
+    },
+    {
+      "run": 72,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 73,
+      "observation": 45,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 768.9,
+        "replay": 379.7,
+        "release": 393.8
+      }
+    },
+    {
+      "run": 73,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 74,
+      "observation": 46,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 773,
+        "replay": 366.1,
+        "release": 457
+      }
+    },
+    {
+      "run": 74,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 75,
+      "observation": 47,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 818.5,
+        "replay": 397.6,
+        "release": 532.7
+      }
+    },
+    {
+      "run": 76,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 76,
+      "observation": 44,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 739.5,
+        "replay": 390.6,
+        "release": 228.1
+      }
+    },
+    {
+      "run": 77,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 77,
+      "observation": 45,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 709.7,
+        "replay": 394.8,
+        "release": 269.9
+      }
+    },
+    {
+      "run": 79,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 78,
+      "observation": 47,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 564.4,
+        "replay": 419.8,
+        "release": 352.9
+      }
+    },
+    {
+      "run": 78,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 79,
+      "observation": 46,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 705.2,
+        "replay": 434.9,
+        "release": 354.1
+      }
+    },
+    {
+      "run": 82,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 80,
+      "observation": 48,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 670.3,
+        "replay": 368,
+        "release": 299.2
+      }
+    },
+    {
+      "run": 81,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 81,
+      "observation": 49,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 711.5,
+        "replay": 388.1,
+        "release": 448.7
+      }
+    },
+    {
+      "run": 80,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 82,
+      "observation": 50,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 680.3,
+        "replay": 386.8,
+        "release": 484.5
+      }
+    },
+    {
+      "run": 83,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 83,
+      "observation": 51,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 795.6,
+        "replay": 417.9,
+        "release": 436.3
+      }
+    },
+    {
+      "run": 84,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 84,
+      "observation": 48,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 729,
+        "replay": 408.9,
+        "release": 244.5
+      }
+    },
+    {
+      "run": 85,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 85,
+      "observation": 49,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 675,
+        "replay": 386.9,
+        "release": 443
+      }
+    },
+    {
+      "run": 86,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 86,
+      "observation": 50,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 688.4,
+        "replay": 410.1,
+        "release": 419.7
+      }
+    },
+    {
+      "run": 87,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 87,
+      "observation": 51,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 652.2,
+        "replay": 415.2,
+        "release": 363.2
+      }
+    },
+    {
+      "run": 90,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 88,
+      "observation": 52,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 751.8,
+        "replay": 390.9,
+        "release": 1719.4
+      }
+    },
+    {
+      "run": 89,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 89,
+      "observation": 53,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 740.1,
+        "replay": 399.1,
+        "release": 1725.6
+      }
+    },
+    {
+      "run": 91,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 90,
+      "observation": 54,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 833.3,
+        "replay": 393,
+        "release": 1726.1
+      }
+    },
+    {
+      "run": 88,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 91,
+      "observation": 55,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 708,
+        "replay": 386.8,
+        "release": 1859.9
+      }
+    },
+    {
+      "run": 92,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 92,
+      "observation": 52,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 665.9,
+        "replay": 392.3,
+        "release": 258.5
+      }
+    },
+    {
+      "run": 95,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 93,
+      "observation": 55,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 658.6,
+        "replay": 380.3,
+        "release": 452.7
+      }
+    },
+    {
+      "run": 93,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 94,
+      "observation": 53,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 734.9,
+        "replay": 391.4,
+        "release": 459.7
+      }
+    },
+    {
+      "run": 94,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 95,
+      "observation": 54,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.9,
+        "replay": 380.3,
+        "release": 441.2
+      }
+    },
+    {
+      "run": 97,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 96,
+      "observation": 56,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 708.2,
+        "replay": 424.9,
+        "release": 382.9
+      }
+    },
+    {
+      "run": 99,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 97,
+      "observation": 57,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 746.1,
+        "replay": 391.8,
+        "release": 445
+      }
+    },
+    {
+      "run": 96,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 98,
+      "observation": 58,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 768.9,
+        "replay": 399.3,
+        "release": 495.9
+      }
+    },
+    {
+      "run": 98,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 99,
+      "observation": 59,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 750.2,
+        "replay": 427.6,
+        "release": 487.4
+      }
+    },
+    {
+      "run": 100,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 100,
+      "observation": 56,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 639,
+        "replay": 437.8,
+        "release": 239.7
+      }
+    },
+    {
+      "run": 101,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 101,
+      "observation": 57,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 673.9,
+        "replay": 390.4,
+        "release": 316.5
+      }
+    },
+    {
+      "run": 102,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 102,
+      "observation": 58,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 651.6,
+        "replay": 395.3,
+        "release": 359.8
+      }
+    },
+    {
+      "run": 103,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 103,
+      "observation": 59,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 636.9,
+        "replay": 404.7,
+        "release": 370.7
+      }
+    },
+    {
+      "run": 106,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 104,
+      "observation": 60,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 763,
+        "replay": 423,
+        "release": 226.3
+      }
+    },
+    {
+      "run": 104,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 105,
+      "observation": 61,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 812.4,
+        "replay": 384.8,
+        "release": 338.5
+      }
+    },
+    {
+      "run": 105,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 106,
+      "observation": 62,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1098.6,
+        "replay": 463.1,
+        "release": 382.5
+      }
+    },
+    {
+      "run": 107,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 107,
+      "observation": 63,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1134.7,
+        "replay": 491.3,
+        "release": 399.4
+      }
+    },
+    {
+      "run": 108,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 108,
+      "observation": 60,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 596.1,
+        "replay": 481,
+        "release": 253.5
+      }
+    },
+    {
+      "run": 109,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 109,
+      "observation": 61,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 669.7,
+        "replay": 466.1,
+        "release": 348.9
+      }
+    },
+    {
+      "run": 110,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 110,
+      "observation": 62,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 658.2,
+        "replay": 440.1,
+        "release": 243
+      }
+    },
+    {
+      "run": 111,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 111,
+      "observation": 63,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 636.8,
+        "replay": 455.4,
+        "release": 285.4
+      }
+    },
+    {
+      "run": 115,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 112,
+      "observation": 64,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 659.4,
+        "replay": 374.5,
+        "release": 303.1
+      }
+    },
+    {
+      "run": 112,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "other-failure",
+      "reason": "stock-adds-up of MUG, found 10",
+      "branch": 113,
+      "observation": 65,
+      "broken": [
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 701.2,
+        "replay": 386.4,
+        "release": 337.5
+      }
+    },
+    {
+      "run": 113,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 114,
+      "observation": 66,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 752.5,
+        "replay": 402.6,
+        "release": 333.4
+      }
+    },
+    {
+      "run": 114,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 115,
+      "observation": 67,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 804.6,
+        "replay": 405.8,
+        "release": 418.4
+      }
+    },
+    {
+      "run": 116,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 116,
+      "observation": 64,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 658.3,
+        "replay": 380,
+        "release": 254.3
+      }
+    },
+    {
+      "run": 117,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "other-failure",
+      "reason": "stock-adds-up of MUG, found 10",
+      "branch": 117,
+      "observation": 65,
+      "broken": [
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 647.8,
+        "replay": 398.7,
+        "release": 308.5
+      }
+    },
+    {
+      "run": 118,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 118,
+      "observation": 66,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 634.5,
+        "replay": 391.1,
+        "release": 457.9
+      }
+    },
+    {
+      "run": 119,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 119,
+      "observation": 67,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 592.4,
+        "replay": 412.5,
+        "release": 355
+      }
+    },
+    {
+      "run": 120,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 120,
+      "observation": 68,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 538.8,
+        "replay": 658.9,
+        "release": 269.7
+      }
+    },
+    {
+      "run": 121,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 121,
+      "observation": 69,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 590.4,
+        "replay": 663.9,
+        "release": 302.8
+      }
+    },
+    {
+      "run": 122,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 122,
+      "observation": 68,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 573.4,
+        "replay": 651.5,
+        "release": 250.5
+      }
+    },
+    {
+      "run": 123,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 123,
+      "observation": 69,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 519.8,
+        "replay": 655.1,
+        "release": 300.4
+      }
+    },
+    {
+      "run": 127,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 124,
+      "observation": 70,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 682.4,
+        "replay": 343.8,
+        "release": 258.1
+      }
+    },
+    {
+      "run": 124,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 125,
+      "observation": 71,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 679.9,
+        "replay": 395.7,
+        "release": 343.8
+      }
+    },
+    {
+      "run": 125,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 126,
+      "observation": 72,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 808.9,
+        "replay": 405.4,
+        "release": 427.9
+      }
+    },
+    {
+      "run": 126,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 127,
+      "observation": 73,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 777.9,
+        "replay": 369.9,
+        "release": 532.8
+      }
+    },
+    {
+      "run": 128,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 128,
+      "observation": 70,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 765.7,
+        "replay": 361.7,
+        "release": 237.3
+      }
+    },
+    {
+      "run": 129,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 129,
+      "observation": 71,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 730,
+        "replay": 390.6,
+        "release": 272
+      }
+    },
+    {
+      "run": 130,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 130,
+      "observation": 72,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 604.5,
+        "replay": 416.2,
+        "release": 281.8
+      }
+    },
+    {
+      "run": 131,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 131,
+      "observation": 73,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 618,
+        "replay": 456.6,
+        "release": 317.9
+      }
+    },
+    {
+      "run": 132,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 132,
+      "observation": 74,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 678.9,
+        "replay": 387.3,
+        "release": 310.7
+      }
+    },
+    {
+      "run": 135,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p11",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 133,
+      "observation": 10,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 716.1,
+        "replay": 369.5,
+        "release": 377.6
+      }
+    },
+    {
+      "run": 133,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 134,
+      "observation": 75,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 743.9,
+        "replay": 368.2,
+        "release": 377
+      }
+    },
+    {
+      "run": 134,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 135,
+      "observation": 76,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 868,
+        "replay": 384.5,
+        "release": 342.3
+      }
+    },
+    {
+      "run": 136,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 136,
+      "observation": 74,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 626.4,
+        "replay": 351.3,
+        "release": 210.2
+      }
+    },
+    {
+      "run": 137,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 137,
+      "observation": 75,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 610,
+        "replay": 382.9,
+        "release": 267.6
+      }
+    },
+    {
+      "run": 138,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 138,
+      "observation": 76,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 548.2,
+        "replay": 402.5,
+        "release": 304
+      }
+    },
+    {
+      "run": 140,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 139,
+      "observation": 77,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 662,
+        "replay": 384.8,
+        "release": 254.5
+      }
+    },
+    {
+      "run": 141,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 140,
+      "observation": 78,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 693.3,
+        "replay": 414.1,
+        "release": 341.4
+      }
+    },
+    {
+      "run": 142,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 141,
+      "observation": 79,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 731.9,
+        "replay": 410.6,
+        "release": 391.3
+      }
+    },
+    {
+      "run": 139,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 142,
+      "observation": 80,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 804,
+        "replay": 421.4,
+        "release": 417.5
+      }
+    },
+    {
+      "run": 143,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 143,
+      "observation": 77,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 746.9,
+        "replay": 435.3,
+        "release": 276
+      }
+    },
+    {
+      "run": 144,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 144,
+      "observation": 78,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 749,
+        "replay": 406,
+        "release": 297.6
+      }
+    },
+    {
+      "run": 145,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 145,
+      "observation": 79,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 762.1,
+        "replay": 443.6,
+        "release": 319.9
+      }
+    },
+    {
+      "run": 146,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 146,
+      "observation": 80,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 622.7,
+        "replay": 477.6,
+        "release": 394.1
+      }
+    },
+    {
+      "run": 150,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 147,
+      "observation": 81,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 673.6,
+        "replay": 386.1,
+        "release": 219.6
+      }
+    },
+    {
+      "run": 149,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 148,
+      "observation": 7,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 687.3,
+        "replay": 404.5,
+        "release": 318.2
+      }
+    },
+    {
+      "run": 148,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 149,
+      "observation": 82,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 761.5,
+        "replay": 381,
+        "release": 309
+      }
+    },
+    {
+      "run": 147,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 150,
+      "observation": 83,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 821.8,
+        "replay": 429.6,
+        "release": 328.7
+      }
+    },
+    {
+      "run": 151,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 151,
+      "observation": 81,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 623,
+        "replay": 370.3,
+        "release": 234.8
+      }
+    },
+    {
+      "run": 152,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p12",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 152,
+      "observation": 82,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 547.7,
+        "replay": 373.3,
+        "release": 335.1
+      }
+    },
+    {
+      "run": 153,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p11",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 153,
+      "observation": 83,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 541.9,
+        "replay": 410.2,
+        "release": 267.8
+      }
+    },
+    {
+      "run": 155,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p12"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 154,
+      "observation": 9,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 545.9,
+        "replay": 358.4,
+        "release": 197.9
+      }
+    },
+    {
+      "run": 154,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 155,
+      "observation": 84,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 571.4,
+        "replay": 359.7,
+        "release": 332.6
+      }
+    },
+    {
+      "run": 156,
+      "purpose": "exact",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p06",
+        "p07",
+        "p08",
+        "p09",
+        "p10",
+        "p11",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 156,
+      "observation": 84,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 503.7,
+        "replay": 836.5,
+        "release": 233.1
+      }
+    },
+    {
+      "run": 157,
+      "purpose": "reset",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "invalid",
+      "reason": "p11 cannot happen: nothing was waiting at order:O-101:stock-read",
+      "branch": 157,
+      "observation": 85,
+      "rehearsal": {
+        "repair": null,
+        "test": "strict",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": null,
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3186.1,
+        "replay": 2803.9,
+        "release": 1056.8
+      }
+    },
+    {
+      "run": 158,
+      "purpose": "reset",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 158,
+      "observation": 85,
+      "rehearsal": {
+        "repair": null,
+        "test": "lenient",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3184.4,
+        "replay": 2792.6,
+        "release": 1079.7
+      }
+    },
+    {
+      "run": 159,
+      "purpose": "reset",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 159,
+      "observation": 86,
+      "rehearsal": {
+        "repair": null,
+        "test": "recorded",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3276.9,
+        "replay": 3134.6,
+        "release": 754.2
+      }
+    },
+    {
+      "run": 160,
+      "purpose": "reset",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "invalid",
+      "reason": "p11 cannot happen: nothing was waiting at order:O-101:stock-read",
+      "branch": 160,
+      "observation": 85,
+      "rehearsal": {
+        "repair": null,
+        "test": "strict",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": null,
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 4289.9,
+        "replay": 2756.2,
+        "release": 760.4
+      }
+    },
+    {
+      "run": 161,
+      "purpose": "reset",
+      "removed": [
+        "p01",
+        "p02",
+        "p03",
+        "p04",
+        "p05",
+        "p07",
+        "p09",
+        "p10",
+        "p12",
+        "p13",
+        "p14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 161,
+      "observation": 85,
+      "rehearsal": {
+        "repair": null,
+        "test": "lenient",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 4352.9,
+        "replay": 2761.1,
+        "release": 677.5
+      }
+    },
+    {
+      "run": 162,
+      "purpose": "reset",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 162,
+      "observation": 86,
+      "rehearsal": {
+        "repair": null,
+        "test": "recorded",
+        "failedChecks": null,
+        "skipped": [
+          "p11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 4138.3,
+        "replay": 3070.6,
+        "release": 881.7
+      }
+    },
+    {
+      "run": 163,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 163,
+      "observation": 22,
+      "rehearsal": {
+        "repair": null,
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 706,
+        "replay": 417.9,
+        "release": 235.6
+      }
+    },
+    {
+      "run": 164,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 164,
+      "observation": 87,
+      "rehearsal": {
+        "repair": null,
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 697.4,
+        "replay": 642.6,
+        "release": 292.8
+      }
+    },
+    {
+      "run": 166,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 165,
+      "observation": 22,
+      "rehearsal": {
+        "repair": null,
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 549.8,
+        "replay": 479,
+        "release": 223.1
+      }
+    },
+    {
+      "run": 167,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 166,
+      "observation": 87,
+      "rehearsal": {
+        "repair": null,
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 594.8,
+        "replay": 661.4,
+        "release": 183.1
+      }
+    },
+    {
+      "run": 165,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "no-oversell of VASE, found 4, stock-adds-up of VASE, found 0",
+      "branch": 167,
+      "observation": 88,
+      "rehearsal": {
+        "repair": null,
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-order",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 4
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3084.3,
+        "replay": 2586.7,
+        "release": 477.7
+      }
+    },
+    {
+      "run": 168,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "no-oversell of VASE, found 4, stock-adds-up of VASE, found 0",
+      "branch": 168,
+      "observation": 88,
+      "rehearsal": {
+        "repair": null,
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-order",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 4
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3414.9,
+        "replay": 2541.9,
+        "release": 416
+      }
+    },
+    {
+      "run": 169,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 169,
+      "observation": 89,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 795.3,
+        "replay": 472.4,
+        "release": 332.7
+      }
+    },
+    {
+      "run": 171,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 170,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 705.9,
+        "replay": 655.4,
+        "release": 333.6
+      }
+    },
+    {
+      "run": 170,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 171,
+      "observation": 90,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 714.5,
+        "replay": 767.9,
+        "release": 394.5
+      }
+    },
+    {
+      "run": 173,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 172,
+      "observation": 89,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 722.7,
+        "replay": 506.9,
+        "release": 280.4
+      }
+    },
+    {
+      "run": 174,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 173,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 672.3,
+        "replay": 727.2,
+        "release": 307.4
+      }
+    },
+    {
+      "run": 175,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 174,
+      "observation": 90,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 629.6,
+        "replay": 834.6,
+        "release": 388.1
+      }
+    },
+    {
+      "run": 176,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 175,
+      "observation": 22,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 605.7,
+        "replay": 467,
+        "release": 262.7
+      }
+    },
+    {
+      "run": 177,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 176,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 627.5,
+        "replay": 788.4,
+        "release": 207.6
+      }
+    },
+    {
+      "run": 178,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 177,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 536.6,
+        "replay": 690.6,
+        "release": 272.7
+      }
+    },
+    {
+      "run": 179,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 178,
+      "observation": 22,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 527.3,
+        "replay": 674.5,
+        "release": 301.3
+      }
+    },
+    {
+      "run": 172,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 179,
+      "observation": 91,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3164.4,
+        "replay": 3371.3,
+        "release": 474.3
+      }
+    },
+    {
+      "run": 180,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 180,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 742.2,
+        "replay": 787.1,
+        "release": 553.9
+      }
+    },
+    {
+      "run": 181,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 181,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 846.5,
+        "replay": 600.2,
+        "release": 439.8
+      }
+    },
+    {
+      "run": 184,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 182,
+      "observation": 22,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 542.5,
+        "replay": 491.9,
+        "release": 241.8
+      }
+    },
+    {
+      "run": 185,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 183,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 569.3,
+        "replay": 896,
+        "release": 244.6
+      }
+    },
+    {
+      "run": 186,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 184,
+      "observation": 22,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 618.3,
+        "replay": 530.1,
+        "release": 246.9
+      }
+    },
+    {
+      "run": 187,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 185,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "VASE",
+          "found": 3
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "MUG",
+          "found": 10
+        },
+        {
+          "invariant": "stock-adds-up",
+          "subject": "VASE",
+          "found": 0
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 548.6,
+        "replay": 823.2,
+        "release": 258.4
+      }
+    },
+    {
+      "run": 188,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 186,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 646.4,
+        "replay": 593.2,
+        "release": 305.8
+      }
+    },
+    {
+      "run": 182,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 187,
+      "observation": 92,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3340,
+        "replay": 3273.7,
+        "release": 600.4
+      }
+    },
+    {
+      "run": 190,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 188,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 539.9,
+        "replay": 774.3,
+        "release": 562.5
+      }
+    },
+    {
+      "run": 183,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 189,
+      "observation": 91,
+      "rehearsal": {
+        "repair": "guarded-update",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3254.7,
+        "replay": 3180,
+        "release": 535.6
+      }
+    },
+    {
+      "run": 192,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-101, found 1",
+      "branch": 190,
+      "observation": 93,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-101",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 552.5,
+        "replay": 458.6,
+        "release": 233.7
+      }
+    },
+    {
+      "run": 193,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-101, found 1",
+      "branch": 191,
+      "observation": 94,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-101",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 588.5,
+        "replay": 804.9,
+        "release": 263.1
+      }
+    },
+    {
+      "run": 194,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-101, found 1",
+      "branch": 192,
+      "observation": 93,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-101",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 603,
+        "replay": 511.3,
+        "release": 520.4
+      }
+    },
+    {
+      "run": 189,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 193,
+      "observation": 95,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3168.1,
+        "replay": 3439,
+        "release": 1239.7
+      }
+    },
+    {
+      "run": 196,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 194,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677.8,
+        "replay": 628.4,
+        "release": 1039.7
+      }
+    },
+    {
+      "run": 195,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-101, found 1",
+      "branch": 195,
+      "observation": 94,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "recorded",
+        "failedChecks": [
+          "orders",
+          "available",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-101",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 980,
+        "replay": 782.1,
+        "release": 1072.6
+      }
+    },
+    {
+      "run": 191,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 196,
+      "observation": 92,
+      "rehearsal": {
+        "repair": "lock-on-read",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3396.5,
+        "replay": 2887.3,
+        "release": 475.6
+      }
+    },
+    {
+      "run": 198,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 197,
+      "observation": 87,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 842.5,
+        "replay": 698.3,
+        "release": 219.2
+      }
+    },
+    {
+      "run": 197,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 198,
+      "observation": 95,
+      "rehearsal": {
+        "repair": "repeatable-read",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3208.3,
+        "replay": 2962.3,
+        "release": 469
+      }
+    },
+    {
+      "run": 199,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-131, found 1",
+      "branch": 199,
+      "observation": 96,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-order",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-131",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3305.6,
+        "replay": 2990.1,
+        "release": 654.8
+      }
+    },
+    {
+      "run": 200,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "other-failure",
+      "reason": "orders-are-whole of O-131, found 1",
+      "branch": 200,
+      "observation": 96,
+      "rehearsal": {
+        "repair": "send-what-is-left",
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-order",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "orders-are-whole",
+          "subject": "O-131",
+          "found": 1
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3228.1,
+        "replay": 2561.9,
+        "release": 379.6
+      }
+    }
+  ],
+  "outcome": "diagnosed",
+  "problems": []
+}

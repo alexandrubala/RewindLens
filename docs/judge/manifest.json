@@ -1,0 +1,29 @@
+{
+  "schema": "rewind.judge-pack/1",
+  "files": [
+    {
+      "file": "orders-1.json",
+      "incident": "orders",
+      "runId": "20261227T214221Z-f4881733",
+      "bytes": 121496,
+      "sha256": "20ae0c576ee1365426e47a441995e00202dad16c0f23ca17859738a10b7ebbbf",
+      "privateReportDigest": "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43"
+    },
+    {
+      "file": "orders-2.json",
+      "incident": "orders",
+      "runId": "20261227T214553Z-c289b856",
+      "bytes": 121493,
+      "sha256": "44db32c3d8a3eaed69a72a4493bbe5889bae2b01c0a009f9ecb842ce3ba3c0ca",
+      "privateReportDigest": "90380dbdf38732e39b68f6d2bae66bcde3934ea75f41adc65065e142b9cbbd43"
+    },
+    {
+      "file": "holds.json",
+      "incident": "holds",
+      "runId": "20261227T214922Z-d3719b25",
+      "bytes": 104426,
+      "sha256": "67f2701f057838bd830e7ea9bb27ed28063012ea3a13ecf3c4012f233e63579c",
+      "privateReportDigest": "97ca416d409312975219198404d33da5383550b2899401d049818d00b9154d84"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Held to their bytes by docs/judge/manifest.json, so no checkout may write them with other line ends.
+docs/judge/* -text

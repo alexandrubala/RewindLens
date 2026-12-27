@@ -1,0 +1,5554 @@
+{
+  "schema": "rewind.public-diagnosis/1",
+  "notice": "Written out of a private report field by field. The machines, processes, connections and the cluster it names are left out. It is no signed proof: the digest is that of the private report",
+  "source": {
+    "runId": "20261227T214922Z-d3719b25",
+    "startedAt": "2026-12-27T21:49:22.413Z",
+    "durationMs": 199851,
+    "digest": "97ca416d409312975219198404d33da5383550b2899401d049818d00b9154d84"
+  },
+  "provider": {
+    "label": "Virtax cluster",
+    "live": true,
+    "capturesMemory": true
+  },
+  "smokeTest": "20261227T213511Z-73c479ed",
+  "forks": "memory",
+  "incident": {
+    "id": "holds",
+    "title": "Synthetic shop on PostgreSQL: the last lamp is held for an order whose card is being checked",
+    "synthetic": true,
+    "appSha256": "8e9ca4413833729750794b7ee338387fba75213e55018c633162cf17b015b7a6",
+    "oracleSha256": "8dd89a448b65c8716ebe2e0d17e545314940e243f47aebd28cc192bcd6241949",
+    "guestSha256": "83168b44fdfa1256655f1b8d5c604391e507d780934f452ddd12e3bd2274e318",
+    "adapter": "http-postgres:holds"
+  },
+  "trace": {
+    "schema": "rewind.trace/1",
+    "incident": "holds",
+    "title": "There is one lamp, and two customers have paid for it",
+    "seed": 1,
+    "failure": {
+      "invariant": "no-oversell",
+      "subject": "LAMP",
+      "found": 2
+    },
+    "events": [
+      {
+        "id": "h01",
+        "action": "health.checked",
+        "deps": [],
+        "args": {}
+      },
+      {
+        "id": "h02",
+        "action": "checkout.submitted",
+        "deps": [],
+        "args": {
+          "order": "H-202",
+          "sku": "DESK",
+          "quantity": 2
+        }
+      },
+      {
+        "id": "h03",
+        "action": "checkout.submitted",
+        "deps": [],
+        "args": {
+          "order": "H-203",
+          "sku": "LAMP",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "h04",
+        "action": "card.approved",
+        "deps": [
+          "h02"
+        ],
+        "args": {
+          "order": "H-202"
+        }
+      },
+      {
+        "id": "h05",
+        "action": "card.approved",
+        "deps": [],
+        "args": {
+          "order": "H-201"
+        }
+      },
+      {
+        "id": "h06",
+        "action": "stock.delivered",
+        "deps": [],
+        "args": {
+          "sku": "SHELF",
+          "units": 3
+        }
+      },
+      {
+        "id": "h07",
+        "action": "checkout.submitted",
+        "deps": [],
+        "args": {
+          "order": "H-204",
+          "sku": "LAMP",
+          "quantity": 1
+        }
+      },
+      {
+        "id": "h08",
+        "action": "order.settles",
+        "deps": [
+          "h04"
+        ],
+        "args": {
+          "order": "H-202"
+        }
+      },
+      {
+        "id": "h09",
+        "action": "catalog.viewed",
+        "deps": [],
+        "args": {}
+      },
+      {
+        "id": "h10",
+        "action": "order.settles",
+        "deps": [
+          "h05"
+        ],
+        "args": {
+          "order": "H-201"
+        }
+      },
+      {
+        "id": "h11",
+        "action": "card.approved",
+        "deps": [
+          "h07"
+        ],
+        "args": {
+          "order": "H-204"
+        }
+      },
+      {
+        "id": "h12",
+        "action": "price.changed",
+        "deps": [],
+        "args": {
+          "sku": "LAMP",
+          "price": 5900
+        }
+      },
+      {
+        "id": "h13",
+        "action": "order.settles",
+        "deps": [
+          "h11"
+        ],
+        "args": {
+          "order": "H-204"
+        }
+      },
+      {
+        "id": "h14",
+        "action": "checkout.submitted",
+        "deps": [],
+        "args": {
+          "order": "H-205",
+          "sku": "LAMP",
+          "quantity": 1
+        }
+      }
+    ]
+  },
+  "captured": {
+    "suspended": [
+      "checkout H-201"
+    ],
+    "checks": [
+      {
+        "id": "request-under-way",
+        "pass": true
+      },
+      {
+        "id": "card-is-being-checked",
+        "pass": true
+      },
+      {
+        "id": "the-last-one-is-held",
+        "pass": true
+      },
+      {
+        "id": "no-transaction-is-open",
+        "pass": true
+      },
+      {
+        "id": "on-hand",
+        "pass": true
+      },
+      {
+        "id": "invariants",
+        "pass": true
+      }
+    ],
+    "continuity": [
+      "application.process",
+      "application.started",
+      "postgres.process",
+      "postgres.started",
+      "postgres.system",
+      "shop-1.backend",
+      "shop-1.connected",
+      "shop-1.last-statement-began",
+      "shop-1.transaction",
+      "shop-1.transaction-began",
+      "shop-1.transaction-id",
+      "shop-2.backend",
+      "shop-2.connected",
+      "shop-2.last-statement-began",
+      "shop-2.transaction",
+      "shop-2.transaction-began",
+      "shop-2.transaction-id"
+    ]
+  },
+  "settings": {
+    "confirmRuns": 2,
+    "maxRuns": 800,
+    "maxMs": 3600000,
+    "exact": true,
+    "confidence": "strict"
+  },
+  "search": {
+    "confirmed": true,
+    "fullTrace": "reproduces",
+    "problem": null,
+    "stopped": null,
+    "witness": [
+      "h05",
+      "h07",
+      "h11"
+    ],
+    "reductions": [
+      {
+        "by": "subset",
+        "from": 14,
+        "to": [
+          "h02",
+          "h04",
+          "h05",
+          "h07",
+          "h08",
+          "h09",
+          "h10",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ]
+      },
+      {
+        "by": "subset",
+        "from": 11,
+        "to": [
+          "h05",
+          "h07",
+          "h09",
+          "h10",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 8,
+        "to": [
+          "h05",
+          "h07",
+          "h11",
+          "h12",
+          "h13",
+          "h14"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 6,
+        "to": [
+          "h05",
+          "h07",
+          "h11",
+          "h12"
+        ]
+      },
+      {
+        "by": "complement",
+        "from": 4,
+        "to": [
+          "h05",
+          "h07",
+          "h11"
+        ]
+      }
+    ],
+    "oneMinimal": {
+      "proven": true,
+      "missing": [],
+      "deletions": [
+        {
+          "event": "h05",
+          "removed": [
+            "h05"
+          ],
+          "kept": [
+            "h07",
+            "h11"
+          ],
+          "verdict": "invalid",
+          "runs": 2,
+          "reason": "h11 cannot happen: nothing was waiting at order:H-204:card"
+        },
+        {
+          "event": "h07",
+          "removed": [
+            "h07",
+            "h11"
+          ],
+          "kept": [
+            "h05"
+          ],
+          "verdict": "clean",
+          "runs": 2,
+          "reason": null
+        },
+        {
+          "event": "h11",
+          "removed": [
+            "h11"
+          ],
+          "kept": [
+            "h05",
+            "h07"
+          ],
+          "verdict": "clean",
+          "runs": 2,
+          "reason": null
+        }
+      ]
+    },
+    "exact": {
+      "exhaustedThrough": 2,
+      "evaluated": 49,
+      "inadmissible": 57,
+      "unresolved": [],
+      "globalMinimum": true,
+      "lengths": [
+        {
+          "events": 0,
+          "admissible": 1,
+          "ruledOut": 1
+        },
+        {
+          "events": 1,
+          "admissible": 9,
+          "ruledOut": 9
+        },
+        {
+          "events": 2,
+          "admissible": 39,
+          "ruledOut": 39
+        }
+      ],
+      "missing": []
+    }
+  },
+  "claim": "global-minimum",
+  "timeline": [
+    {
+      "id": "h05",
+      "action": "card.approved",
+      "applied": true,
+      "why": null,
+      "resumed": [
+        "checkout H-201"
+      ],
+      "notes": [
+        "checkout H-201 waits at order:H-201:paid, having read {\"order\":\"H-201\",\"status\":\"paid\"}"
+      ]
+    },
+    {
+      "id": "h07",
+      "action": "checkout.submitted",
+      "applied": true,
+      "why": null,
+      "resumed": [],
+      "notes": [
+        "checkout H-204 waits at order:H-204:card, having read {\"order\":\"H-204\",\"status\":\"pending\"}"
+      ]
+    },
+    {
+      "id": "h11",
+      "action": "card.approved",
+      "applied": true,
+      "why": null,
+      "resumed": [
+        "checkout H-204"
+      ],
+      "notes": [
+        "checkout H-204 waits at order:H-204:paid, having read {\"order\":\"H-204\",\"status\":\"paid\"}"
+      ]
+    }
+  ],
+  "freshStart": {
+    "strict": {
+      "verdict": "invalid",
+      "reason": "h05 cannot happen: nothing was waiting at order:H-201:card",
+      "runs": 2
+    },
+    "lenient": {
+      "verdict": "clean",
+      "reason": null,
+      "skipped": [
+        "h05"
+      ],
+      "runs": 2
+    },
+    "recorded": {
+      "verdict": "clean",
+      "reason": null,
+      "skipped": [
+        "h05",
+        "h10",
+        "h11",
+        "h13"
+      ],
+      "runs": 2
+    }
+  },
+  "unrepaired": {
+    "sound": true,
+    "witness": {
+      "pass": false,
+      "reproduces": true,
+      "failedChecks": [
+        "invariants"
+      ],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    },
+    "ordinary": {
+      "pass": true,
+      "reproduces": false,
+      "failedChecks": [],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    },
+    "cleanRoom": {
+      "pass": false,
+      "reproduces": true,
+      "failedChecks": [
+        "one-paid",
+        "invariants"
+      ],
+      "skipped": [],
+      "gaveAnAnswer": true,
+      "runs": 2
+    }
+  },
+  "interventions": [
+    {
+      "id": "settle-with-the-payment",
+      "title": "Take the units off the stock in the transaction that marks the order as paid",
+      "hypothesis": "The units are counted by nobody between two transactions. With one there is no between.",
+      "provenance": "fixture",
+      "verdict": "fixes",
+      "witness": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "count-paid-holds",
+      "title": "Count the holds of paid orders as well, until their units are off the stock",
+      "hypothesis": "A hold ends when its units leave the stock, and not when the customer pays.",
+      "provenance": "fixture",
+      "verdict": "fixes",
+      "witness": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "wait-a-little",
+      "title": "Wait 50 milliseconds before looking at the stock",
+      "hypothesis": "The gap lasts some thirty milliseconds. Whoever looks a little later looks when it is over.",
+      "provenance": "fixture",
+      "verdict": "does-not-fix",
+      "witness": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "one-paid",
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "take-at-checkout",
+      "title": "Take the units off the stock at the checkout, and hold nothing",
+      "hypothesis": "Without holds there is none that somebody could forget to count.",
+      "provenance": "fixture",
+      "verdict": "does-not-fix",
+      "witness": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "h11",
+          "h13"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    },
+    {
+      "id": "count-every-hold",
+      "title": "Count every hold there is, whatever became of its order",
+      "hypothesis": "The status of the order is what goes wrong, so it is better not to look at it at all.",
+      "provenance": "fixture",
+      "verdict": "regression",
+      "witness": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "recorded": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "ordinary": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "s7",
+          "s8"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      },
+      "cleanRoom": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ],
+        "gaveAnAnswer": true,
+        "runs": 2
+      }
+    }
+  ],
+  "isolation": {
+    "sourceUnchanged": true,
+    "bystanderUnchanged": true
+  },
+  "branches": {
+    "replays": 170,
+    "mostAtOnce": 4,
+    "machines": 170,
+    "disks": 170,
+    "startedAsCaptured": 152,
+    "inTheSourcesProcess": 152,
+    "continuity": {
+      "marks": 17,
+      "forks": 152,
+      "same": 152
+    },
+    "removed": 517,
+    "left": 0
+  },
+  "replays": [
+    {
+      "run": 1,
+      "purpose": "baseline",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 1,
+      "observation": 1,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 465.2,
+        "replay": 557.1,
+        "release": 266.7
+      }
+    },
+    {
+      "run": 2,
+      "purpose": "baseline",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 2,
+      "observation": 1,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 512.2,
+        "replay": 275.2,
+        "release": 250.5
+      }
+    },
+    {
+      "run": 3,
+      "purpose": "confirm",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 3,
+      "observation": 2,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 515.6,
+        "replay": 665.6,
+        "release": 253.8
+      }
+    },
+    {
+      "run": 4,
+      "purpose": "confirm",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 4,
+      "observation": 2,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 803.1,
+        "replay": 635.4,
+        "release": 218.4
+      }
+    },
+    {
+      "run": 5,
+      "purpose": "reduce",
+      "removed": [
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 5,
+      "observation": 3,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 573.3,
+        "replay": 798,
+        "release": 234.7
+      }
+    },
+    {
+      "run": 6,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h03",
+        "h06"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 6,
+      "observation": 4,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 534.7,
+        "replay": 914.4,
+        "release": 284.7
+      }
+    },
+    {
+      "run": 7,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h03",
+        "h06",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 7,
+      "observation": 5,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 803.5,
+        "replay": 445.6,
+        "release": 218.1
+      }
+    },
+    {
+      "run": 8,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 8,
+      "observation": 6,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 772.3,
+        "replay": 514.9,
+        "release": 344.1
+      }
+    },
+    {
+      "run": 10,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10"
+      ],
+      "verdict": "invalid",
+      "reason": "h11 cannot happen: nothing was waiting at order:H-204:card",
+      "branch": 9,
+      "observation": 7,
+      "broken": null,
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 560.2,
+        "replay": 332.9,
+        "release": 276.7
+      }
+    },
+    {
+      "run": 9,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 10,
+      "observation": 8,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 590.6,
+        "replay": 421.5,
+        "release": 323.8
+      }
+    },
+    {
+      "run": 11,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 11,
+      "observation": 9,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 726.8,
+        "replay": 336.4,
+        "release": 235.8
+      }
+    },
+    {
+      "run": 15,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12"
+      ],
+      "verdict": "invalid",
+      "reason": "h11 cannot happen: nothing was waiting at order:H-204:card",
+      "branch": 12,
+      "observation": 7,
+      "broken": null,
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 768.6,
+        "replay": 340.7,
+        "release": 340.4
+      }
+    },
+    {
+      "run": 13,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 13,
+      "observation": 10,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 792,
+        "replay": 390.7,
+        "release": 453.9
+      }
+    },
+    {
+      "run": 14,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h13",
+        "h14"
+      ],
+      "verdict": "invalid",
+      "reason": "h11 cannot happen: nothing was waiting at order:H-204:card",
+      "branch": 14,
+      "observation": 7,
+      "broken": null,
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 861.5,
+        "replay": 368,
+        "release": 410.4
+      }
+    },
+    {
+      "run": 12,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 15,
+      "observation": 11,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 875.8,
+        "replay": 417.7,
+        "release": 376.6
+      }
+    },
+    {
+      "run": 16,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 16,
+      "observation": 12,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 690.6,
+        "replay": 388.1,
+        "release": 390
+      }
+    },
+    {
+      "run": 18,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 17,
+      "observation": 13,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 651.4,
+        "replay": 467.7,
+        "release": 366.9
+      }
+    },
+    {
+      "run": 17,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 18,
+      "observation": 14,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 698.2,
+        "replay": 598.5,
+        "release": 305.2
+      }
+    },
+    {
+      "run": 19,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h13",
+        "h14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 19,
+      "observation": 15,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 828,
+        "replay": 616.5,
+        "release": 277.1
+      }
+    },
+    {
+      "run": 20,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 20,
+      "observation": 16,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 608.6,
+        "replay": 375.9,
+        "release": 1033.1
+      }
+    },
+    {
+      "run": 21,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h13",
+        "h14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 21,
+      "observation": 17,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 597.4,
+        "replay": 415.7,
+        "release": 1007.1
+      }
+    },
+    {
+      "run": 22,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 22,
+      "observation": 18,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 547.6,
+        "replay": 310,
+        "release": 219.2
+      }
+    },
+    {
+      "run": 25,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "invalid",
+      "reason": "h11 cannot happen: nothing was waiting at order:H-204:card",
+      "branch": 23,
+      "observation": 7,
+      "broken": null,
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 610.6,
+        "replay": 372.3,
+        "release": 281.8
+      }
+    },
+    {
+      "run": 24,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 24,
+      "observation": 19,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 632.4,
+        "replay": 347.8,
+        "release": 360
+      }
+    },
+    {
+      "run": 23,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 25,
+      "observation": 20,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 695.8,
+        "replay": 357.1,
+        "release": 365
+      }
+    },
+    {
+      "run": 28,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 26,
+      "observation": 21,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 632.1,
+        "replay": 415.9,
+        "release": 371.8
+      }
+    },
+    {
+      "run": 26,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 27,
+      "observation": 22,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 698.6,
+        "replay": 357.1,
+        "release": 390.4
+      }
+    },
+    {
+      "run": 27,
+      "purpose": "reduce",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 28,
+      "observation": 23,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 683.8,
+        "replay": 399.9,
+        "release": 417.2
+      }
+    },
+    {
+      "run": 29,
+      "purpose": "recheck",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 29,
+      "observation": 21,
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 493.6,
+        "replay": 356.3,
+        "release": 207.7
+      }
+    },
+    {
+      "run": 30,
+      "purpose": "recheck",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "invalid",
+      "reason": "h11 cannot happen: nothing was waiting at order:H-204:card",
+      "branch": 30,
+      "observation": 7,
+      "broken": null,
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 993.1,
+        "replay": 485.1,
+        "release": 304.8
+      }
+    },
+    {
+      "run": 32,
+      "purpose": "recheck",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 31,
+      "observation": 11,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 968.4,
+        "replay": 536.7,
+        "release": 348.5
+      }
+    },
+    {
+      "run": 31,
+      "purpose": "recheck",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 32,
+      "observation": 20,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 997.1,
+        "replay": 504.7,
+        "release": 418.2
+      }
+    },
+    {
+      "run": 33,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 33,
+      "observation": 24,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 640.7,
+        "replay": 325.3,
+        "release": 275.8
+      }
+    },
+    {
+      "run": 35,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 34,
+      "observation": 25,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 650.2,
+        "replay": 354.5,
+        "release": 404.5
+      }
+    },
+    {
+      "run": 34,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 35,
+      "observation": 26,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 690.4,
+        "replay": 386.1,
+        "release": 444.1
+      }
+    },
+    {
+      "run": 36,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 36,
+      "observation": 24,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 676.3,
+        "replay": 357.7,
+        "release": 239.2
+      }
+    },
+    {
+      "run": 37,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 37,
+      "observation": 25,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 589.7,
+        "replay": 407.6,
+        "release": 372.8
+      }
+    },
+    {
+      "run": 38,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 38,
+      "observation": 26,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 567.7,
+        "replay": 435.2,
+        "release": 292.5
+      }
+    },
+    {
+      "run": 40,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 39,
+      "observation": 19,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 645.5,
+        "replay": 359,
+        "release": 286.1
+      }
+    },
+    {
+      "run": 41,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 40,
+      "observation": 27,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 828.7,
+        "replay": 355.3,
+        "release": 378.4
+      }
+    },
+    {
+      "run": 39,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 41,
+      "observation": 28,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 825.5,
+        "replay": 412.9,
+        "release": 467
+      }
+    },
+    {
+      "run": 42,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 42,
+      "observation": 18,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 880.7,
+        "replay": 393.3,
+        "release": 471.4
+      }
+    },
+    {
+      "run": 43,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 43,
+      "observation": 27,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 627.3,
+        "replay": 314.9,
+        "release": 250.5
+      }
+    },
+    {
+      "run": 44,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 44,
+      "observation": 28,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 551.8,
+        "replay": 341.2,
+        "release": 287.2
+      }
+    },
+    {
+      "run": 45,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 45,
+      "observation": 29,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 638,
+        "replay": 321.2,
+        "release": 215.7
+      }
+    },
+    {
+      "run": 46,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 46,
+      "observation": 29,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 779.6,
+        "replay": 316.6,
+        "release": 159.9
+      }
+    },
+    {
+      "run": 48,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 47,
+      "observation": 30,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 686.6,
+        "replay": 364.7,
+        "release": 295.4
+      }
+    },
+    {
+      "run": 47,
+      "purpose": "exact",
+      "removed": [
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 48,
+      "observation": 31,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 740.2,
+        "replay": 375.4,
+        "release": 338.4
+      }
+    },
+    {
+      "run": 49,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 49,
+      "observation": 32,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 779.4,
+        "replay": 371.4,
+        "release": 360.2
+      }
+    },
+    {
+      "run": 50,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 50,
+      "observation": 33,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 797.5,
+        "replay": 379.7,
+        "release": 397.7
+      }
+    },
+    {
+      "run": 51,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 51,
+      "observation": 30,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 650.7,
+        "replay": 357.5,
+        "release": 304.3
+      }
+    },
+    {
+      "run": 52,
+      "purpose": "exact",
+      "removed": [
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 52,
+      "observation": 31,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 644.8,
+        "replay": 397.4,
+        "release": 358.6
+      }
+    },
+    {
+      "run": 53,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 53,
+      "observation": 32,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 624,
+        "replay": 375,
+        "release": 435.4
+      }
+    },
+    {
+      "run": 54,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 54,
+      "observation": 33,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 632.1,
+        "replay": 436.4,
+        "release": 359.6
+      }
+    },
+    {
+      "run": 55,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 55,
+      "observation": 34,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 706.7,
+        "replay": 371.4,
+        "release": 306.7
+      }
+    },
+    {
+      "run": 58,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 56,
+      "observation": 35,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 693.9,
+        "replay": 412.6,
+        "release": 396.8
+      }
+    },
+    {
+      "run": 56,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 57,
+      "observation": 36,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 840,
+        "replay": 370.3,
+        "release": 376.7
+      }
+    },
+    {
+      "run": 57,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 58,
+      "observation": 37,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 774.7,
+        "replay": 396.6,
+        "release": 431.5
+      }
+    },
+    {
+      "run": 59,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 59,
+      "observation": 34,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 679.2,
+        "replay": 367.3,
+        "release": 279.7
+      }
+    },
+    {
+      "run": 60,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 60,
+      "observation": 35,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 659.1,
+        "replay": 392,
+        "release": 340.5
+      }
+    },
+    {
+      "run": 61,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 61,
+      "observation": 36,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 592.4,
+        "replay": 372.7,
+        "release": 345.5
+      }
+    },
+    {
+      "run": 62,
+      "purpose": "exact",
+      "removed": [
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 62,
+      "observation": 37,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 614.7,
+        "replay": 382,
+        "release": 386.7
+      }
+    },
+    {
+      "run": 66,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 63,
+      "observation": 38,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 707.9,
+        "replay": 406.7,
+        "release": 262
+      }
+    },
+    {
+      "run": 64,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 64,
+      "observation": 39,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 771.7,
+        "replay": 393.7,
+        "release": 390.1
+      }
+    },
+    {
+      "run": 63,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 65,
+      "observation": 40,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 779.6,
+        "replay": 414.9,
+        "release": 384.4
+      }
+    },
+    {
+      "run": 65,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 66,
+      "observation": 41,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 809.7,
+        "replay": 423.7,
+        "release": 380.8
+      }
+    },
+    {
+      "run": 67,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 67,
+      "observation": 38,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 787.1,
+        "replay": 437.2,
+        "release": 240.2
+      }
+    },
+    {
+      "run": 68,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 68,
+      "observation": 39,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 748.5,
+        "replay": 373.9,
+        "release": 443.2
+      }
+    },
+    {
+      "run": 70,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 69,
+      "observation": 41,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 660.3,
+        "replay": 427.3,
+        "release": 496.9
+      }
+    },
+    {
+      "run": 69,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 70,
+      "observation": 40,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 712.1,
+        "replay": 416.2,
+        "release": 503.2
+      }
+    },
+    {
+      "run": 71,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 71,
+      "observation": 42,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 643.7,
+        "replay": 374.6,
+        "release": 354.1
+      }
+    },
+    {
+      "run": 73,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 72,
+      "observation": 43,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 665.5,
+        "replay": 394.6,
+        "release": 397.9
+      }
+    },
+    {
+      "run": 72,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 73,
+      "observation": 44,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 728.9,
+        "replay": 382.4,
+        "release": 427.5
+      }
+    },
+    {
+      "run": 74,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 74,
+      "observation": 45,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 717.7,
+        "replay": 412.2,
+        "release": 495.6
+      }
+    },
+    {
+      "run": 75,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 75,
+      "observation": 42,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 674.7,
+        "replay": 387.4,
+        "release": 236.5
+      }
+    },
+    {
+      "run": 76,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 76,
+      "observation": 43,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 649,
+        "replay": 382.3,
+        "release": 262
+      }
+    },
+    {
+      "run": 77,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 77,
+      "observation": 44,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 651.2,
+        "replay": 424.5,
+        "release": 252
+      }
+    },
+    {
+      "run": 78,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 78,
+      "observation": 45,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 612.4,
+        "replay": 423.1,
+        "release": 295.8
+      }
+    },
+    {
+      "run": 82,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 79,
+      "observation": 46,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 658.8,
+        "replay": 394.3,
+        "release": 290.9
+      }
+    },
+    {
+      "run": 79,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 80,
+      "observation": 47,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 708.4,
+        "replay": 376.1,
+        "release": 423.9
+      }
+    },
+    {
+      "run": 81,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 81,
+      "observation": 48,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 690.1,
+        "replay": 391.8,
+        "release": 439.1
+      }
+    },
+    {
+      "run": 80,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 82,
+      "observation": 49,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 766.6,
+        "replay": 393.2,
+        "release": 431.1
+      }
+    },
+    {
+      "run": 83,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 83,
+      "observation": 46,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 648.7,
+        "replay": 371.8,
+        "release": 279.9
+      }
+    },
+    {
+      "run": 84,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 84,
+      "observation": 47,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 661,
+        "replay": 432.1,
+        "release": 376
+      }
+    },
+    {
+      "run": 86,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 85,
+      "observation": 49,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 590.2,
+        "replay": 432.3,
+        "release": 470.9
+      }
+    },
+    {
+      "run": 85,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 86,
+      "observation": 48,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 673.6,
+        "replay": 428.4,
+        "release": 464.3
+      }
+    },
+    {
+      "run": 89,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 87,
+      "observation": 50,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 550.8,
+        "replay": 380,
+        "release": 274.7
+      }
+    },
+    {
+      "run": 87,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 88,
+      "observation": 51,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 569.7,
+        "replay": 378.2,
+        "release": 385
+      }
+    },
+    {
+      "run": 88,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 89,
+      "observation": 52,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 635.6,
+        "replay": 380.6,
+        "release": 386.6
+      }
+    },
+    {
+      "run": 90,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 90,
+      "observation": 50,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 609,
+        "replay": 444.5,
+        "release": 244.8
+      }
+    },
+    {
+      "run": 91,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 91,
+      "observation": 51,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 615.7,
+        "replay": 392.1,
+        "release": 221.1
+      }
+    },
+    {
+      "run": 92,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 92,
+      "observation": 52,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 592.2,
+        "replay": 402.1,
+        "release": 315.6
+      }
+    },
+    {
+      "run": 95,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 93,
+      "observation": 22,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 699.1,
+        "replay": 343.7,
+        "release": 272.9
+      }
+    },
+    {
+      "run": 94,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 94,
+      "observation": 53,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 729.6,
+        "replay": 358.9,
+        "release": 408.4
+      }
+    },
+    {
+      "run": 93,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 95,
+      "observation": 54,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 685.5,
+        "replay": 379.3,
+        "release": 436.2
+      }
+    },
+    {
+      "run": 96,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 96,
+      "observation": 55,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 804.8,
+        "replay": 397.5,
+        "release": 419.4
+      }
+    },
+    {
+      "run": 97,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 97,
+      "observation": 53,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 624.4,
+        "replay": 342.2,
+        "release": 257.9
+      }
+    },
+    {
+      "run": 98,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 98,
+      "observation": 54,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 653,
+        "replay": 344.9,
+        "release": 375.1
+      }
+    },
+    {
+      "run": 99,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 99,
+      "observation": 55,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 539.5,
+        "replay": 357.2,
+        "release": 361.2
+      }
+    },
+    {
+      "run": 100,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 100,
+      "observation": 56,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 634.1,
+        "replay": 466.3,
+        "release": 1251.9
+      }
+    },
+    {
+      "run": 101,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 101,
+      "observation": 57,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 723.8,
+        "replay": 482.8,
+        "release": 1217.3
+      }
+    },
+    {
+      "run": 103,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 102,
+      "observation": 58,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 713.8,
+        "replay": 493.5,
+        "release": 1218.3
+      }
+    },
+    {
+      "run": 102,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 103,
+      "observation": 59,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1042.9,
+        "replay": 425.2,
+        "release": 1044.8
+      }
+    },
+    {
+      "run": 104,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 104,
+      "observation": 56,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 649.3,
+        "replay": 402.3,
+        "release": 222.8
+      }
+    },
+    {
+      "run": 105,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 105,
+      "observation": 57,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 657.2,
+        "replay": 404.9,
+        "release": 303.6
+      }
+    },
+    {
+      "run": 106,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 106,
+      "observation": 58,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 677,
+        "replay": 425.4,
+        "release": 394.8
+      }
+    },
+    {
+      "run": 107,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 107,
+      "observation": 59,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 645.5,
+        "replay": 452.7,
+        "release": 393.8
+      }
+    },
+    {
+      "run": 110,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 108,
+      "observation": 60,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 582,
+        "replay": 368.8,
+        "release": 370.9
+      }
+    },
+    {
+      "run": 109,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 109,
+      "observation": 61,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 577.4,
+        "replay": 371.1,
+        "release": 407.4
+      }
+    },
+    {
+      "run": 108,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 110,
+      "observation": 62,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 639.5,
+        "replay": 372.1,
+        "release": 451
+      }
+    },
+    {
+      "run": 111,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 111,
+      "observation": 60,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 828.6,
+        "replay": 385,
+        "release": 269.4
+      }
+    },
+    {
+      "run": 112,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 112,
+      "observation": 61,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 828.2,
+        "replay": 350.7,
+        "release": 416
+      }
+    },
+    {
+      "run": 113,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 113,
+      "observation": 62,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 757.6,
+        "replay": 355.6,
+        "release": 431.5
+      }
+    },
+    {
+      "run": 114,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 114,
+      "observation": 63,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1061.4,
+        "replay": 498,
+        "release": 277.7
+      }
+    },
+    {
+      "run": 116,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h09",
+        "h10",
+        "h11",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 115,
+      "observation": 9,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1064.3,
+        "replay": 521.1,
+        "release": 343.8
+      }
+    },
+    {
+      "run": 115,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 116,
+      "observation": 64,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 1137.8,
+        "replay": 511.2,
+        "release": 290.7
+      }
+    },
+    {
+      "run": 117,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 117,
+      "observation": 63,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 582,
+        "replay": 346.4,
+        "release": 209.1
+      }
+    },
+    {
+      "run": 118,
+      "purpose": "exact",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h05",
+        "h06",
+        "h07",
+        "h08",
+        "h10",
+        "h11",
+        "h12",
+        "h13"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 118,
+      "observation": 64,
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 562.1,
+        "replay": 348,
+        "release": 301.9
+      }
+    },
+    {
+      "run": 119,
+      "purpose": "reset",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "invalid",
+      "reason": "h05 cannot happen: nothing was waiting at order:H-201:card",
+      "branch": 119,
+      "observation": 65,
+      "rehearsal": {
+        "repair": null,
+        "test": "strict",
+        "failedChecks": null,
+        "skipped": [
+          "h05"
+        ]
+      },
+      "broken": null,
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3332.6,
+        "replay": 2965.2,
+        "release": 420.4
+      }
+    },
+    {
+      "run": 120,
+      "purpose": "reset",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 120,
+      "observation": 66,
+      "rehearsal": {
+        "repair": null,
+        "test": "lenient",
+        "failedChecks": null,
+        "skipped": [
+          "h05"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3405.8,
+        "replay": 3028.6,
+        "release": 701.4
+      }
+    },
+    {
+      "run": 121,
+      "purpose": "reset",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 121,
+      "observation": 67,
+      "rehearsal": {
+        "repair": null,
+        "test": "recorded",
+        "failedChecks": null,
+        "skipped": [
+          "h05",
+          "h10",
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3402,
+        "replay": 3372.7,
+        "release": 925.4
+      }
+    },
+    {
+      "run": 122,
+      "purpose": "reset",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "invalid",
+      "reason": "h05 cannot happen: nothing was waiting at order:H-201:card",
+      "branch": 122,
+      "observation": 65,
+      "rehearsal": {
+        "repair": null,
+        "test": "strict",
+        "failedChecks": null,
+        "skipped": [
+          "h05"
+        ]
+      },
+      "broken": null,
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3547.2,
+        "replay": 2752.6,
+        "release": 486.9
+      }
+    },
+    {
+      "run": 123,
+      "purpose": "reset",
+      "removed": [
+        "h01",
+        "h02",
+        "h03",
+        "h04",
+        "h06",
+        "h08",
+        "h09",
+        "h10",
+        "h12",
+        "h13",
+        "h14"
+      ],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 123,
+      "observation": 66,
+      "rehearsal": {
+        "repair": null,
+        "test": "lenient",
+        "failedChecks": null,
+        "skipped": [
+          "h05"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3221.9,
+        "replay": 2981.2,
+        "release": 664.2
+      }
+    },
+    {
+      "run": 124,
+      "purpose": "reset",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 124,
+      "observation": 67,
+      "rehearsal": {
+        "repair": null,
+        "test": "recorded",
+        "failedChecks": null,
+        "skipped": [
+          "h05",
+          "h10",
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3102.7,
+        "replay": 3250.7,
+        "release": 428.9
+      }
+    },
+    {
+      "run": 125,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 125,
+      "observation": 21,
+      "rehearsal": {
+        "repair": null,
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 691.9,
+        "replay": 397.2,
+        "release": 276.2
+      }
+    },
+    {
+      "run": 126,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 126,
+      "observation": 68,
+      "rehearsal": {
+        "repair": null,
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 746.3,
+        "replay": 954.7,
+        "release": 225.5
+      }
+    },
+    {
+      "run": 128,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 127,
+      "observation": 21,
+      "rehearsal": {
+        "repair": null,
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 510.6,
+        "replay": 499.5,
+        "release": 249.4
+      }
+    },
+    {
+      "run": 129,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 128,
+      "observation": 68,
+      "rehearsal": {
+        "repair": null,
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 657.3,
+        "replay": 817.5,
+        "release": 204
+      }
+    },
+    {
+      "run": 127,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 129,
+      "observation": 69,
+      "rehearsal": {
+        "repair": null,
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-paid",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3024.6,
+        "replay": 2693.6,
+        "release": 447
+      }
+    },
+    {
+      "run": 130,
+      "purpose": "control",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 130,
+      "observation": 69,
+      "rehearsal": {
+        "repair": null,
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-paid",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3295.3,
+        "replay": 2690.3,
+        "release": 415.6
+      }
+    },
+    {
+      "run": 131,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 131,
+      "observation": 70,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 785.2,
+        "replay": 400,
+        "release": 351
+      }
+    },
+    {
+      "run": 132,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 132,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 703.9,
+        "replay": 744.5,
+        "release": 342.9
+      }
+    },
+    {
+      "run": 133,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 133,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 689.3,
+        "replay": 970.5,
+        "release": 310.9
+      }
+    },
+    {
+      "run": 135,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 134,
+      "observation": 70,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 643.1,
+        "replay": 510.3,
+        "release": 302.6
+      }
+    },
+    {
+      "run": 136,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 135,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 717.9,
+        "replay": 787.7,
+        "release": 296.2
+      }
+    },
+    {
+      "run": 137,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 136,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 609.1,
+        "replay": 1017.3,
+        "release": 314.1
+      }
+    },
+    {
+      "run": 138,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 137,
+      "observation": 72,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 628.3,
+        "replay": 502.2,
+        "release": 294
+      }
+    },
+    {
+      "run": 139,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 138,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 653.3,
+        "replay": 724,
+        "release": 257.1
+      }
+    },
+    {
+      "run": 140,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 139,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 574.3,
+        "replay": 1022.6,
+        "release": 609.7
+      }
+    },
+    {
+      "run": 141,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 140,
+      "observation": 72,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 584.8,
+        "replay": 501.3,
+        "release": 658.4
+      }
+    },
+    {
+      "run": 142,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 141,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 542.5,
+        "replay": 753.2,
+        "release": 240.6
+      }
+    },
+    {
+      "run": 134,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 142,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3437,
+        "replay": 3411.8,
+        "release": 523.3
+      }
+    },
+    {
+      "run": 143,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 143,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 555.2,
+        "replay": 1034.6,
+        "release": 224.5
+      }
+    },
+    {
+      "run": 145,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 144,
+      "observation": 21,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 574.9,
+        "replay": 564.9,
+        "release": 290.4
+      }
+    },
+    {
+      "run": 148,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 145,
+      "observation": 21,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 585.2,
+        "replay": 566.3,
+        "release": 247.3
+      }
+    },
+    {
+      "run": 147,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 146,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "recorded",
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 714.4,
+        "replay": 1252,
+        "release": 257.3
+      }
+    },
+    {
+      "run": 149,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 147,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 675.4,
+        "replay": 1376.2,
+        "release": 497.2
+      }
+    },
+    {
+      "run": 150,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 148,
+      "observation": 2,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "recorded",
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 582,
+        "replay": 1043.3,
+        "release": 549
+      }
+    },
+    {
+      "run": 144,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 149,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3410.5,
+        "replay": 3193.8,
+        "release": 590.3
+      }
+    },
+    {
+      "run": 146,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 150,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "settle-with-the-payment",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3313.7,
+        "replay": 3468.5,
+        "release": 391.1
+      }
+    },
+    {
+      "run": 151,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 151,
+      "observation": 68,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 587.5,
+        "replay": 1581.9,
+        "release": 470.7
+      }
+    },
+    {
+      "run": 154,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 152,
+      "observation": 74,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 770,
+        "replay": 520.1,
+        "release": 249
+      }
+    },
+    {
+      "run": 155,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 153,
+      "observation": 75,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "recorded",
+        "failedChecks": [
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 752.4,
+        "replay": 957.6,
+        "release": 293.3
+      }
+    },
+    {
+      "run": 156,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 154,
+      "observation": 74,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "witness",
+        "failedChecks": [
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 551.8,
+        "replay": 452.3,
+        "release": 251.3
+      }
+    },
+    {
+      "run": 157,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 155,
+      "observation": 75,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "recorded",
+        "failedChecks": [
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 623.7,
+        "replay": 820.8,
+        "release": 462.1
+      }
+    },
+    {
+      "run": 158,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 156,
+      "observation": 76,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 564.7,
+        "replay": 1242.5,
+        "release": 343.4
+      }
+    },
+    {
+      "run": 152,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 157,
+      "observation": 69,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-paid",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3732.9,
+        "replay": 3814,
+        "release": 553.5
+      }
+    },
+    {
+      "run": 153,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 158,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "count-paid-holds",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3242.2,
+        "replay": 3451,
+        "release": 778.2
+      }
+    },
+    {
+      "run": 160,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 159,
+      "observation": 76,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "ordinary",
+        "failedChecks": [],
+        "skipped": []
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 612,
+        "replay": 1071.6,
+        "release": 308.8
+      }
+    },
+    {
+      "run": 162,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 160,
+      "observation": 72,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 632.8,
+        "replay": 454.3,
+        "release": 301.3
+      }
+    },
+    {
+      "run": 163,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 161,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 544.8,
+        "replay": 833.5,
+        "release": 230.1
+      }
+    },
+    {
+      "run": 164,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 162,
+      "observation": 72,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "witness",
+        "failedChecks": [],
+        "skipped": [
+          "h11"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 595.5,
+        "replay": 480,
+        "release": 296.9
+      }
+    },
+    {
+      "run": 165,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 163,
+      "observation": 71,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "recorded",
+        "failedChecks": [],
+        "skipped": [
+          "h11",
+          "h13"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 593.3,
+        "replay": 744.9,
+        "release": 387.1
+      }
+    },
+    {
+      "run": 166,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 164,
+      "observation": 77,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "ordinary",
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "s7",
+          "s8"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 571.5,
+        "replay": 966.2,
+        "release": 255.2
+      }
+    },
+    {
+      "run": 159,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 165,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3367.2,
+        "replay": 3581.6,
+        "release": 690.7
+      }
+    },
+    {
+      "run": 168,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 166,
+      "observation": 77,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "ordinary",
+        "failedChecks": [
+          "paid",
+          "on-hand",
+          "answers"
+        ],
+        "skipped": [
+          "s7",
+          "s8"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": true,
+      "ms": {
+        "fork": 629.5,
+        "replay": 916,
+        "release": 338.2
+      }
+    },
+    {
+      "run": 161,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "reproduces",
+      "reason": null,
+      "branch": 167,
+      "observation": 69,
+      "rehearsal": {
+        "repair": "wait-a-little",
+        "test": "cleanRoom",
+        "failedChecks": [
+          "one-paid",
+          "invariants"
+        ],
+        "skipped": []
+      },
+      "broken": [
+        {
+          "invariant": "no-oversell",
+          "subject": "LAMP",
+          "found": 2
+        }
+      ],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3330.7,
+        "replay": 3452.8,
+        "release": 431.7
+      }
+    },
+    {
+      "run": 167,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 168,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3161.7,
+        "replay": 2816.6,
+        "release": 384.8
+      }
+    },
+    {
+      "run": 169,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 169,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "take-at-checkout",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 2972.3,
+        "replay": 2787,
+        "release": 1580.8
+      }
+    },
+    {
+      "run": 170,
+      "purpose": "intervention",
+      "removed": [],
+      "verdict": "clean",
+      "reason": null,
+      "branch": 170,
+      "observation": 73,
+      "rehearsal": {
+        "repair": "count-every-hold",
+        "test": "cleanRoom",
+        "failedChecks": [],
+        "skipped": [
+          "s4",
+          "s6"
+        ]
+      },
+      "broken": [],
+      "startedAsCaptured": false,
+      "ms": {
+        "fork": 3600.2,
+        "replay": 2986.9,
+        "release": 495.1
+      }
+    }
+  ],
+  "outcome": "diagnosed",
+  "problems": []
+}

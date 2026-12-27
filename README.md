@@ -35,7 +35,8 @@ Three things are told apart everywhere here, and none of them stands in for anot
 | **MOCK** | What the command above starts. No machine at all | No |
 
 `node src/cli.ts verify .forklab/diagnoses/<run>` counts the claim again from the single replays, and diagnoses a second time. With `--budget 60` the same diagnosis ends as
-`INCONCLUSIVE`, since what was not shown is not claimed. **[guides/review.md](guides/review.md)** has all of this step by step, with what to expect and what you would have to take our word for.
+`INCONCLUSIVE`, since what was not shown is not claimed. `node docs/judge/recount.mjs` counts the three PostgreSQL runs of version 7 on Virtax again, from [every single replay of them](docs/judge/README.md),
+offline and in a second. It shows that the rows add up, and not who made them. **[guides/review.md](guides/review.md)** has all of this step by step, with what to expect and what you would have to take our word for.
 
 ## How it works
 

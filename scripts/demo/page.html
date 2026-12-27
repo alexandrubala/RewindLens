@@ -1450,6 +1450,7 @@ const DemoModel = (() => {
     ["Open the report it wrote. Put the folder it printed in place of <run>", "node src/cli.ts view .forklab/diagnoses/<run>"],
     ["Check the report: its digests, its claim from its own replays, and the whole diagnosis again", "node src/cli.ts verify .forklab/diagnoses/<run>"],
     ["See it decline to answer: with 60 replays it ends as inconclusive, with exit code 3", "node src/cli.ts diagnose --exact --budget 60 --parallel 4"],
+    ["Count every recorded replay of the vase and the held lamp again. Nothing is run", "node docs/judge/recount.mjs"],
     ["Try the console", "node src/cli.ts diagnose --incident inventory --parallel 4"],
     ["Try the PostgreSQL case in local containers. This one needs Docker", "npm run demo:postgres"],
     ["The held lamp, in the same way, once the image of the step before is there", "node src/cli.ts diagnose --incident holds --provider container --exact --parallel 4"],
