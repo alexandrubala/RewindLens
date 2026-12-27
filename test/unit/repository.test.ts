@@ -58,12 +58,12 @@ test("on GitHub everything is checked for every push, and nothing is published u
 
 test("the scripts are checked with the code, and the tests on PostgreSQL cannot be left out where they are required", () => {
   assert.deepEqual(JSON.parse(read("tsconfig.json")).include, ["src", "test", "scripts"]);
-  assert.match(manifest.scripts["test:postgres"], /^REWIND_POSTGRES=required /);
+  assert.match(manifest.scripts["test:postgres"], /^REWIND_POSTGRES=required node --test --test-concurrency=3 "test\/postgres\/\*\.test\.ts"$/);
   // Every test file is in one of the two that the workflow runs.
   const folders = readdirSync(join(ROOT, "test"), { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== "support").map(({ name }) => name).sort();
   assert.deepEqual(folders, ["browser", "integration", "postgres", "unit"]);
-  assert.equal(manifest.scripts["test:local"], `node --test "test/{unit,integration,browser}/*.test.ts"`);
-  assert.equal(manifest.scripts.test, `node --test "test/**/*.test.ts"`);
+  assert.equal(manifest.scripts["test:local"], `node --test --test-concurrency=3 "test/{unit,integration,browser}/*.test.ts"`);
+  assert.equal(manifest.scripts.test, `node --test --test-concurrency=3 "test/**/*.test.ts"`);
 });
 
 test("the image that is used unless another is given is the one the guest is built from, by its digest", async () => {

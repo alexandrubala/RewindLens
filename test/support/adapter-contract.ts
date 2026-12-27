@@ -21,6 +21,8 @@ export interface Contract {
 }
 
 const TIMEOUT_MS = 60_000;
+/** For a whole search, with every replay in a machine of its own. On a hosted runner that takes more than two minutes. */
+const WHOLE_MS = 600_000;
 
 export function keepsTheContract({ name, incident, trace, witness, impossible, verdicts, lab: open, skip = false }: Contract): void {
   const job = (events: readonly TraceEvent[], changes: Partial<Job> = {}) => ({ seed: trace.seed, events, patch: null, onInapplicable: "stop" as const, ...changes });
@@ -79,9 +81,9 @@ export function keepsTheContract({ name, incident, trace, witness, impossible, v
       await assert.rejects(replay(lab, other, job([], { patch: "this is ( no code" }), TIMEOUT_MS), /the replay in two ended with code 1/);
     });
 
-    test("a whole diagnosis comes to the declared witness, and judges the repairs", async (t) => {
+    test("a whole diagnosis comes to the declared witness, and judges the repairs", { timeout: WHOLE_MS + 60_000 }, async (t) => {
       const lab = labFor(t);
-      const { body } = await diagnose({ lab, incident, trace, emit: () => {}, concurrency: 4, maxRuns: 400, maxMs: 120_000, execTimeoutMs: TIMEOUT_MS, exact: false });
+      const { body } = await diagnose({ lab, incident, trace, emit: () => {}, concurrency: 4, maxRuns: 400, maxMs: WHOLE_MS, execTimeoutMs: TIMEOUT_MS, exact: false });
       assert.deepEqual(body.problems, []);
       assert.deepEqual([body.outcome, body.claim, body.search!.witness], ["diagnosed", "1-minimal", witness]);
       assert.ok(body.search!.oneMinimal.deletions.every(({ runs, verdict }) => runs === 2 && verdict !== "reproduces" && verdict !== "inconclusive"));

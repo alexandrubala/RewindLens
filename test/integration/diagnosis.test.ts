@@ -27,6 +27,13 @@ const traceOf = (id: string): Trace => readTrace(tracePath(id));
 /** A trace cut down to what a test is about, so that it takes a few replays. */
 const only = (trace: Trace, ...ids: string[]): Trace => ({ ...trace, events: trace.events.filter(({ id }) => ids.includes(id)) });
 
+/**
+ * For the tests that need every replay of a long search. They ask what it comes to and not how fast, and on a hosted runner
+ * the minute that the others get was not enough. It still ends by itself, before the test is given up.
+ */
+const LONG_MS = 300_000;
+const LONG = { timeout: LONG_MS + 60_000 };
+
 async function run(id: string, options: Partial<DiagnosisOptions> = {}) {
   const events: ForkLabEvent[] = [];
   const lab = options.lab ?? new MockLab();
@@ -47,8 +54,8 @@ async function run(id: string, options: Partial<DiagnosisOptions> = {}) {
 }
 
 describe("diagnosis on MOCK", { concurrency: 3 }, () => {
-  test("checkout: 13 events come down to the 3 that charge twice, and nothing shorter does", async () => {
-    const { body, evidence, report, events } = await run("checkout", { exact: true, concurrency: 4 });
+  test("checkout: 13 events come down to the 3 that charge twice, and nothing shorter does", LONG, async () => {
+    const { body, evidence, report, events } = await run("checkout", { exact: true, concurrency: 4, maxMs: LONG_MS });
     assert.deepEqual([body.outcome, body.claim, body.problems], ["diagnosed", "global-minimum", []]);
     assert.deepEqual(body.search!.witness, ["e03", "e06", "e09"]);
     assert.deepEqual(body.search!.oneMinimal.deletions.map(({ removed, verdict, runs }) => [removed.join("+"), verdict, runs]), [["e03", "invalid", 2], ["e06+e09", "clean", 2], ["e09", "clean", 2]]);
@@ -89,8 +96,8 @@ describe("diagnosis on MOCK", { concurrency: 3 }, () => {
     assert.equal(isIntact({ ...report, evidence: { ...evidence, remembered: -1 } }), false);
   });
 
-  test("inventory: the same engine finds a stale refresh, two buyers and one commit", async () => {
-    const { body, evidence } = await run("inventory", { concurrency: 4 });
+  test("inventory: the same engine finds a stale refresh, two buyers and one commit", LONG, async () => {
+    const { body, evidence } = await run("inventory", { concurrency: 4, maxMs: LONG_MS });
     assert.deepEqual([body.outcome, body.claim, body.search!.exact], ["diagnosed", "1-minimal", null]);
     assert.deepEqual(body.search!.witness!.slice(0, 3), ["i03", "i05", "i07"]);
     assert.equal(body.search!.witness!.length, 4);
@@ -104,10 +111,10 @@ describe("diagnosis on MOCK", { concurrency: 3 }, () => {
     assert.deepEqual(evidence.cleanup.left, []);
   });
 
-  test("conclusions and their digest are the same at any concurrency, and with any seed the verdicts are", async () => {
+  test("conclusions and their digest are the same at any concurrency, and with any seed the verdicts are", LONG, async () => {
     const trace = only(traceOf("inventory"), "i03", "i05", "i06", "i07", "i09");
-    const incident = { ...incidentOf("inventory"), interventions: [] };
-    const [one, four, other] = await Promise.all([run("inventory", { trace, incident, concurrency: 1 }), run("inventory", { trace, incident, concurrency: 4 }), run("inventory", { trace: { ...trace, seed: 5 }, incident })]);
+    const same = { trace, incident: { ...incidentOf("inventory"), interventions: [] }, maxMs: LONG_MS };
+    const [one, four, other] = await Promise.all([run("inventory", { ...same, concurrency: 1 }), run("inventory", { ...same, concurrency: 4 }), run("inventory", { ...same, trace: { ...trace, seed: 5 } })]);
     assert.equal(one.report.digest, four.report.digest);
     assert.notEqual(one.report.evidenceDigest, four.report.evidenceDigest);
     assert.notEqual(other.report.digest, one.report.digest);

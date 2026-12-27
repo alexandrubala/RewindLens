@@ -12,6 +12,8 @@ import { simulatedMachines, type Insides } from "../support/simulated-machines.t
 import { vouchersIncident as incident, vouchersTrace as trace } from "../support/vouchers/vouchers.ts";
 
 const adapter = incident.adapter!;
+/** For a whole search in containers. A hosted runner came within 20 seconds of the two minutes that it had. */
+const WHOLE_MS = 600_000;
 const insides = (pretends: Insides["pretends"]): Insides => ({
   lab: containerLab(adapter),
   appOf: (command) => JSON.parse(command.at(-1)!).files["rules.cjs"],
@@ -21,10 +23,10 @@ const insides = (pretends: Insides["pretends"]): Insides => ({
 
 // One after the other: the vendor's fake stands in for the one cluster this process can reach.
 describe("HTTP on PostgreSQL over the SDK, SIMULATED", { concurrency: 1, skip: withoutPostgres }, () => {
-  test("a whole diagnosis, and it does not pass for a live one", async (t) => {
+  test("a whole diagnosis, and it does not pass for a live one", { timeout: WHOLE_MS + 60_000 }, async (t) => {
     const { client } = await simulatedMachines(t, insides("to be the process, with its connections and transactions"));
     const lab = new VirtaxLab({ client, cluster: "vendor-fake", image: "registry.example/guest", adapter, runId: "sdk-1", waitMs: 60_000, retryMs: 5000 });
-    const { body, evidence } = await diagnose({ lab, incident, trace, emit: () => {}, concurrency: 4, maxRuns: 200, maxMs: 120_000, execTimeoutMs: 60_000, exact: false });
+    const { body, evidence } = await diagnose({ lab, incident, trace, emit: () => {}, concurrency: 4, maxRuns: 200, maxMs: WHOLE_MS, execTimeoutMs: 60_000, exact: false });
     assert.deepEqual(body.problems, []);
     assert.deepEqual([body.outcome, body.search!.witness, body.interventions.map(({ verdict }) => verdict)], ["diagnosed", ["r2", "r5", "r7"], ["fixes", "does-not-fix"]]);
     assert.deepEqual([body.provider.live, body.provider.capturesMemory], [false, false]);
