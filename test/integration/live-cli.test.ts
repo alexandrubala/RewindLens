@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 import { control } from "virtax/testing";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
-import { ROOT, temporary } from "../support/index.ts";
+import { DATA, ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
 const KEY = "canary-key-that-must-not-show";
@@ -38,7 +40,22 @@ async function node(env: Record<string, string>, ...args: string[]): Promise<{ c
 }
 
 /** Where smoke tests on a cluster leave their evidence. Refused ones must leave none. */
-const evidence = () => (existsSync(join(ROOT, ".forklab/live")) ? readdirSync(join(ROOT, ".forklab/live")).sort() : []);
+const evidence = () => (existsSync(join(DATA, "live")) ? readdirSync(join(DATA, "live")).sort() : []);
+
+/** An address has no port, and the SDK dials 7400. Somebody may need that one, so the command is led to the port that was free. */
+const dialing = (port: number) => `data:text/javascript,${encodeURIComponent(`
+  import { dialWith } from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules/virtax/dist/internal/wire.js")).href)};
+  dialWith({ resolve: async (name) => [name], port: ${port} });
+`)}`;
+
+/** One that nobody listens at. */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
 describe("commands that need a cluster", { concurrency: true }, () => {
   test("nothing starts without --live, both variables, and a proof", async (t) => {
@@ -48,7 +65,7 @@ describe("commands that need a cluster", { concurrency: true }, () => {
       [env, ["smoke"], /Add --live/],
       [{}, ["smoke", "--live"], /set VIRTAX_API and VIRTAX_API_KEY/],
       [{ VIRTAX_API: "127.0.0.1" }, ["smoke", "--live"], /set VIRTAX_API_KEY/],
-      [env, ["smoke", "--live", "--provider", "virtax"], /takes neither/],
+      [env, ["smoke", "--live", "--provider", "virtax"], /--provider belongs to/],
       [env, ["smoke", "--live", "--wait", "0"], /--wait takes a whole number/],
       [env, ["run", "--provider", "virtax"], /--proof <smoke\.json>/],
       [env, ["run", "--provider", "virtax", "--proof", missing], /cannot read/],
@@ -99,13 +116,13 @@ describe("commands that need a cluster", { concurrency: true }, () => {
     const proof = join(await temporary(t), "made-up.json");
     await writeFile(proof, JSON.stringify(sealSmoke({ ...body, cluster: { build: "made-up", live: true }, client: { ...body.client, apiSha256 } })));
 
-    // The port is the one the SDK uses for a bare address, so that the command meets this fake and nothing else.
-    const fake = await control({ address: "127.0.0.1", port: 7400, dial: false });
+    const port = await freePort();
+    const fake = await control({ address: "127.0.0.1", port, dial: false });
     t.after(() => fake.close());
     const before = evidence();
     const env = { VIRTAX_API: "127.0.0.1", VIRTAX_API_KEY: KEY };
     for (const args of [["smoke", "--live"], ["run", "--provider", "virtax", "--proof", proof]]) {
-      const { code, output } = await forklab(env, ...args);
+      const { code, output } = await node(env, "--import", dialing(port), join(ROOT, "src/cli.ts"), ...args);
       assert.equal(code, 3, output);
       assert.match(output, /no live run: what answers at VIRTAX_API is no cluster/);
       assert.ok(!output.includes(KEY));

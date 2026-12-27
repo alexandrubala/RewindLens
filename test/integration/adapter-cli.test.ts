@@ -11,7 +11,7 @@ import { sealDiagnosis } from "../../src/causal/report.ts";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
 import { ContainerLab } from "../../src/providers/container/container-lab.ts";
-import { ROOT, temporary } from "../support/index.ts";
+import { DATA, ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
 function rewindlens(args: string[], env: Record<string, string> = {}) {
@@ -41,7 +41,7 @@ describe("refused, with nothing made", { concurrency: 4 }, () => {
     [["diagnose", "--incident", "orders", "--provider", "virtax"], /needs PostgreSQL 17 in its machines besides Node\. Give --image/],
     [["diagnose", "--incident", "orders", "--provider", "virtax", "--image", "registry.example/guest"], /--proof <smoke\.json>/],
     [["diagnose", "--provider", "container", "--proof", "x"], /--proof goes with --provider virtax/],
-    [["reproduce", "--exact"], /belong to diagnose/],
+    [["reproduce", "--exact"], /--exact belongs to diagnose/],
     [["reproduce", "--live"], /--live belongs to smoke/],
     [["publish"], /publish takes one diagnosis/],
     [["publish", "package.json"], /package\.json is no diagnosis/],
@@ -115,7 +115,7 @@ test("publish keeps a report with somebody's own words back until they have read
   assert.equal(made.code, 0, made.output);
   const report = join(ROOT, /Report +(\S+diagnosis\.json)/.exec(made.output)![1]!);
   const { run } = JSON.parse(await readFile(report, "utf8"));
-  const [draft, published] = ["drafts", "published"].map((directory) => join(ROOT, ".forklab", directory, `${run.id}.json`)) as [string, string];
+  const [draft, published] = ["drafts", "published"].map((directory) => join(DATA, directory, `${run.id}.json`)) as [string, string];
 
   const refused = await rewindlens(["publish", report]);
   assert.equal(refused.code, 2, refused.output);

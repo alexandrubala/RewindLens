@@ -94,8 +94,8 @@ export function eventStream(
   };
 }
 
-/** Appends one JSON object per line. Writes are synchronous, so a crash loses no event already emitted. */
+/** Appends one JSON object per line. Writes are synchronous, so a crash loses no event already emitted. Only its owner can read it. */
 export function jsonlFile(path: string): { sink: EventSink; close: () => void } {
-  const file = openSync(path, "a");
+  const file = openSync(path, "a", 0o600);
   return { sink: (event) => void writeSync(file, `${JSON.stringify(event)}\n`), close: () => closeSync(file) };
 }

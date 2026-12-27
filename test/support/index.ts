@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { TestContext } from "node:test";
 import type { Candidate } from "../../src/experiment/candidate.ts";
@@ -13,12 +14,21 @@ import { checkoutSubject } from "../../src/subjects/checkout.ts";
 export const ROOT = resolve(import.meta.dirname, "../..");
 export const CANDIDATES = join(ROOT, "candidates");
 
-/** A directory of the test's own, inside the project, removed when the test ends. */
+/** Everything that this test file writes, and that the commands it starts write, lies in here and not among real evidence. */
+const OWN = realpathSync(mkdtempSync(join(tmpdir(), "rewindlens-test-")));
+process.on("exit", () => rmSync(OWN, { recursive: true, force: true, maxRetries: 3 }));
+
+/**
+ * Where the commands that a test starts keep their reports. They find it in the environment that they are given. Some load
+ * this file too, for a simulated cluster, and those have to stay with what the test told them.
+ */
+export const DATA = (process.env["REWIND_TEST_DATA"] ??= join(OWN, "data"));
+process.env["REWIND_DATA"] = DATA;
+
+/** A directory of the test's own, removed when the test ends. */
 export async function temporary(t: TestContext): Promise<string> {
-  const base = join(ROOT, ".forklab/test");
-  await mkdir(base, { recursive: true });
   // Named after the test, so that a directory left behind says which test left it.
-  const directory = await mkdtemp(join(base, `${t.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").slice(0, 50)}-`));
+  const directory = await mkdtemp(join(OWN, `${t.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").slice(0, 50)}-`));
   t.after(async () => {
     // On macOS `rm` has been seen to report success and leave an empty directory, so it is checked.
     for (let attempt = 0; attempt < 3 && existsSync(directory); attempt++) await rm(directory, { recursive: true, force: true });

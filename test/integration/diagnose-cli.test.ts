@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from "node:test";
 import { sealDiagnosis, type DiagnosisReport } from "../../src/causal/report.ts";
 import { settingsFrom } from "../../src/live/settings.ts";
 import { sealSmoke } from "../../src/live/smoke.ts";
-import { ROOT, temporary } from "../support/index.ts";
+import { DATA, ROOT, temporary } from "../support/index.ts";
 import { simulatedCluster, smokeOn } from "../support/simulated-cluster.ts";
 
 const KEY = "canary-key-that-must-not-show";
@@ -216,7 +216,7 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.equal(await ended, 3);
     assert.equal(await gone(child.pid!), true);
     const { runId } = JSON.parse(seen.split("\n")[0]!) as { runId: string };
-    const log = await readFile(join(ROOT, ".forklab/diagnoses", runId, "events.jsonl"), "utf8");
+    const log = await readFile(join(DATA, "diagnoses", runId, "events.jsonl"), "utf8");
     assert.match(log, /"type":"cleanup\.finished"[^\n]*"left":\[\]/);
   });
 });

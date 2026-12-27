@@ -74,3 +74,14 @@ test("the image that is used unless another is given is the one the guest is bui
     for (const [, image] of read(path).matchAll(/^node src\/cli\.ts .*--image (\S+)/gm)) assert.match(image!, /@sha256:[0-9a-f]{64}$|^<image@digest>$/, path);
   }
 });
+
+test("no test keeps anything among real reports: whoever starts the command line has a data directory of its own", () => {
+  const files = readdirSync(join(ROOT, "test"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts")).map((name) => [name, readFileSync(join(ROOT, "test", name), "utf8")] as const);
+  const starting = files.filter(([, text]) => text.includes('"src/cli.ts"'));
+  assert.ok(starting.length >= 9);
+  assert.deepEqual(starting.filter(([, text]) => !text.includes("support/index.ts")).map(([name]) => name), []);
+  assert.ok(!process.env["REWIND_DATA"]!.startsWith(ROOT));
+  // Those that name the real one read evidence there, and write nothing.
+  const naming = files.filter(([name, text]) => name !== "unit/repository.test.ts" && /\.forklab/.test(text));
+  assert.deepEqual(naming.flatMap(([name, text]) => (text.match(/.*\.forklab.*/g) ?? []).filter((line) => !/\.forklab\/evidence|\/program\/\.forklab/.test(line)).map((line) => `${name}: ${line.trim()}`)), []);
+});

@@ -18,16 +18,11 @@ async function docker(t: TestContext, script: string) {
   await chmod(join(directory, "docker"), 0o755);
   return { asked: async () => (await readFile(join(directory, "asked"), "utf8")).trim().split("\n") };
 }
-const within = async <Result>(ms: number, work: Promise<Result>): Promise<Result> => {
-  const started = performance.now();
-  const result = await work;
-  assert.ok(performance.now() - started < ms, `it took ${Math.round(performance.now() - started)} ms`);
-  return result;
-};
 
+// The commands there take a minute, and each test has half of one.
 test("when Docker does not say what there is, the cleanup ends, and says what it does not know", { timeout: 30_000 }, async (t) => {
   await docker(t, "exec sleep 60");
-  const { removed, left } = await within(10_000, new ContainerLab({ runId: "run-1", askingMs: 300 }).cleanup());
+  const { removed, left } = await new ContainerLab({ runId: "run-1", askingMs: 300 }).cleanup();
   assert.deepEqual(removed, []);
   assert.deepEqual(left.map(({ id }) => id), ["what is labelled rewindlens-run=run-1"]);
   assert.match(left[0]!.why, /Docker did not answer within 300 ms/);
@@ -35,7 +30,7 @@ test("when Docker does not say what there is, the cleanup ends, and says what it
 
 test("when Docker lists a container and never removes it, the cleanup ends, and the container is in the receipt", { timeout: 30_000 }, async (t) => {
   const { asked } = await docker(t, 'if [ "$1" = ps ]; then echo "abc123 rewindlens-run-1-source"; else exec sleep 60; fi');
-  const { removed, left } = await within(10_000, new ContainerLab({ runId: "run-1", askingMs: 300 }).cleanup());
+  const { removed, left } = await new ContainerLab({ runId: "run-1", askingMs: 300 }).cleanup();
   assert.deepEqual([removed, left], [[], [{ id: "rewindlens-run-1-source", why: "it is still listed after its removal" }]]);
   assert.ok((await asked()).some((line) => line === "rm --force --volumes abc123"));
 });

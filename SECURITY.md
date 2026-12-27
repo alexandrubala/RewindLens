@@ -33,7 +33,7 @@ Only the newest commit on `main` gets fixes.
 | This computer's files | An adapter, a trace, a candidate or a report that somebody else wrote | Nothing outside its directory, no links, a size asked before reading, a limit on depth |
 | Other containers | A run's cleanup | The run's own label, and removal by id |
 | Private words in a report | Publishing them by accident | Named fields only, and [only words that were read](#before-a-report-gets-out) |
-| The key of a cluster | Logs, reports and pages | It is taken from the environment only and blacked out in all that is written |
+| The key of a cluster | Logs, reports and pages | It is taken from the environment only and blacked out in all that is written: as it is, and as it looks in an address, in JSON, in base64 and as hex |
 
 ### Three users in a PostgreSQL machine
 
@@ -79,6 +79,8 @@ still works and can still be repaired. It runs in local containers.
 ## Before a report gets out
 
 Reports under `.forklab/` are private. They name machines, processes, connections and the build of the cluster. Git ignores them.
+Their directories are made with mode 0700 and the files with 0600. Older ones keep the mode they had, and
+`node src/cli.ts stored` says how many of them others on this computer can read.
 
 `publish` writes a copy field by field. It publishes on its own only when every word in it is known to be made up: the
 application, the data beside it, the trace, the repairs and the errors have to be those of this repository, which are held by

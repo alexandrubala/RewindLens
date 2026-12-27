@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { benchmark, type BenchmarkOptions, type LabSource } from "./benchmark/benchmark.ts";
 import { preparedBenchmark, type PreparedSource } from "./benchmark/prepared.ts";
 import { followsFromPrepared, formatPrepared, type PreparedBenchmarkReport } from "./benchmark/prepared-report.ts";
@@ -19,14 +18,17 @@ import { formatReproduction, isReproduced, REPRODUCTION_REPLAYS } from "./causal
 import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
 import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
+import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./core/private-files.ts";
+import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
 import { redact } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
 import { runtimeProblem } from "./core/runtime.ts";
+import { formatStored, storedIn } from "./core/stored.ts";
 import { UsageError } from "./core/usage-error.ts";
 import { oneLine, visible } from "./core/visible.ts";
 import { release } from "./evidence/publication.ts";
 import { loadCandidates } from "./experiment/candidate.ts";
-import { eventStream, jsonlFile, type Emit, type EventSink } from "./experiment/events.ts";
+import { eventStream, type Emit, type EventSink } from "./experiment/events.ts";
 import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./experiment/report.ts";
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
@@ -42,7 +44,7 @@ import { checkoutSubject } from "./subjects/checkout.ts";
 import { readViewer, withReports } from "./viewer/viewer.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const DATA = join(ROOT, ".forklab");
+const DATA = dataDirectory(process.env, ROOT);
 
 const EXIT = { ok: 0, nothingAccepted: 1, checkFailed: 1, usage: 2, inconclusive: 3, leftovers: 4, mismatch: 5 } as const;
 
@@ -65,6 +67,7 @@ and finds out which events the failure needs.
                                            Words of your own in it have to be read first: --reviewed <digest of the draft>
   node src/cli.ts smoke --live [options]   on a real Virtax cluster: show that forks carry RAM and disk
   node src/cli.ts leftovers [options]      list what carries the label of any run, here in Docker or on a cluster. It removes nothing
+  node src/cli.ts stored                   list how much earlier runs have stored on this computer. It removes nothing either
 
 Options for diagnose, reproduce and benchmark
   --incident <name>     ${incidentIds.join(", ")} (default ${incidentIds[0]} for diagnose and ${MEASURED} for benchmark)
@@ -98,12 +101,15 @@ Options for leftovers
 Options for all that run something
   --timeout <ms>        longest time for one command in a machine (default 10000 for run, 60000 for the others)
   --wait <ms>           with a cluster: longest wait for one machine, disk or point (default 120000)
-  --image <reference>   with a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
+  --image <reference>   with container: an image that is already here. With a cluster: an OCI image with Node 22, by its digest unless the cluster names one for a tag
                         (default ${DEFAULT_IMAGE}).
                         ${NEEDS_MORE} needs PostgreSQL in it too: see guides/postgres-guest.md
   --json                write events to standard output as JSON lines, and the summary to standard error
 
-A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment, and in no other way.
+An option that would do nothing for a command is refused.
+
+A cluster is reached through VIRTAX_API and VIRTAX_API_KEY from the environment, and in no other way. Reports and logs are
+stored in .forklab beside this program, or in the directory that REWIND_DATA names, for you alone to read.
 
 Exit codes
   0  diagnosed; or reproduced; or measured; or conclusive, a repair was accepted; or the smoke test passed
@@ -136,6 +142,9 @@ interface Opening {
 
 type Open<Made> = (opening: Opening) => Promise<Opened<Made>>;
 
+/** The longest wait for one machine, disk or point where none is given. */
+const WAIT_MS = "120000";
+
 /** Said before anything is made, so that a run that is killed can still be cleaned up by hand. */
 const announce = (build: string, runId: string) => warn(`Build ${build} answers. Everything this run makes is labelled forklab-run=${runId}`);
 
@@ -162,15 +171,10 @@ async function recorded<Made extends { readonly info: ProviderInfo }, Result>(
     let stream: Emit | undefined;
     const opened = await open({ runId, signal, emit: (...event) => stream?.(...event) });
     const directory = join(DATA, kind, runId);
-    await mkdir(directory, { recursive: true });
-    const log = jsonlFile(join(directory, "events.jsonl"));
-    try {
+    return await inDirectory(directory, () => opened.close?.(), async (log) => {
       stream = eventStream({ runId, provider: opened.provider.info }, [(event) => log.sink(clean(event)), ...(json ? [toStdout] : [])]);
       return { report: await work(opened, { runId, signal, emit: stream }, directory), directory };
-    } finally {
-      log.close();
-      await opened.close?.();
-    }
+    });
   });
 }
 
@@ -185,7 +189,7 @@ const infoOf = (id: string, started: Date, maxParallel: number, live: RunInfo["l
   ...(live === undefined ? {} : { live }),
 });
 
-const save = (directory: string, name: string, report: object) => writeFile(join(directory, name), `${JSON.stringify(report, null, 2)}\n`);
+const save = (directory: string, name: string, report: object) => writePrivate(join(directory, name), `${JSON.stringify(clean(report), null, 2)}\n`);
 
 async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{ report: Report; cleanup: CleanupReceipt; directory: string }> {
   const candidates = await loadCandidates(options.candidates);
@@ -200,7 +204,7 @@ async function execute(options: RunOptions, open: Open<ForkProvider>): Promise<{
   return { report: report.sealed, cleanup: report.cleanup, directory };
 }
 
-const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await MockProvider.create(join(DATA, "sandboxes")) });
+const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await MockProvider.create(await privateDirectory(join(DATA, "sandboxes"))) });
 
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
@@ -280,9 +284,8 @@ async function openVirtax<Made>(
 }
 
 async function run(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
+  const { values } = parseOptions("run", args);
   const options = runOptions(values);
-  if (values.live) throw new UsageError("--live belongs to smoke. For run, give --provider virtax and --proof");
   const open = await opener<ForkProvider>(values, null, openMock, (live, made) => new live.VirtaxProvider(made));
   const { report, cleanup, directory } = await execute(options, open);
   print(values.json, [formatReport(report), `Report     ${fromHere(directory, "report.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
@@ -300,7 +303,7 @@ async function executeDiagnosis(trace: Trace, { json, ...limits }: DiagnosisSett
     const { body, evidence } = await diagnose({ lab, incident, trace, emit, signal, ...limits });
     const report = sealDiagnosis(infoOf(runId, started, limits.concurrency, live, image?.()), clean(body), clean(evidence));
     await save(into, "diagnosis.json", report);
-    await writeFile(join(into, "counterfactuals.md"), counterfactualTable(report));
+    await writePrivate(join(into, "counterfactuals.md"), counterfactualTable(report));
     return report;
   });
 }
@@ -325,14 +328,13 @@ async function openContainerLab(incident: Incident, image = LOCAL_GUEST_IMAGE): 
 
 async function openLab(values: Values, incident: Incident): Promise<Open<Lab>> {
   if (values.provider !== "container") return await opener(values, incident, async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made));
-  if (values.proof !== undefined) throw new UsageError("--proof goes with --provider virtax");
+  onlyForCluster(values, ["proof", "wait"]);
   return await openContainerLab(incident, values.image);
 }
 
 async function reproduceCommand(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
-  if (values.live) throw new UsageError("--live belongs to smoke. For reproduce, give --provider virtax and --proof");
-  if (values.exact || values.budget !== undefined || values.parallel !== undefined) throw new UsageError("--exact, --budget and --parallel belong to diagnose. A reproduction makes six machines, at most three at once");
+  // Six machines, at most three at once: there is no budget to give, and nothing to do side by side.
+  const { values } = parseOptions("reproduce", args);
   const { incident, trace } = recordedTrace(values, incidentIds[0]!);
   const settings: DiagnosisSettings = {
     concurrency: 1,
@@ -350,8 +352,7 @@ async function reproduceCommand(args: string[]): Promise<number> {
 }
 
 async function diagnoseCommand(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
-  if (values.live) throw new UsageError("--live belongs to smoke. For diagnose, give --provider virtax and --proof");
+  const { values } = parseOptions("diagnose", args);
   const { incident, trace } = recordedTrace(values, incidentIds[0]!);
   if (values.exact && trace.events.length > MOST_EVENTS_EXACT) throw new UsageError(`--exact takes a trace of at most ${MOST_EVENTS_EXACT} events, and this one has ${trace.events.length}`);
   const settings: DiagnosisSettings = {
@@ -379,9 +380,7 @@ const mockLabs: LabSource = { info: new MockLab().info, forks: "rebuilt", open: 
 const mockPrepared: PreparedSource = { ...mockLabs, prepare: async () => null, inspect: async () => null, remove: async () => ({ removed: [], left: [] }) };
 
 async function benchmarkCommand(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
-  if (values.live) throw new UsageError("--live belongs to smoke. For benchmark, give --provider virtax and --proof");
-  if (values.exact || values.budget !== undefined) throw new UsageError("--exact and --budget belong to diagnose. A benchmark replays what a diagnosis asked, and no more");
+  const { values } = parseOptions("benchmark", args);
   const { incident, trace } = recordedTrace(values, MEASURED);
   const limits = {
     pairs: wholeNumber("--pairs", values.pairs ?? String(MEDIAN_FROM), 1, 200),
@@ -454,6 +453,12 @@ function workloadsOf(given: string | undefined, { id, workload }: Incident): (nu
   return sizes;
 }
 
+/** On this computer there is no machine to wait for, and nothing that a proof could vouch for. */
+function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image")[]): void {
+  const odd = options.find((option) => values[option] !== undefined);
+  if (odd !== undefined) throw new UsageError(`--${odd} goes with --provider virtax`);
+}
+
 /** Opens MOCK, or a cluster that a smoke test vouches for. There is no third way. */
 async function opener<Made>(
   values: Values,
@@ -461,7 +466,7 @@ async function opener<Made>(
   mock: Open<Made>,
   make: Parameters<typeof openVirtax<Made>>[3],
 ): Promise<Open<Made>> {
-  const waitMs = wholeNumber("--wait", values.wait, 1000, 3_600_000);
+  const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   if (values.provider === "virtax") {
     const adapter = incident === null ? undefined : adapterOf(incident);
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
@@ -471,15 +476,14 @@ async function opener<Made>(
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
-  if (values.proof !== undefined) throw new UsageError("--proof goes with --provider virtax");
+  onlyForCluster(values, ["proof", "wait", "image"]);
   return mock;
 }
 
 async function smoke(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
+  const { values } = parseOptions("smoke", args);
   if (!values.live) throw new UsageError("this makes three microVMs on the cluster at VIRTAX_API, and removes them. Add --live to do so");
-  if (values.provider !== "mock" || values.proof !== undefined) throw new UsageError("smoke takes neither --provider nor --proof");
-  const waitMs = wholeNumber("--wait", values.wait, 1000, 3_600_000);
+  const waitMs = wholeNumber("--wait", values.wait ?? WAIT_MS, 1000, 3_600_000);
   const execTimeoutMs = wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000);
   const settings = settingsFrom(process.env);
   const live = await loadLive();
@@ -487,32 +491,28 @@ async function smoke(args: string[]): Promise<number> {
   return await interruptible(async (signal) => {
     const connection = await live.openCluster(settings);
     const directory = join(DATA, "live", runId);
-    await mkdir(directory, { recursive: true });
-    const log = jsonlFile(join(directory, "events.jsonl"));
-    try {
+    return await inDirectory(directory, () => connection.client.close(), async (log) => {
       announce(connection.build, runId);
       const info = { kind: "virtax", label: "Virtax cluster", live: connection.live, capturesMemory: false } as const;
       const emit = eventStream({ runId, provider: info }, [(event) => log.sink(clean(event)), ...(values.json ? [toStdout] : [])]);
       const evidence = live.sealSmoke(clean(await live.runSmoke({ connection, runId, image: values.image ?? DEFAULT_IMAGE, emit, waitMs, execTimeoutMs, signal })));
       emit("smoke.finished", { outcome: evidence.body.outcome, digest: evidence.digest });
-      await writeFile(join(directory, "smoke.json"), `${JSON.stringify(evidence, null, 2)}\n`);
+      await save(directory, "smoke.json", evidence);
       print(values.json, [live.formatSmoke(evidence), `Evidence   ${fromHere(directory, "smoke.json")}`, `Events     ${fromHere(directory, "events.jsonl")}`]);
       if (reportLeftovers(evidence.body.cleanup)) return EXIT.leftovers;
       if (evidence.body.outcome === "passed") return EXIT.ok;
       return evidence.body.checks.some((check) => !check.pass) ? EXIT.checkFailed : EXIT.inconclusive;
-    } finally {
-      log.close();
-      await connection.client.close();
-    }
+    });
   });
 }
 
 /** What killed runs may have left behind. It is a list to read, and there is no option that removes anything. */
 async function leftovers(args: string[]): Promise<number> {
-  const { values } = parse(args, false);
+  const { given } = parseOptions("leftovers", args);
+  const provider = given.provider ?? "container";
   const list = async (): Promise<[found: Labelled[], where: string, label: string]> => {
-    if (values.provider === "container" || values.provider === "mock") return [await containersOf(), "this computer", CONTAINER_LABEL];
-    if (values.provider !== "virtax") throw new UsageError(`leftovers takes --provider container or virtax, not ${values.provider}`);
+    if (provider === "container") return [await containersOf(), "this computer", CONTAINER_LABEL];
+    if (provider !== "virtax") throw new UsageError(`leftovers takes --provider container or virtax, not ${provider}`);
     const settings = settingsFrom(process.env);
     const live = await loadLive();
     const { client } = await live.openCluster(settings);
@@ -527,15 +527,24 @@ async function leftovers(args: string[]): Promise<number> {
   return found.length === 0 ? EXIT.ok : EXIT.leftovers;
 }
 
+/** What earlier runs have stored here. It is a list to read as well. */
+async function stored(args: string[]): Promise<number> {
+  parseOptions("stored", args);
+  say(formatStored(await storedIn(DATA), DATA));
+  return EXIT.ok;
+}
+
 async function verify(args: string[]): Promise<number> {
-  const { values, positionals } = parse(args, true);
-  const [given, ...extra] = positionals;
-  if (given === undefined || extra.length > 0) throw new UsageError("verify takes one report");
-  const path = await reportIn(given);
+  const { values, given, positionals } = parseOptions("verify", args);
+  const [named, ...extra] = positionals;
+  if (named === undefined || extra.length > 0) throw new UsageError("verify takes one report");
+  const path = await reportIn(named);
   const old = readReport(path) as Report | DiagnosisReport | BenchmarkReport | null;
   if (old === null) throw new UsageError(`${path} is not a RewindLens report`);
+  if (isBenchmark(old) || isPrepared(old)) onlyThese(given, [], "a benchmark, which is not run again");
   if (isBenchmark(old)) return verifyBenchmark(old, () => followsFromSamples(old));
   if (isPrepared(old)) return verifyBenchmark(old, () => followsFromPrepared(old));
+  if (isDiagnosis(old)) onlyThese(given, ["parallel"], "a diagnosis, which is run again with its own settings");
   if (isDiagnosis(old)) return await verifyDiagnosis(old, values.parallel ?? "2");
   if (old.body?.schema !== "forklab.report/1") throw new UsageError(`${path} is not a RewindLens report`);
 
@@ -555,7 +564,7 @@ async function verify(args: string[]): Promise<number> {
 
 /** One file to open in a browser, with the reports in it. It needs no server and no network. */
 async function view(args: string[]): Promise<number> {
-  const { positionals } = parse(args, true);
+  const { positionals } = parseOptions("view", args);
   if (positionals.length < 1 || positionals.length > 2) throw new UsageError("view takes a diagnosis, a benchmark, or one of each");
   const reports = await Promise.all(positionals.map(async (given) => {
     const path = await reportIn(given);
@@ -570,26 +579,24 @@ async function view(args: string[]): Promise<number> {
     return { schema, name: basename(path), source };
   }));
   if (reports.length === 2 && reports[0]!.schema === reports[1]!.schema) throw new UsageError("view takes one diagnosis and one benchmark, not two of a kind");
-  const directory = join(DATA, "views");
-  await mkdir(directory, { recursive: true });
+  const directory = await privateDirectory(join(DATA, "views"));
   const name = `${newRunId()}.html`;
-  await writeFile(join(directory, name), withReports(readViewer(), reports.map(({ name, source }) => ({ name, source }))));
+  await writePrivate(join(directory, name), withReports(readViewer(), reports.map(({ name, source }) => ({ name, source }))));
   say(`Page         ${fromHere(directory, name)}\nOpen it in a browser. It holds the reports and loads nothing.`);
   return EXIT.ok;
 }
 
 /** What may be shown of a diagnosis, or nothing at all when anything in it has no place in public. */
 async function publish(args: string[]): Promise<number> {
-  const { values, positionals } = parse(args, true);
+  const { values, positionals } = parseOptions("publish", args);
   const [given, ...extra] = positionals;
   if (given === undefined || extra.length > 0) throw new UsageError("publish takes one diagnosis");
   const path = await reportIn(given);
   const report = readReport(path) as DiagnosisReport | null;
   if (report?.body?.schema !== "rewind.diagnosis/1") throw new UsageError(`${path} is no diagnosis`);
   const { text, digest, unreviewed, released } = release(clean(report), values.reviewed);
-  const directory = join(DATA, released ? "published" : "drafts");
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, `${report.run.id}.json`), text);
+  const directory = await privateDirectory(join(DATA, released ? "published" : "drafts"));
+  await writePrivate(join(directory, `${report.run.id}.json`), text);
   if (!released) {
     throw new UsageError(
       `nothing was published. This report has words that are not known to be synthetic:\n${unreviewed.map((why) => `  - ${why}`).join("\n")}\n` +
@@ -679,43 +686,9 @@ function compare<Body extends object>(old: { digest: string; body: Body }, now: 
   return EXIT.mismatch;
 }
 
-type Values = ReturnType<typeof parse>["values"];
-
-function parse(args: string[], allowPositionals: boolean) {
-  try {
-    return parseArgs({
-      args,
-      allowPositionals,
-      options: {
-        provider: { type: "string", default: "mock" },
-        proof: { type: "string" },
-        incident: { type: "string" },
-        trace: { type: "string" },
-        seed: { type: "string" },
-        exact: { type: "boolean", default: false },
-        budget: { type: "string" },
-        pairs: { type: "string" },
-        workload: { type: "string" },
-        boot: { type: "string" },
-        time: { type: "string", default: "600000" },
-        parallel: { type: "string" },
-        timeout: { type: "string" },
-        wait: { type: "string", default: "120000" },
-        image: { type: "string" },
-        candidates: { type: "string", default: join(ROOT, "candidates") },
-        reviewed: { type: "string" },
-        live: { type: "boolean", default: false },
-        json: { type: "boolean", default: false },
-      },
-    });
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : String(error));
-  }
-}
-
 function runOptions(values: Values): RunOptions {
   return {
-    candidates: resolve(values.candidates),
+    candidates: resolve(values.candidates ?? join(ROOT, "candidates")),
     parallel: wholeNumber("--parallel", values.parallel ?? "2", 1, 16),
     timeoutMs: wholeNumber("--timeout", values.timeout ?? "10000", 100, 600_000),
     json: values.json,
@@ -742,25 +715,19 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
   return left.length > 0;
 }
 
+const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, stored,
+};
+
 async function main([command, ...args]: string[]): Promise<number> {
   const old = runtimeProblem(process.versions.node);
   if (old !== null) throw new UsageError(old);
-  if (command !== "publish" && args.some((arg) => arg === "--reviewed" || arg.startsWith("--reviewed="))) throw new UsageError("--reviewed belongs to publish");
-  if (command !== "benchmark" && args.some((arg) => arg === "--boot" || arg.startsWith("--boot="))) throw new UsageError("--boot belongs to benchmark");
-  if (command === "run") return await run(args);
-  if (command === "diagnose") return await diagnoseCommand(args);
-  if (command === "reproduce") return await reproduceCommand(args);
-  if (command === "publish") return await publish(args);
-  if (command === "benchmark") return await benchmarkCommand(args);
-  if (command === "verify") return await verify(args);
-  if (command === "view") return await view(args);
-  if (command === "smoke") return await smoke(args);
-  if (command === "leftovers") return await leftovers(args);
   if (command === undefined || command === "help" || command === "--help" || command === "-h") {
     say(HELP);
     return EXIT.ok;
   }
-  throw new UsageError(`no such command: ${command}`);
+  if (!isCommand(command)) throw new UsageError(`no such command: ${command}`);
+  return await COMMANDS[command](args);
 }
 
 outliveReaders();

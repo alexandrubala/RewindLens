@@ -1,0 +1,76 @@
+import { parseArgs } from "node:util";
+import { UsageError } from "./usage-error.ts";
+
+const OPTIONS = {
+  provider: { type: "string" },
+  proof: { type: "string" },
+  incident: { type: "string" },
+  trace: { type: "string" },
+  seed: { type: "string" },
+  exact: { type: "boolean" },
+  budget: { type: "string" },
+  pairs: { type: "string" },
+  workload: { type: "string" },
+  boot: { type: "string" },
+  time: { type: "string" },
+  parallel: { type: "string" },
+  timeout: { type: "string" },
+  wait: { type: "string" },
+  image: { type: "string" },
+  candidates: { type: "string" },
+  reviewed: { type: "string" },
+  live: { type: "boolean" },
+  json: { type: "boolean" },
+} as const;
+
+export type Option = keyof typeof OPTIONS;
+
+const CLUSTER = ["provider", "proof", "image", "wait"] as const;
+const RECORDED = ["incident", "trace", "seed", "time"] as const;
+
+const DEFAULTS = { provider: "mock", time: "600000", exact: false, live: false, json: false };
+
+/** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
+const TAKES = {
+  diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "json"],
+  reproduce: [...RECORDED, ...CLUSTER, "timeout", "json"],
+  benchmark: [...RECORDED, "pairs", "boot", "workload", ...CLUSTER, "parallel", "timeout", "json"],
+  run: ["candidates", ...CLUSTER, "parallel", "timeout", "json"],
+  verify: ["parallel", "candidates", "timeout"],
+  view: [],
+  publish: ["reviewed"],
+  smoke: ["live", "image", "wait", "timeout", "json"],
+  leftovers: ["provider"],
+  stored: [],
+} as const satisfies Record<string, readonly Option[]>;
+
+export type Command = keyof typeof TAKES;
+
+export const isCommand = (name: string): name is Command => Object.hasOwn(TAKES, name);
+
+const listed = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** Refuses each option that was given and is not among `taken`, and says where it belongs. */
+export function onlyThese(values: Partial<Record<Option, unknown>>, taken: readonly Option[], what: string): void {
+  const odd = (Object.keys(OPTIONS) as Option[]).find((option) => values[option] !== undefined && !taken.includes(option));
+  if (odd === undefined) return;
+  const owners = (Object.keys(TAKES) as Command[]).filter((command) => (TAKES[command] as readonly Option[]).includes(odd));
+  const hint = odd === "live" ? `. For ${what}, give --provider virtax and --proof` : "";
+  throw new UsageError(`--${odd} belongs to ${listed(owners)}, and does nothing for ${what}${hint}`);
+}
+
+/** `given` is what stands on the command line, and `values` has what is taken where nothing does. */
+export function parseOptions(command: Command, args: string[]) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args, allowPositionals: true, options: OPTIONS });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  onlyThese(parsed.values, TAKES[command], command);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  const { values: given, positionals } = parsed;
+  return { given, values: { ...DEFAULTS, ...given }, positionals };
+}
+
+export type Values = ReturnType<typeof parseOptions>["values"];

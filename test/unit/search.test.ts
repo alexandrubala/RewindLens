@@ -300,14 +300,16 @@ test("cancelling and running out of time end the search, wait for what is runnin
     assert.deepEqual([running, result.confirmed, result.oneMinimal.proven], [0, true, false]);
   });
   await t.test("out of time", async () => {
-    const started = Date.now();
+    let asked = 0;
     const { stopped, oneMinimal } = await find(events(12), async (ids) => {
+      asked++;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return shows(show(ids) as Verdict);
     }, { maxMs: 100 });
     assert.equal(stopped!.by, "time");
     assert.equal(oneMinimal.proven, false);
-    assert.ok(Date.now() - started < 5000);
+    // Each takes at least 20 ms, so no more than these can have been begun, one after the other or four at once.
+    assert.ok(asked <= 4 * (100 / 20 + 1), `${asked} were begun`);
   });
 });
 

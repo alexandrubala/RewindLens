@@ -160,6 +160,11 @@ node src/cli.ts diagnose --incident payouts --exact --parallel 4
 Each diagnosis writes three files to `.forklab/diagnoses/<run>/`: `diagnosis.json` with the conclusions and the evidence,
 `counterfactuals.md` with every replay as a table, and `events.jsonl` with everything in the order it happened.
 
+`.forklab/` lies beside the program, or where `REWIND_DATA` says. Only you can read what is written there. Nothing in it is ever
+removed for you: `node src/cli.ts stored` lists how much there is, and what others on this computer could read of older files.
+
+An option that would do nothing for a command is refused, with the name of the command it belongs to.
+
 All options and exit codes:
 
 ```bash
