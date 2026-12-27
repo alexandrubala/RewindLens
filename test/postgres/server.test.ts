@@ -95,6 +95,6 @@ describe("a real PostgreSQL", { concurrency: 4, skip: withoutPostgres }, () => {
     await replay(lab, branch!, job(orders.warmUp), 60_000);
     // The held order's own connection, ended from outside. The shop does not survive that.
     psql(branch!, "shop", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'shop-1'");
-    await assert.rejects(replay(lab, branch!, job([]), 60_000), /ended with code 1: the application ended with code 1: error: terminating connection due to administrator command$/);
+    await assert.rejects(replay(lab, branch!, job([]), 60_000), /ended with code 1: "the application ended with code 1: error: terminating connection due to administrator command"$/);
   });
 });

@@ -57,7 +57,7 @@ describe("what goes wrong is never a finding", { concurrency: 4, skip: withoutPo
 
   test("an invariant that gives no number", async (t) => {
     const { lab, app } = await altered(t, "adapter.json", "FROM campaigns c JOIN redemptions r ON r.campaign = c.id GROUP BY c.id HAVING sum(r.amount) > c.budget", "FROM campaigns c LEFT JOIN redemptions r ON r.campaign = c.id GROUP BY c.id");
-    await assert.rejects(replay(lab, await lab.start("one", app), job([]), 60_000), /the invariant within-budget has to give a text "subject" and a whole number "found", and gave \{"subject":"autumn","found":null\}$/);
+    await assert.rejects(replay(lab, await lab.start("one", app), job([]), 60_000), /ended with code 1: "the invariant within-budget has to give a text \\"subject\\" and a whole number \\"found\\", and gave \{\\"subject\\":\\"autumn\\",\\"found\\":null\}"$/);
   });
 
   test("a request that never ends, waits at no gate and for no lock: an error, and no job after it", async (t) => {
@@ -80,7 +80,7 @@ describe("what goes wrong is never a finding", { concurrency: 4, skip: withoutPo
     const { lab, adapter, app } = await altered(t, "campaigns.sql", "('autumn', 100)", "('autumn')");
     const { body, evidence } = await diagnose({ lab, incident: { ...vouchersIncident, adapter, app }, trace: vouchersTrace, emit: () => {}, concurrency: 2, maxRuns: 50, maxMs: 60_000, execTimeoutMs: 60_000, exact: false });
     assert.deepEqual([body.outcome, body.claim, evidence.counterfactuals.length], ["inconclusive", "none", 0]);
-    assert.match(body.problems.join("\n"), /campaigns\.sql failed: psql ended with code 3: ERROR: +VALUES lists must all be the same length$/m);
+    assert.match(body.problems.join("\n"), /ended with code 1: "the machine has no application to ask: campaigns\.sql failed: psql ended with code 3: ERROR: +VALUES lists must all be the same length"$/m);
     assert.deepEqual(evidence.cleanup.left, []);
   });
 });
