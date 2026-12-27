@@ -81,7 +81,7 @@ node src/cli.ts reproduce --incident orders --provider container
 node src/cli.ts diagnose --incident orders --provider container --exact --parallel 4
 ```
 
-`reproduce` makes six containers, `diagnose --exact` 114. Every one has the limits in [adapters.md](adapters.md#what-is-locked-down),
+`reproduce` makes six containers, `diagnose --exact` 180. Every one has the limits in [adapters.md](adapters.md#what-is-locked-down),
 carries the label `rewindlens-run=<run>`, and is removed, also after Ctrl-C. After `kill -9` they end by themselves. Images are
 never pulled by a run.
 

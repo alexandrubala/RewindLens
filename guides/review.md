@@ -1,0 +1,119 @@
+# For a reviewer
+
+What you can check yourself, in the order in which it is worth your time, and what you would have to take our word for.
+
+You need Node 22.24.0 or later in the 22 line. The first part needs no `npm install`, no key, no Docker and no network, and nothing leaves your computer.
+It runs on **MOCK**: the same search on the same incidents, with every fork built again from the start. Only a cluster can show captured memory.
+
+## 1. Two minutes, without installing anything
+
+**Find the cause, and rule out everything shorter.** About 20 seconds on a laptop. It ends with exit code 0.
+
+```bash
+node src/cli.ts diagnose --exact --parallel 4
+```
+
+Look for three lines: the witness of 3 events out of 13, `40` shorter traces ruled out *each by 2 replays that agreed*, and one repair of four with `FIXES`.
+
+**Have the report checked.** Give it the directory that was printed. About 25 seconds, exit code 0.
+
+```bash
+node src/cli.ts verify .forklab/diagnoses/<run>
+```
+
+`Intact` compares digests. `Recounted` works the claim out again from the single replays and does not read the summary. `Reproduced` is a second diagnosis with
+the same digest.
+
+**See it decline.** With 60 replays it cannot try all pairs. It ends with `INCONCLUSIVE` and exit code 3. It still says that each of the three events is needed, since that was shown, and that shorter
+traces were ruled out *up to 1 event only*.
+
+```bash
+node src/cli.ts diagnose --exact --budget 60 --parallel 4
+```
+
+**Change a report.** Open its `diagnosis.json`, alter anything in it, and verify it once more: `CHANGED`, exit code 5. Someone who works out the digests anew as well gets
+`DIFFERENT` from the recount, as [`test/unit/confidence.test.ts`](../test/unit/confidence.test.ts) shows for replays that are missing, moved to another fork or made to disagree.
+
+**Look at it.** This writes one HTML file and prints its path. The page counts the claim once more, with code of its own.
+
+```bash
+node src/cli.ts view .forklab/diagnoses/<run>
+```
+
+## 2. A real PostgreSQL, with Docker
+
+```bash
+npm run guest:build
+```
+
+```bash
+node src/cli.ts diagnose --incident orders --provider container --exact --parallel 4
+```
+
+```bash
+node src/cli.ts diagnose --incident holds --provider container --exact --parallel 4
+```
+
+Two to three minutes for the first and about one for the second. Both end with 3 events of 14. In `orders` the fault is inside an open transaction, in `holds` it is
+[between two that are committed](woocommerce-70974.md). PostgreSQL is real, and still no memory is captured: the report says `not live`.
+
+## 3. All tests
+
+```bash
+npm ci
+```
+
+```bash
+npm run check
+```
+
+```bash
+npm run test:postgres
+```
+
+## How it can be repeated, when programs are not deterministic
+
+**A gate** is a place in the application's source where a request waits until the trace lets it go on. So which of two requests is first is decided by the trace, and by no clock.
+A wait of any length changes nothing about it, which is why a repair that only waits does not pass.
+
+**Between two gates** nobody steers anything: threads, timers and PostgreSQL go their own way. That is why nothing rests on one replay. For every claim of a diagnosis that is `strict`
+
+- there are at least two replays, each on a fork that was used for nothing else;
+- they have to agree on the verdict **and** on what was observed, down to the rows;
+- one that fails, or is not the captured moment, counts for nothing;
+- a disagreement is never outvoted. The question stays open, and what rests on it is not claimed.
+
+Two that agree are **no probability**. What fails once in a thousand times can pass for clean twice. The repairs, their unrepaired controls and the fresh starts are judged by one replay for each rehearsal.
+
+## Who decides what a failure is
+
+The search knows five answers, `reproduces`, `clean`, `other-failure`, `invalid` and `inconclusive`, and nothing about shops. What is right and wrong comes from the incident:
+
+| | Who says it | Where |
+| - | - | - |
+| What was observed | The machine: raw rows and answers, no verdict | `observe` in [`adapter.json`](../fixtures/incidents/holds/adapter.json) |
+| What must always hold | The incident: SQL, asked by a role that can write nothing | `invariants` in the same file |
+| That the SQL is right | The incident once more, from the raw rows and outside the machine. Two judges that disagree are no judge | `judge` in [`holds.ts`](../src/incidents/holds.ts) |
+| Which failure is looked for | The trace, by invariant, subject and number. Another one is `other-failure` | [`trace.json`](../fixtures/incidents/holds/trace.json) |
+
+**A repair has four rehearsals**, with expectations that were worked out by hand and not read from the program: the witness, the whole recording, ordinary business, and a fresh start. The first three begin at the captured
+moment. All four first run unrepaired. Unless the bug shows there where it should, and ordinary business passes, no repair is judged.
+
+So an oracle that forgets a rule misses what breaks it. `fixes` means that these four passed, and no more.
+
+## What vouches for which file
+
+| File | What there is | What you know then |
+| - | - | - |
+| The evidence of a smoke test, after `attest` | A signature (Ed25519). With `--trust` a run accepts one key and no other | Who signed it, if you know whose key it is |
+| The same without `attest` | Digests, and checks that have to add up | That nothing was changed by accident. The run says `NOT SIGNED` |
+| Every diagnosis and benchmark | Digests, and a claim that can be counted again. **None of them is signed** | That it fits together, and not who made it |
+| [`docs/evidence.json`](../docs/evidence.json), [`docs/projection.json`](../docs/projection.json) | Taken field by field from private reports, whose digests they name | What we say was in them. **You cannot check it**, since the reports name machines and a cluster and are not public |
+
+A person with a Virtax cluster of their own can do the live part again: [Run it on a Virtax server](../README.md#run-it-on-a-virtax-server).
+
+## What was run by which version
+
+- **On Virtax:** versions up to 6, as listed in the [README](../README.md#recorded-on-real-virtax--26-and-27-december-2026). Those runs replayed most of the shorter traces **once**. That was the rule then, and `verify` still holds
+  such a report to it.
+- **Version 7, the strict rule and the incident `holds`:** on MOCK and in local containers. No live run of it is recorded here.

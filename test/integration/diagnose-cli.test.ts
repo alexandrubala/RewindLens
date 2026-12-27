@@ -158,6 +158,16 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.ok(report.body.search!.exact!.lengths!.some(({ admissible, ruledOut }) => ruledOut < admissible));
   });
 
+  test("what the guide for reviewers promises: 60 replays are not enough, and what they did show is still said", async () => {
+    const command = "node src/cli.ts diagnose --exact --budget 60 --parallel 4";
+    for (const path of ["guides/review.md", "docs/index.html"]) assert.ok(readFileSync(join(ROOT, path), "utf8").includes(command), path);
+    const { code, output } = await forklab(...command.split(" ").slice(2));
+    assert.equal(code, 3, output);
+    assert.match(output, /Witness {6}3 events\. Every single event in it is needed, each shown 2 times\. Shorter ones were ruled out up to 1 event only/);
+    assert.match(output, /Outcome {6}INCONCLUSIVE, not live\n {2}- the search ended early: the budget of 60 replays is used up/);
+    assert.doesNotMatch(output, /No shorter part of this trace/);
+  });
+
   test("it runs without the SDK installed", async (t) => {
     const hide = `
       import { registerHooks } from "node:module";

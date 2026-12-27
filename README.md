@@ -8,6 +8,55 @@ An agent that reads a log sees what came before a failure. It does not see what 
 is charged twice, and the recording holds a duplicate payment notice, the usual suspect. Replayed without it, the customer
 is still charged twice. Three other events are what it takes.
 
+## Judge it in 60 seconds
+
+**[Open the recorded demo](https://alexandrubala.github.io/RewindLens/)** and press *See it in 30 seconds*: one open PostgreSQL transaction, captured and carried into its forks. Then pick events yourself. The page looks up what real Virtax runs
+of version 6 and earlier recorded, each with its version. Nothing runs in it, and where nothing was recorded it says so.
+
+Then let it find a cause on your computer. It takes about 20 seconds, Node 22.24.0 or later in the 22 line, and no installation, key or network:
+
+```bash
+node src/cli.ts diagnose --exact --parallel 4
+```
+
+| Look for | It means |
+| - | - |
+| `Witness 3 events` | Of 13 recorded events, these three are enough for the double charge |
+| `all 40 shorter ones … ruled out, each by 2 replays that agreed` | Nothing shorter does it, and none of that rests on a single replay |
+| `one-reference-per-order … DOES-NOT-FIX` | A repair that passes a clean test and fails on the captured state |
+| `not live` | It ran on **MOCK**, which builds every fork anew. Only a cluster shows captured memory |
+
+`node src/cli.ts verify .forklab/diagnoses/<run>` counts the claim again from the single replays, and diagnoses a second time. With `--budget 60` the same diagnosis ends as
+`INCONCLUSIVE`, since what was not shown is not claimed. **[guides/review.md](guides/review.md)** has all of this step by step, with what to expect and what you would have to take our word for.
+
+## How it works
+
+```text
+   1  MACHINE    a microVM runs the application, and PostgreSQL, up to the middle of something
+        |
+   2  POINT      memory, processors and disk, captured at one instant
+        |
+        +----------------+----------------+----------------+
+        |                |                |                |
+   3  FORK             FORK             FORK             FORK       each goes on from that point, on its own copy of the disk
+   4  NETWORK          NETWORK          NETWORK          NETWORK    each has one to itself, with no way out
+        |                |                |                |
+    all events       without A        without B       all events, with a repair
+        |                |                |                |
+        +----------------+----------------+----------------+
+                                 |
+      COMPARED    outside the machines, from raw rows: same moment, other events
+                                 |
+                  the events it takes, what is ruled out, and which repair holds
+```
+
+The four on the left are Virtax's. The comparison is what RewindLens adds, and it is only as good as this: **all branches begin at the very same moment**, so what differs in the end comes from the events.
+
+- **Order comes from gates, and not from the clock.** The application waits at chosen places until the trace lets it go on. What lies between two gates is not steered, so each claim needs replays that agree.
+- **The search knows no shop.** What is right and wrong is said by the incident, from the raw books and outside the machine. With PostgreSQL that is SQL, and the overselling counted a second time from the rows. A repair has to pass four rehearsals, worked out by hand.
+- **What it is not:** it cannot be pointed at any program from outside, all incidents here are synthetic, and `fixes` means that four rehearsals passed. See [Limitations](#limitations).
+- **What vouches for the evidence:** smoke tests can be signed. Diagnoses and benchmarks have digests only, which show a change and not who made them.
+
 <!-- evidence:summary -->
 > **Recorded on real Virtax on 26 and 27 December 2026, each by the version named below.** The checks of memory, disk, isolation and
 > egress passed. `checkout` went from 13 events to exactly 3, `inventory` from 12 to 4 (1-minimal), and `orders`, on a real
@@ -19,9 +68,7 @@ is still charged twice. Three other events are what it takes.
 > no evidence of captured memory or of speed.
 <!-- /evidence:summary -->
 
-**[Try the interactive judge demo](https://alexandrubala.github.io/RewindLens/)** — see in 30 seconds how one open PostgreSQL transaction is captured and carried into its forks, then pick events yourself, look up what was recorded for them, and compare repairs and both benchmarks. The browser only looks up verified observations projected from the real Virtax runs; no microVM runs in it and no raw private reports are embedded.
-
-[Watch the V6 hackathon demo, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v6/rewindlens-demo-v6.mp4) · [Release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6) · [Earlier V5 demonstration](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) · [Earlier V3 demonstration](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
+More: [the V6 film, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v6/rewindlens-demo-v6.mp4) · [its release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6) · earlier films of [V5](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) and [V3](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
 
 ## Recorded on real Virtax — 26 and 27 December 2026
 
@@ -128,7 +175,7 @@ node src/cli.ts benchmark --provider virtax --image public.ecr.aws/docker/librar
 
 ## Demo
 
-The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its centre is `orders`: an open PostgreSQL transaction in forks of a live machine, by version D. `checkout`, `inventory` and both benchmarks follow, each with the commit that made it. The page can be built again from its public projection with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included, and the build refuses any whose digest is not that of a report that was read.
+The [interactive recorded-evidence demo](https://alexandrubala.github.io/RewindLens/) is self-contained and works offline from `docs/index.html`. Its centre is `orders`: an open PostgreSQL transaction in forks of a live machine, by version H. `checkout`, `inventory` and both benchmarks follow, each with the commit that made it. The page can be built again from its public projection with `node scripts/build-demo.ts --page`, and checked with `node scripts/build-demo.ts --check`. The original reports are not included, and the build refuses any whose digest is not that of a report that was read.
 
 Needs Node 22.24.0 or later in the 22 line, and no `npm install`. Nothing leaves your computer.
 
@@ -1028,13 +1075,13 @@ candidates/                        repairs
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, machines that reach each other or that nobody can reach, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
 | **Confirmed on this computer alone** | Several tenants: tokens, whose a thing is, limits, credits, workers that are killed, and two processes that want the last room. On MOCK, with incidents of this repository. Never on a cluster, which is refused |
-| **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
+| **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. Version 7: `orders` and `holds` by the strict rule, every shorter trace by two agreeing replays, 70 and 49 of them, and the same digest for `orders` from a second run. **No memory was captured** |
 | **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, reduced motion, and phone width. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
 | **Additional live V5 checks** | Signed smoke and diagnosis, read-only reconciliation, prepared-disk content comparison on `ff3da42`; controlled crash recovery on `1035462` removed all seven resources, with a concurrent recovery refused while the lease was held. Independent inventory checks showed zero remaining machines, points, disks and networks. |
 | **Additional live V6 checks** | On `afd0b72`, the strict capture policy and process-identity checks ran throughout both smoke tests, PostgreSQL reproduction and diagnosis, and the prepared-disk benchmark. A controlled `kill -9` left seven journal-owned resources and one frozen disk managed by Virtax; the reaper dry-run removed nothing, the explicit removal closed the journal, the frozen disk disappeared with its point, and independent lists were empty. The repeat was a no-op. Late arrivals and a second journal copy were tested on the simulated cluster, not a live multi-host deployment. |
-| **Not yet verified live** | Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
+| **Not yet verified live** | Everything new in version 7: the strict rule for shorter traces, `--confirmations`, and the incident `holds`. Cross-host journal handover, arbitrary interruption and network drift during execution, host-service isolation, physical deletion or encryption guarantees, physical CoW/IOPS/bandwidth consumption, and a shared multi-tenant cluster. The broker uses MOCK and refuses the latter. The older checkout and inventory diagnoses and cold comparison are not new V6 runs. |
 
 ## Limitations
 
