@@ -1,27 +1,28 @@
 // Every command with every option: one that would do nothing is refused, and not passed over in silence.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { onlyThese, parseOptions, type Command, type Option } from "../../src/core/options.ts";
+import { ALL_OPTIONS, onlyThese, parseOptions, type Command, type Option } from "../../src/core/options.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 
-const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made hand-over take-over key trust every times token out credits own-data cpus memory pin live json".split(" ") as Option[];
+const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made hand-over take-over key trust every times token out credits once own-data own-image cpus memory pin live json".split(" ") as Option[];
 const TAKEN: Record<Command, string> = {
-  diagnose: "incident trace seed time exact budget provider proof image wait own-data cpus memory parallel timeout json",
-  reproduce: "incident trace seed time provider proof image wait own-data cpus memory timeout json",
-  benchmark: "incident trace seed time pairs boot pin workload provider proof image wait own-data cpus memory parallel timeout json",
-  run: "candidates time provider proof image wait own-data cpus memory parallel timeout json",
+  diagnose: "incident trace seed time exact budget provider proof trust image own-image wait own-data cpus memory parallel timeout json",
+  reproduce: "incident trace seed time provider proof trust image own-image wait own-data cpus memory timeout json",
+  benchmark: "incident trace seed time pairs boot pin workload provider proof trust image own-image wait own-data cpus memory parallel timeout json",
+  run: "candidates time provider proof trust image own-image wait own-data cpus memory parallel timeout json",
   verify: "parallel candidates timeout",
   view: "",
   publish: "reviewed",
-  smoke: "live image wait cpus memory timeout json",
+  smoke: "live image own-image wait cpus memory timeout json",
   leftovers: "provider",
   recover: "confirm not-made hand-over take-over key trust",
   reconcile: "every times",
   keygen: "",
+  attest: "key out once",
   service: "token out credits incident time parallel not-made json",
   stored: "",
 };
-const given = (option: Option) => (["exact", "own-data", "pin", "live", "json"].includes(option) ? [`--${option}`] : [`--${option}`, "7"]);
+const given = (option: Option) => (["exact", "own-data", "own-image", "pin", "live", "once", "json"].includes(option) ? [`--${option}`] : [`--${option}`, "7"]);
 
 test("a command takes its own options, and refuses every other with the name of the command it belongs to", () => {
   let refused = 0;
@@ -35,7 +36,9 @@ test("a command takes its own options, and refuses every other with the name of 
       assert.throws(() => parseOptions(command, given(option)), (error) => error instanceof UsageError && error.message.startsWith(`--${option} belongs to `) && error.message.includes(`does nothing for ${command}`), `${command} --${option}`);
     }
   }
-  assert.equal(refused, 14 * 34 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
+  // Every option there is stands in the list above, or one could be added that nobody tries here.
+  assert.deepEqual([...ALL_OPTIONS].sort(), [...OPTIONS].sort());
+  assert.equal(refused, 15 * 36 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
 });
 
 test("what is not given has its usual value, and is not taken for given", () => {

@@ -1,6 +1,6 @@
 import { digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
-import type { RunInfo } from "../experiment/report.ts";
+import { signerOf, type RunInfo } from "../experiment/report.ts";
 import { describeFailure, titleOf, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
 
 export interface DiagnosisReport {
@@ -46,7 +46,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
     "RewindLens",
     `Provider     ${body.provider.label}`,
     `Forks        ${FORKS[body.forks]}`,
-    ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}`]),
+    ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}${signerOf(run.live.memoryProof)}`]),
     `Incident     ${titleOf(body)}`,
     `Failure      ${describeFailure(trace.failure)}`,
     `Captured     ${body.captured === null ? "never" : `with ${body.captured.suspended.map((task) => `"${task}"`).join(" and ")} suspended`}`,

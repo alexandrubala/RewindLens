@@ -25,6 +25,7 @@ import { Deadline } from "./core/deadline.ts";
 import { isCommand, onlyThese, parseOptions, type Command, type Values } from "./core/options.ts";
 import { redact, withoutAddress } from "./core/redact.ts";
 import { interruptible, outliveReaders } from "./core/interruptible.ts";
+import { writeNew } from "./core/write-all.ts";
 import { newKeys, readPrivateKey, readTrustedKey } from "./core/signing.ts";
 import { runtimeProblem } from "./core/runtime.ts";
 import { formatStored, storedIn } from "./core/stored.ts";
@@ -85,6 +86,8 @@ and finds out which events the failure needs.
                                            here, and there --take-over <file> --trust <public key>
   node src/cli.ts reconcile [options]      compare all runs of this computer with all that is on a cluster, once or every so often. It
                                            says what is left, came late, is overdue or is in no journal, and removes nothing
+  node src/cli.ts attest <smoke.json>      sign the evidence of a smoke test that passed, so that a run can know who made it:
+                                           --key <private key> --out <file> [--once]. It asks no cluster for anything
   node src/cli.ts keygen <file>            make a key to sign with, and its public half beside it. No file is written over
   node src/cli.ts service <what> [options] jobs of several tenants on this computer, each with a token, limits and credits of its own.
                                            It says what it takes. It runs the incidents above on mock alone, and never on a cluster
@@ -114,6 +117,8 @@ Options for benchmark
 Options for diagnose, reproduce, benchmark and run
   --provider <name>     mock (default) or virtax, and for diagnose and reproduce also container: the machine image in Docker here
   --proof <file>        with virtax: the smoke.json of a smoke test that passed on this cluster within 24 hours
+  --trust <file>        with virtax: the public key that has to have signed that proof, which is then the file that attest wrote. Without
+                        it the proof is checked all the same, and nothing says who made it
   --parallel <n>        branches at once, 1 to ${MOST_CONCURRENT}, and 1 to 16 for run (default 2, and 1 for benchmark)
   --own-data            with virtax: this trace, or these candidates, are not declared to be made up, and you may put them on that
                         cluster. A snapshot keeps all memory and disks. What looks like a key or a password is refused all the same
@@ -127,7 +132,8 @@ Options for leftovers
   --provider <name>     container (default) or virtax
 
 Options for recover
-  --key <file>          the private key of keygen, to sign what is handed over
+  --key <file>          the private key of keygen, to sign what is handed over. For attest too, where --out names the new file and
+                        --once makes it good for one run
   --trust <file>        the public key of whoever may hand over runs to this computer
 
 Options for service
@@ -303,9 +309,10 @@ const openMock = async (): Promise<Opened<ForkProvider>> => ({ provider: await M
 /** The SDK is loaded only here, so that everything on MOCK runs without it. */
 async function loadLive() {
   try {
-    const [connection, proof, smoke, provider, lab, pristine, journal, recovery, calls, capacity, cutOff] = await Promise.all([
+    const [connection, proof, attested, smoke, provider, lab, pristine, journal, recovery, calls, capacity, cutOff] = await Promise.all([
       import("./live/connection.ts"),
       import("./live/proof.ts"),
+      import("./live/attested.ts"),
       import("./live/smoke.ts"),
       import("./providers/virtax/virtax-provider.ts"),
       import("./providers/virtax/virtax-lab.ts"),
@@ -317,7 +324,7 @@ async function loadLive() {
       import("./providers/virtax/cut-off.ts"),
     ]);
     const { RUN_LABEL } = await import("./providers/virtax/virtax-run.ts");
-    return { ...connection, ...proof, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, ...calls, ...capacity, ...cutOff, RUN_LABEL };
+    return { ...connection, ...proof, ...attested, ...smoke, ...provider, ...lab, ...pristine, ...journal, ...recovery, ...calls, ...capacity, ...cutOff, RUN_LABEL };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
     throw new UsageError("the Virtax SDK is not installed. Run: npm ci");
@@ -349,6 +356,8 @@ function endJournal(journal: Journal, runId: string): void {
  */
 interface Asked {
   readonly proof: string | undefined;
+  /** The public key that has to have signed the proof. Without one, an unsigned proof is taken, and said to be that. */
+  readonly trust: string | undefined;
   readonly image: string;
   readonly waitMs: number;
   readonly contents: Contents;
@@ -360,7 +369,7 @@ interface Asked {
 }
 
 async function openVirtax<Made>(
-  { proof: proofPath, image, waitMs, contents, ownAllowed, ownImage, size, machines }: Asked,
+  { proof: proofPath, trust, image, waitMs, contents, ownAllowed, ownImage, size, machines }: Asked,
   make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
@@ -372,8 +381,13 @@ async function openVirtax<Made>(
   const settings = clusterSettings();
   const inventory = preflight(contents, image, { ownAllowed, ownImage, key: settings.apiKey });
   const live = await loadLive();
-  const evidence = readReport(proofPath);
-  const proof = live.acceptProof(evidence, { apiSha256: settings.apiSha256, image, now: new Date() });
+  const given = readReport(proofPath);
+  const wanted = { apiSha256: settings.apiSha256, image, now: new Date() };
+  if (trust === undefined && live.looksAttested(given)) throw new UsageError("this proof is signed. Say whose key you believe: --trust <their public key>");
+  const signedProof = trust === undefined ? null : live.acceptAttested(given, { ...wanted, trusted: readTrustedKey(resolve(trust)), audience: live.OPERATOR });
+  const evidence = live.looksAttested(given) ? given.evidence : given;
+  const proof = signedProof ?? live.acceptProof(evidence, wanted);
+  if (signedProof === null) warn("NOT SIGNED the proof was checked, and nothing says who made it. Whoever can write that file can write one that passes. To know: attest, and --trust");
   return async ({ runId, signal, emit, deadline }) => {
     const { client, build } = await live.openCluster(settings);
     let digest: string | null = null;
@@ -384,6 +398,8 @@ async function openVirtax<Made>(
       const calls = new live.Calls({ callMs: live.CALL_MS, retryMs: live.CALL_MS, signal, until: deadline });
       const room = await live.roomFor(client, calls, size, machines);
       if (room.impossible !== null) throw new UsageError(`${room.impossible}. Nothing was made`);
+      // The last thing before something is made, so that nothing that is refused uses it up.
+      if (signedProof !== null && signedProof.once !== null) (await import("./live/used-proofs.ts")).useOnce(join(await privateDirectory(join(DATA, "proofs")), "used.db"), signedProof.once);
       announce(build, runId);
       if (room.tight !== null) warn(oneLine(`TIGHT      ${room.tight}. The cluster keeps no room free for a run, so machines may have to wait or be refused`));
       warn(formatInventory(inventory));
@@ -419,7 +435,7 @@ async function openVirtax<Made>(
         provider,
         inventory,
         room,
-        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, image: inventory.image, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt } },
+        live: { build, apiSha256: settings.apiSha256, transport: settings.transport, data: inventory.data, image: inventory.image, machines: { ...size, atOnce: machines }, memoryProof: { runId: proof.runId, digest: proof.digest, finishedAt: proof.finishedAt, ...(signedProof === null ? {} : { signedBy: signedProof.signedBy }) } },
         image: () => ({ reference: image, digest }),
         close: async () => {
           endJournal(kept, runId);
@@ -481,7 +497,7 @@ const BESIDE = 2;
 
 async function openLab(values: Values, incident: Incident, trace: Trace, concurrency: number): Promise<Open<Lab>> {
   if (values.provider !== "container") return await opener(values, incident, async () => contentsOf(incident, trace), async (opening) => openMockLab(incident)(opening), (live, made): Lab => new live.VirtaxLab(made), concurrency + BESIDE);
-  onlyForCluster(values, ["proof", "wait", "own-image", "own-data", "cpus", "memory"]);
+  onlyForCluster(values, ["proof", "trust", "wait", "own-image", "own-data", "cpus", "memory"]);
   return await openContainerLab(incident, values.image);
 }
 
@@ -615,7 +631,7 @@ async function contentsOfRun(directory: string): Promise<Contents> {
 }
 
 /** On this computer there is no machine to wait for, and nothing that a proof could vouch for. */
-function onlyForCluster(values: Values, options: readonly ("proof" | "wait" | "image" | "own-image" | "own-data" | "cpus" | "memory")[]): void {
+function onlyForCluster(values: Values, options: readonly ("proof" | "trust" | "wait" | "image" | "own-image" | "own-data" | "cpus" | "memory")[]): void {
   const odd = options.find((option) => values[option] !== undefined && values[option] !== false);
   if (odd !== undefined) throw new UsageError(`--${odd} goes with --provider virtax`);
 }
@@ -642,12 +658,12 @@ async function opener<Made>(
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
       throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
     }
-    const asked = { proof: values.proof, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], ownImage: values["own-image"], size: sizeFrom(values), machines };
+    const asked = { proof: values.proof, trust: values.trust, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], ownImage: values["own-image"], size: sizeFrom(values), machines };
     return await openVirtax(asked, (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
   if (values.provider !== "mock") throw new UsageError(`no such provider: ${values.provider}`);
-  onlyForCluster(values, ["proof", "wait", "image", "own-image", "own-data", "cpus", "memory"]);
+  onlyForCluster(values, ["proof", "trust", "wait", "image", "own-image", "own-data", "cpus", "memory"]);
   return mock;
 }
 
@@ -837,6 +853,23 @@ async function keygen(args: string[]): Promise<number> {
   if (path === undefined || extra.length > 0) throw new UsageError("keygen takes the name of one new file");
   const { keyId, publicPath } = newKeys(resolve(path));
   say(`Private    ${path}, for you alone. Whoever has it can sign as you\nPublic     ${publicPath}, for whoever is to believe you\nKey        ${keyId}, to compare over another way than the one the file takes`);
+  return EXIT.ok;
+}
+
+/** Signs evidence that would vouch for a run today, for the runs of an operator. What it signs has to be read first by whoever has the key. */
+async function attest(args: string[]): Promise<number> {
+  const { given, positionals } = parseOptions("attest", args);
+  const [path, ...extra] = positionals;
+  if (path === undefined || extra.length > 0 || given.key === undefined || given.out === undefined) throw new UsageError("to sign a proof: attest <smoke.json> --key <private key> --out <new file>");
+  const live = await loadLive();
+  const made = live.attest(readReport(path), { key: readPrivateKey(resolve(given.key)), once: given.once === true });
+  try {
+    writeNew(resolve(given.out), jsonOf(made));
+  } catch (error) {
+    throw new UsageError(`${given.out} was not written: ${(error as NodeJS.ErrnoException).code === "EEXIST" ? "it is there already" : (error as Error).message}`);
+  }
+  const { statement, keyId } = made.attestation;
+  say(`Signed     smoke test ${statement.runId}, on build ${statement.build}, until ${statement.expiresAt}, for ${statement.once ? "one run" : "any run before that"}\nKey        ${keyId}\nWritten    ${given.out}`);
   return EXIT.ok;
 }
 
@@ -1040,7 +1073,7 @@ function reportLeftovers({ left }: CleanupReceipt): boolean {
 }
 
 const COMMANDS: Readonly<Record<Command, (args: string[]) => Promise<number>>> = {
-  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, stored, service,
+  diagnose: diagnoseCommand, reproduce: reproduceCommand, benchmark: benchmarkCommand, run, verify, view, publish, smoke, leftovers, recover, reconcile: reconcileCommand, keygen, attest, stored, service,
 };
 
 async function main([command, ...args]: string[]): Promise<number> {

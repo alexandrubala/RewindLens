@@ -24,7 +24,8 @@ export interface ProofFor {
 
 /**
  * Decides whether a smoke test's evidence vouches for the run about to start. Works the outcome out again from the
- * checks, and does not take the file's word for it. A file made to deceive can still pass, since nothing signs it.
+ * checks, and does not take the file's word for it. That verifies the file, and does not say who made it: one that was made to
+ * deceive can still pass, since nothing signs it. For that there is `acceptAttested`.
  */
 export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
   const refuse = (why: string): never => {

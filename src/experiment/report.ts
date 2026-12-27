@@ -65,7 +65,13 @@ export interface RunInfo {
     /** What each machine had, and how many there were at most. Earlier reports do not say, and had 1 processor and 1 GiB. */
     readonly machines?: { readonly cpus: number; readonly memoryBytes: number; readonly atOnce: number };
     /** The separate smoke test that showed RAM carried into forks here. This experiment does not show it itself. */
-    readonly memoryProof: { readonly runId: string; readonly digest: string; readonly finishedAt: string };
+    readonly memoryProof: {
+      readonly runId: string;
+      readonly digest: string;
+      readonly finishedAt: string;
+      /** The key that signed it, by its digest. Not there where nothing signs it: then nobody can say who made that evidence. */
+      readonly signedBy?: string;
+    };
   };
 }
 
@@ -75,6 +81,9 @@ export interface Report {
   readonly digest: string;
   readonly body: ReportBody;
 }
+
+/** Who vouches for a smoke test, for people. Evidence that nothing signs was checked, and could have been made by anybody. */
+export const signerOf = ({ signedBy }: NonNullable<RunInfo["live"]>["memoryProof"]): string => (signedBy === undefined ? ", which nothing signs" : `, signed with the key ${signedBy.slice(0, 16)}`);
 
 export function digestOfBody(body: ReportBody): string {
   return digestOf(body);
@@ -97,7 +106,7 @@ export function formatReport({ run, body, digest }: Report): string {
     `Provider   ${body.provider.label}`,
     run.live === undefined
       ? "Memory     not captured, files only"
-      : `Memory     shown by smoke test ${run.live.memoryProof.runId}, not by this run, whose state is in files`,
+      : `Memory     shown by smoke test ${run.live.memoryProof.runId}${signerOf(run.live.memoryProof)}, not by this run, whose state is in files`,
     `Subject    ${body.subject.id}${body.subject.synthetic ? " (synthetic fixture)" : ""}`,
     `Baseline   ${body.baseline?.fingerprint.slice(0, 16) ?? "none"}`,
     "",

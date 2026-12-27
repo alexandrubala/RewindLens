@@ -1,6 +1,6 @@
 import { canonicalJson, digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
-import type { RunInfo } from "../experiment/report.ts";
+import { signerOf, type RunInfo } from "../experiment/report.ts";
 import { describeFailure, titleOf } from "../causal/diagnosis.ts";
 import type { BenchmarkBody, BenchmarkEvidence } from "./benchmark.ts";
 import { STAGES, type Stage } from "./sample.ts";
@@ -40,7 +40,7 @@ export function formatBenchmark({ run, body, digest, evidence }: BenchmarkReport
   const out = [
     `RewindLens benchmark${body.provider.live ? "" : ", NOT LIVE"}`,
     `Provider     ${body.provider.label}`,
-    ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}`]),
+    ...(run.live === undefined ? [] : [`Memory       shown by smoke test ${run.live.memoryProof.runId}, on build ${run.live.build}${signerOf(run.live.memoryProof)}`]),
     `Incident     ${titleOf(body)}, ${describeFailure(trace.failure)}, seed ${trace.seed}`,
     `Arms         fork: warm up once, capture, fork for each replay. restart: start and warm up again for each replay`,
     `Samples      ${settings.pairs} pairs for each length, taking turns in going first, ${settings.parallel} replays at once`,

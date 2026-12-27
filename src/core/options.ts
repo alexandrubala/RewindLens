@@ -31,6 +31,7 @@ const OPTIONS = {
   token: { type: "string" },
   out: { type: "string" },
   credits: { type: "string" },
+  once: { type: "boolean" },
   "own-data": { type: "boolean" },
   "own-image": { type: "boolean" },
   cpus: { type: "string" },
@@ -40,9 +41,10 @@ const OPTIONS = {
 } as const;
 
 export type Option = keyof typeof OPTIONS;
+export const ALL_OPTIONS = Object.keys(OPTIONS) as readonly Option[];
 
 const SIZE = ["cpus", "memory"] as const;
-const CLUSTER = ["provider", "proof", "image", "own-image", "wait", "own-data", ...SIZE] as const;
+const CLUSTER = ["provider", "proof", "trust", "image", "own-image", "wait", "own-data", ...SIZE] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
 const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, "own-image": false, pin: false, live: false, json: false };
@@ -61,6 +63,7 @@ const TAKES = {
   recover: ["confirm", "not-made", "hand-over", "take-over", "key", "trust"],
   reconcile: ["every", "times"],
   keygen: [],
+  attest: ["key", "out", "once"],
   stored: [],
   service: ["token", "out", "credits", "incident", "time", "parallel", "not-made", "json"],
 } as const satisfies Record<string, readonly Option[]>;
@@ -89,7 +92,7 @@ export function parseOptions(command: Command, args: string[]) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   onlyThese(parsed.values, TAKES[command], command);
-  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen", "service"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
+  if (parsed.positionals.length > 0 && !["verify", "view", "publish", "recover", "keygen", "attest", "service"].includes(command)) throw new UsageError(`${command} takes options alone, and not ${parsed.positionals[0]}`);
   const { values: given, positionals } = parsed;
   return { given, values: { ...DEFAULTS, ...given }, positionals };
 }
