@@ -132,6 +132,7 @@ const RULES: { readonly [Type in EventType]: Rule } = {
   "image.resolved": shape<EventData["image.resolved"]>({ reference: maybe(name), digest: maybe(name) }),
   "machine.waiting": shape<EventData["machine.waiting"]>({ machine: name, why: clusters }),
   "call.problem": shape<EventData["call.problem"]>({ stage: name, outcome: name, class: maybe(name), code: maybe(name), attempts: number, ms: number, message: maybe(clusters) }),
+  "call.attempt": shape<EventData["call.attempt"]>({ stage: name, attempt: number, outcome: name, class: maybe(name), code: maybe(name), ms: number, pauseMs: maybe(number), message: maybe(clusters) }),
   "storage.seen": (value) => {
     const { kind } = (value ?? {}) as Partial<StorageSeen>;
     return kind !== undefined && Object.hasOwn(STORAGE, kind) ? STORAGE[kind](value) : unread(value);

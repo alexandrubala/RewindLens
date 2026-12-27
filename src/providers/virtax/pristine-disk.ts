@@ -43,11 +43,11 @@ export class PristineDisk implements PreparedSource {
     this.#client = options.lab.client;
     this.#runId = pristineRunId(options.lab.runId);
     const { observe, ...rest } = options.lab;
-    const { image, call, storage } = observe ?? {};
+    const { image, call, attempt, storage } = observe ?? {};
     this.#own = new VirtaxRun({
       ...rest,
       runId: this.#runId,
-      observe: { ...(options.created === undefined ? {} : { created: options.created }), ...(image === undefined ? {} : { image }), ...(call === undefined ? {} : { call }), ...(storage === undefined ? {} : { storage }) },
+      observe: { ...(options.created === undefined ? {} : { created: options.created }), ...(image === undefined ? {} : { image }), ...(call === undefined ? {} : { call }), ...(attempt === undefined ? {} : { attempt }), ...(storage === undefined ? {} : { storage }) },
     });
   }
 

@@ -6,7 +6,7 @@ import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
-import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type CallRecord } from "./calls.ts";
+import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type AttemptRecord, type CallRecord } from "./calls.ts";
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
@@ -43,6 +43,8 @@ export interface Observer {
   image?(image: ResolvedImage): void;
   /** Why a machine does not run yet, in the cluster's own words. */
   waiting?(machine: string, why: string): void;
+  /** Each attempt of such a call, as soon as it is over. */
+  attempt?(record: AttemptRecord): void;
   /** A call that failed or had to be asked again. */
   call?(record: CallRecord): void;
   /** What the cluster says of a disk or a point once it can be used, and of all that is removed. It costs no call of its own. */
@@ -136,7 +138,7 @@ export class VirtaxRun {
     this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
     this.#observe = options.observe ?? {};
     this.#signal = options.until === undefined ? options.signal : AbortSignal.any([...(options.signal === undefined ? [] : [options.signal]), options.until.ended]);
-    this.#calls = new Calls({ until: options.until, callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: this.#signal, observe: (record) => this.#tell(({ call }) => call?.(record)) });
+    this.#calls = new Calls({ until: options.until, callMs: options.callMs ?? CALL_MS, retryMs: options.retryMs ?? 30_000, signal: this.#signal, observe: (record) => this.#tell(({ call }) => call?.(record)), attempt: (record) => this.#tell(({ attempt }) => attempt?.(record)) });
     this.#provenDigest = options.provenDigest;
     this.#fence = new Fence(this.#client, this.#calls, this.labels);
   }

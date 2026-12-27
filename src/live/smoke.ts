@@ -239,6 +239,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
       },
       waiting: (machine, why) => emit("machine.waiting", { machine, why }),
       call: (record) => emit("call.problem", record),
+      attempt: (record) => emit("call.attempt", record),
       storage: (seen) => emit("storage.seen", seen),
     },
   });

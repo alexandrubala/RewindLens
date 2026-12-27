@@ -37,6 +37,24 @@ export interface CallRecord {
   readonly message: string | null;
 }
 
+/**
+ * One attempt of a call that failed at least once, told as soon as it is over, so that it is known also of a run that is killed in
+ * the pause after it. An attempt that was answered follows only after one that was not.
+ */
+export interface AttemptRecord {
+  readonly stage: string;
+  /** From 1 on. */
+  readonly attempt: number;
+  readonly outcome: Outcome | "answered";
+  readonly class: string | null;
+  readonly code: string | null;
+  /** For this attempt alone. */
+  readonly ms: number;
+  /** How long nothing is done before the next one, or null where this was the last. */
+  readonly pauseMs: number | null;
+  readonly message: string | null;
+}
+
 /** Keeps what the SDK said, and adds which call it was, how often and how long it was tried, and whether it may have been done. */
 export class CallFailed extends Error {
   readonly record: CallRecord;
@@ -127,6 +145,8 @@ export interface CallsOptions {
   readonly budgetMs?: number;
   /** Told of every call that failed or was asked more than once. */
   readonly observe?: ((record: CallRecord) => void) | undefined;
+  /** Told of each attempt of such a call. */
+  readonly attempt?: ((record: AttemptRecord) => void) | undefined;
 }
 
 /**
@@ -185,7 +205,7 @@ export class Calls {
    * ends it with the reason for that, and the end of its time with a `TookTooLong`.
    */
   async wait<Result>(stage: string, ms: number, work: (signal: AbortSignal) => Promise<Result>): Promise<Result> {
-    const { signal, observe } = this.#options;
+    const { signal } = this.#options;
     signal?.throwIfAborted();
     const began = performance.now();
     const most = this.#within(ms);
@@ -197,34 +217,47 @@ export class Calls {
       signal?.throwIfAborted();
       const failure = failureOf(error);
       if (!limit.aborted && failure === undefined) throw error;
-      const record: CallRecord = {
-        stage, outcome: outcomeOf(error), ...sorted(error), attempts: 1, ms: Math.round(performance.now() - began), message: toldBy(messageOf(error)),
-      };
-      observe?.(record);
+      const said = { outcome: outcomeOf(error), ...sorted(error), ms: Math.round(performance.now() - began), message: toldBy(messageOf(error)) };
+      const record: CallRecord = { stage, attempts: 1, ...said };
+      this.#tell({ stage, attempt: 1, pauseMs: null, ...said }, record);
       throw limit.aborted ? new TookTooLong(`${stage} took longer than ${most} ms`, { cause: error }) : new CallFailed(record, error);
     }
   }
 
   async #tried<Result>(stage: string, work: () => Promise<Result>, ms: number, again: (error: unknown) => boolean): Promise<Result> {
-    const { retryMs, signal, observe } = this.#options;
+    const { retryMs, signal } = this.#options;
     const began = performance.now();
     const spent = () => Math.round(performance.now() - began);
     for (let attempts = 1, pause = 100; ; attempts++, pause = Math.min(pause * 2, 2000)) {
       signal?.throwIfAborted();
+      const sent = performance.now();
+      const alone = () => Math.round(performance.now() - sent);
       try {
         const result = await this.#attempt(work, this.#within(ms));
-        if (attempts > 1) observe?.({ stage, outcome: "answered", class: null, code: null, attempts, ms: spent(), message: null });
+        const said = { outcome: "answered", class: null, code: null, message: null } as const;
+        if (attempts > 1) this.#tell({ stage, attempt: attempts, ms: alone(), pauseMs: null, ...said }, { stage, attempts, ms: spent(), ...said });
         return result;
       } catch (error) {
+        const said = { outcome: outcomeOf(error), ...sorted(error), message: toldBy(messageOf(error)) };
         if (again(error) && spent() + pause <= retryMs && this.#left() > pause && !signal?.aborted) {
+          this.#tell({ stage, attempt: attempts, ms: alone(), pauseMs: pause, ...said });
           await sleep(pause, undefined, signal === undefined ? {} : { signal }).catch(() => signal!.throwIfAborted());
           continue;
         }
-        const message = toldBy(messageOf(error));
-        const record: CallRecord = { stage, outcome: outcomeOf(error), ...sorted(error), attempts, ms: spent(), message };
-        observe?.(record);
+        const record: CallRecord = { stage, attempts, ms: spent(), ...said };
+        this.#tell({ stage, attempt: attempts, ms: alone(), pauseMs: null, ...said }, record);
         throw new CallFailed(record, error);
       }
+    }
+  }
+
+  /** Whoever listens may fail. What the cluster has answered still counts, and what has to be removed is still removed. */
+  #tell(attempt: AttemptRecord, record?: CallRecord): void {
+    const { observe, attempt: each } = this.#options;
+    for (const say of [() => each?.(attempt), () => record !== undefined && observe?.(record)]) {
+      try {
+        say();
+      } catch {}
     }
   }
 
