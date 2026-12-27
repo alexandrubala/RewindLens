@@ -10,6 +10,8 @@ is still charged twice. Three other events are what it takes.
 
 ## Judge it in 60 seconds
 
+**[Watch the V7 contest film, 2:51 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v7/rewindlens-demo-v7.mp4)** · [release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v7)
+
 **[Open the recorded demo](https://alexandrubala.github.io/RewindLens/)** and press *See it in 30 seconds*: one open PostgreSQL transaction, captured and carried into its forks. Then pick events yourself. The page looks up what real Virtax runs
 of version 7 and of earlier ones recorded, each with its version. Nothing runs in it, and where nothing was recorded it says so.
 
@@ -80,7 +82,7 @@ The four on the left are Virtax's. The comparison is what RewindLens adds, and i
 > anew, and is no evidence of captured memory or of speed.
 <!-- /evidence:summary -->
 
-More: [the V6 film, 2:55 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v6/rewindlens-demo-v6.mp4) · [its release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6) · earlier films of [V5](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) and [V3](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
+Earlier demonstration films: [V6](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6), [V5](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v5) and [V3](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v3)
 
 ## Recorded on real Virtax — 26 and 27 December 2026
 

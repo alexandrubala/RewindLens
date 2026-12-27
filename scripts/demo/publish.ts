@@ -12,7 +12,7 @@ const FILLED = /<script id="projection" type="application\/json">([^<]*)<\/scrip
 export const LINKS: readonly string[] = [
   "https://github.com/alexandrubala/RewindLens",
   "https://github.com/alexandrubala/RewindLens.git",
-  "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v6",
+  "https://github.com/alexandrubala/RewindLens/releases/tag/demo-v7",
   // Where others reported the race that one of the cases is modelled on.
   "https://github.com/woocommerce/woocommerce/issues/70974",
 ];
