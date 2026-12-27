@@ -3,6 +3,7 @@ import { writeAll } from "../core/write-all.ts";
 import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import type { Provenance } from "./candidate.ts";
 import type { ScenarioResult, Verdict } from "./verdict.ts";
+import type { Inventory } from "../live/capture-policy.ts";
 import type { SmokeCheck } from "../live/smoke.ts";
 import type { PreparedDisk } from "../benchmark/prepared.ts";
 import type { Sample } from "../benchmark/sample.ts";
@@ -26,6 +27,7 @@ export interface EventData {
   "cleanup.finished": CleanupReceipt;
   "run.failed": { message: string };
   /** From Virtax only: what was made on the cluster, how long it took, and why a machine is not running yet. */
+  "capture.inventory": Inventory;
   "resource.created": Resource & { label: string };
   "operation.timed": Timing;
   "image.resolved": ResolvedImage;

@@ -547,6 +547,19 @@ anything is made. The capture code has changed since the recorded runs, so a pro
 The proof also names what its image stood for, and no machine boots from anything else. Where the cluster does not say what a
 tag stands for, as in the recorded runs, only an image given by its digest is taken, as `<image>@sha256:…`.
 
+**A snapshot holds everything that is in its machine:** all memory with whatever keys and data the application has at that
+moment, every disk, and the arguments and environment of every process. Every fork has all of it too. It cannot be cleaned
+afterwards, and cleaning the application before the capture would change the moment that is to be captured. So what must not be
+in it is refused before anything is sent:
+
+- **Data has to be declared.** A trace of your own that does not say `"synthetic": true`, and candidates from another directory,
+  take `--own-data`: your word that they may lie on that cluster. The report keeps it under `run.live.data`.
+- **What looks like a secret is refused in any case:** private keys, tokens with a known form, addresses with a password in
+  them, values under names like `password` or `apiKey`, and the key of the cluster itself. The refusal says where and of what
+  kind, and does not repeat it. A password without a form or a telling name goes unnoticed.
+- **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
+  and SHA-256, and what was not looked into, such as the files and the environment of the image.
+
 ### 6. The benchmark on microVMs
 
 ```bash

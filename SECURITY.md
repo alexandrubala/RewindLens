@@ -78,6 +78,14 @@ still works and can still be repaired. It runs in local containers.
   ARP, that names other than its own network's are refused, and that it can reach the host services an operator has added. They
   name no metadata service and say nothing of IPv6, so neither is claimed here: what a machine takes for its addresses and name
   servers is in the evidence, under `probes`.
+- **A snapshot is a copy of everything.** Memory, disks and the environment of every process are in the point, in every fork, and
+  in the storage of the cluster, for whoever may use its key. RewindLens refuses [data that nobody declared to be made up, and
+  what looks like a secret](README.md#5-a-diagnosis-on-microvms), but does not look into the image. The vendor documents no end
+  date for a point. So each thing of a run is labelled `forklab-expires`, a day after the run began, and `leftovers` calls it
+  overdue after that. Nothing is removed by the date alone: `recover` does it, on your word.
+- **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
+  still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
+  not put it there.
 - **An address without `https` is not encrypted.** It is refused unless `VIRTAX_PLAINTEXT` names one of two exceptions, and then
   [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.

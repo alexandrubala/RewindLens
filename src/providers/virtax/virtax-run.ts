@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } from "virtax";
+import { assertNoSecret } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
@@ -7,6 +8,7 @@ import { assertProven } from "./proven-image.ts";
 import { sweep, type Kind, type Labelled } from "./sweep.ts";
 
 export const RUN_LABEL = "forklab-run";
+export const EXPIRES_LABEL = "forklab-expires";
 export const NET = "eth0";
 /** Every operation inside a machine is done as one user, so files and commands agree on who owns what. */
 export const AS_ROOT = { user: "root" } as const;
@@ -64,6 +66,10 @@ export interface VirtaxRunOptions {
    * anything else then. Left out where no proof is spoken of, as by the smoke test, which makes it.
    */
   readonly provenDigest?: string | null;
+  /** Values that never go into a machine, whatever they look like. */
+  readonly secrets?: readonly string[];
+  /** When whatever is left of the run is overdue. It is a label for people and for `recover`: the cluster removes nothing by itself. */
+  readonly expires?: string;
 }
 
 /**
@@ -82,6 +88,7 @@ export class VirtaxRun {
   readonly #observe: Observer;
   readonly #signal: AbortSignal | undefined;
   readonly #provenDigest: string | null | undefined;
+  readonly #secrets: readonly string[];
   #unheard: { readonly error: unknown } | undefined;
   /** The network of each machine, by the machine's name. */
   readonly #networks = new Map<string, Network>();
@@ -91,7 +98,8 @@ export class VirtaxRun {
     this.#runId = options.runId;
     this.#journal = options.journal ?? new Journal();
     const { owner } = this.#journal;
-    this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }) };
+    this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }), ...(options.expires === undefined ? {} : { [EXPIRES_LABEL]: options.expires }) };
+    this.#secrets = options.secrets ?? [];
     this.#waitMs = options.waitMs ?? 120_000;
     this.#teardownMs = options.teardownMs ?? TEARDOWN_MS;
     this.#settleMs = options.settleMs ?? Math.min(10_000, options.retryMs ?? 30_000);
@@ -109,6 +117,8 @@ export class VirtaxRun {
     const client = this.#client;
     const [program, ...args] = command;
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
+    this.assertHarmless(`the command of machine ${name}`, command.join("\n"));
+    this.assertHarmless(`the image reference of machine ${name}`, image);
     const shared = beside === undefined ? undefined : this.#networks.get(beside);
     if (beside !== undefined && shared === undefined) throw new Error(`there is no machine ${beside} to put ${name} beside`);
     // `image.oci(reference)` may answer with a disk made before, by someone else. This one is always the run's own.
@@ -117,8 +127,14 @@ export class VirtaxRun {
     return await this.#start(name, network, (described) => client.machine.create({ ...described, from, command: [program], args, devices: [this.#net(network)] }));
   }
 
+  /** The last look at what goes into a machine. Whoever starts a run has looked before, and says it in better words. */
+  assertHarmless(where: string, text: string): void {
+    assertNoSecret(where, text, this.#secrets);
+  }
+
   /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
   async imageDisk(name: string, image: string): Promise<{ readonly disk: Disk; readonly from: OciImage }> {
+    this.assertHarmless(`the image reference of disk ${name}`, image);
     const disk = await this.#disk(name, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => this.#client.disk.fromImage(image, described));
     return { disk, from: await this.#imageOn(disk, image) };
   }
@@ -157,6 +173,8 @@ export class VirtaxRun {
 
   async exec(machine: Machine, command: readonly string[], options: { input?: string; cwd?: string; timeoutMs: number }): Promise<ExecResult> {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
+    this.assertHarmless(`a command for machine ${machine.id}`, command.join("\n"));
+    this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
     const started = performance.now();
     const ran = await this.#client.machine.exec(machine, command, {
       ...AS_ROOT,

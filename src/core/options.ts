@@ -20,16 +20,17 @@ const OPTIONS = {
   candidates: { type: "string" },
   reviewed: { type: "string" },
   confirm: { type: "string" },
+  "own-data": { type: "boolean" },
   live: { type: "boolean" },
   json: { type: "boolean" },
 } as const;
 
 export type Option = keyof typeof OPTIONS;
 
-const CLUSTER = ["provider", "proof", "image", "wait"] as const;
+const CLUSTER = ["provider", "proof", "image", "wait", "own-data"] as const;
 const RECORDED = ["incident", "trace", "seed", "time"] as const;
 
-const DEFAULTS = { provider: "mock", time: "600000", exact: false, live: false, json: false };
+const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": false, live: false, json: false };
 
 /** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
 const TAKES = {

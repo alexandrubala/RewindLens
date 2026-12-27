@@ -70,7 +70,10 @@ export class VirtaxProvider implements ForkProvider {
   async write(machine: Machine, files: FileSet): Promise<void> {
     const { fs } = this.#client.machine;
     const target = this.#machine(machine);
-    for (const path of files.keys()) assertRelativePath(path);
+    for (const [path, bytes] of files) {
+      assertRelativePath(path);
+      this.#run.assertHarmless(`the file ${path}`, new TextDecoder().decode(bytes));
+    }
     for (const [path, bytes] of files) {
       const segments = path.split("/").slice(0, -1);
       for (let depth = 1; depth <= segments.length; depth++) {
