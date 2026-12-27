@@ -20,7 +20,8 @@ Please try it on your own computer or your own cluster. No customer data, no key
 an answer there, the fix is made in private, and it is published together with a description that names you if you wish. This is
 a small project: there is no bounty, and no time is promised. Holes in Virtax, PostgreSQL, Node or Alpine belong to those projects.
 
-Only the newest commit on `main` gets fixes.
+Fixes go into the newest code alone. That is the newest commit on `main` once the branch with a fix is merged there, and until
+then that branch. Older commits, and images made from them, get none. This page describes the code that it comes with.
 
 ## What is protected, and from whom
 

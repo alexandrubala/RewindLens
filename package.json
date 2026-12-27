@@ -2,6 +2,7 @@
   "name": "rewindlens",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Finds out which events a failure needs, by replaying parts of a trace on forks of the moment before it.",
   "type": "module",
   "engines": {

@@ -1,7 +1,7 @@
 // What the repository promises about itself: the Node it runs on, and what may happen by itself on GitHub.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { OLDEST_NODE, runtimeProblem } from "../../src/core/runtime.ts";
@@ -84,4 +84,26 @@ test("no test keeps anything among real reports: whoever starts the command line
   // Those that name the real one read evidence there, and write nothing.
   const naming = files.filter(([name, text]) => name !== "unit/repository.test.ts" && /\.forklab/.test(text));
   assert.deepEqual(naming.flatMap(([name, text]) => (text.match(/.*\.forklab.*/g) ?? []).filter((line) => !/\.forklab\/evidence|\/program\/\.forklab/.test(line)).map((line) => `${name}: ${line.trim()}`)), []);
+});
+
+test("no licence is given while nobody has chosen one, and the documents say so", () => {
+  assert.equal(manifest.license, "UNLICENSED");
+  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "UNLICENSED");
+  assert.match(read("README.md"), /\*\*No licence has been chosen\.\*\* All rights are reserved/);
+  assert.deepEqual(readdirSync(ROOT).filter((name) => /^(licen[cs]e|copying)/i.test(name)), []);
+});
+
+test("the documents name every command and only files that are there", () => {
+  const documents = ["README.md", "SECURITY.md", ...readdirSync(join(ROOT, "guides")).map((name) => `guides/${name}`)];
+  const [help] = /const HELP = `[^]*?`;/.exec(read("src/cli.ts"))!;
+  for (const command of ["diagnose", "reproduce", "benchmark", "run", "verify", "view", "publish", "smoke", "leftovers", "stored"]) {
+    assert.match(help, new RegExp(`node src/cli\\.ts ${command}\\b`), command);
+    assert.ok(read("README.md").split("## Architecture")[1]!.split("\n").find((line) => line.startsWith("src/cli.ts"))!.includes(command), command);
+  }
+  for (const document of documents) {
+    const text = read(document);
+    const links = [...text.matchAll(/\]\((?!https?:|#)([^)#]+)/g)].map(([, path]) => join(document, "..", path!));
+    const named = [...text.matchAll(/^((?:src|fixtures|viewer|guest|candidates)\/[\w./-]*\w\/?)\s/gm)].map(([, path]) => path!);
+    assert.deepEqual([...links, ...named].filter((path) => !existsSync(join(ROOT, path))), [], document);
+  }
 });

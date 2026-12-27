@@ -682,7 +682,9 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke
+src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, leftovers, stored
+src/core/options.ts                which command takes which option
+src/core/private-files.ts          where reports lie, for nobody else to read
 src/causal/trace.ts                traces, and which parts of one can happen
 src/causal/search.ts               the search and its claims, knows no application and no machine
 src/causal/diagnosis.ts            one diagnosis: capture, replays, fresh start, repairs, isolation
@@ -736,7 +738,8 @@ candidates/                        repairs
 - **Unfinished work is really unfinished.** Applications wait in suspended functions, which exist in memory only. The host
   inside the machine is the scheduler: one event at a time, no timers, no files, ties broken by the seed.
 - **Repairs meet the state as it is.** New code gets the old data, and work that is suspended goes on in the old code.
-- **The code behind the smoke proof is left alone.** Removing one branch early is a file of its own beside it.
+- **The code behind the smoke proof is changed only for a reason,** since every earlier proof lapses with it. Removing one
+  branch early is a file of its own beside it.
 - **The oracle lives outside the branches.** A branch gets requests and returns raw books. The expectations stay on the
   host and are worked out by hand, not read from the program. Output counts only with that command's nonce, once, and
   from a start on the captured state.
@@ -766,10 +769,10 @@ candidates/                        repairs
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
 | **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
-| **Looked at by hand** | The viewer in one Chromium-based browser, at desktop and phone width, in light and dark. Not tried: Firefox, Safari, a screen reader |
+| **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, and phone width. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
-| **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) and the checkout and inventory diagnoses, fixture interventions, and zero remaining resources; see the verified results above. |
-| **Not yet verified live** | **The benchmark on a prepared disk**: that copies of a disk made from an image boot as that disk would, and how long anything takes. **PostgreSQL with a user for each part**: the version of 26 December ran there, and this one starts its machines in another way. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`). |
+| **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking) the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-december-2026) |
+| **Not yet verified live** | **Everything that was changed after `b1ebe39`**, the newest version that ran on a cluster: the image that is held to the proven digest, the one network for a run, the way the agent tells sessions apart, and the time limit on a whole diagnosis. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`) |
 
 ## Limitations
 
@@ -782,8 +785,8 @@ candidates/                        repairs
   in it as well. Code that sets out to deceive could forge the books. With PostgreSQL they are three users of the machine, and
   [SECURITY.md](SECURITY.md) says what that keeps out and what not.
 - **Repairs are replayed once each,** and `fixes` means that these four rehearsals passed.
-- **An image tag can move.** The smoke test records the digest the cluster booted, but the gate compares only the
-  reference.
+- **A cluster may not say which image it booted.** The one these runs were made on never named a digest. So an image has to be
+  given by its digest there, and a smoke test on a tag vouches for nothing.
 - **MOCK is not a security boundary.** Node's permission model keeps a branch from other files and from starting
   programs, but in Node 22 it does not block the network. Do not run code you do not trust on it.
 - **A candidate shares a process with the harness.** Careless cheating is caught. Code written to deceive could still
@@ -792,7 +795,7 @@ candidates/                        repairs
 - **The digest is no signature.** It finds a changed report. It does not prove who made it.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
 - **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster go by
-  the label as above.
+  the label as above. `leftovers` lists what is there.
 - One subject, one capture per run, whole-file patches. The mock provider was tested on macOS, and the smoke and diagnosis commands on Linux x86-64.
 
 ## Next steps
@@ -800,6 +803,16 @@ candidates/                        repairs
 1. **Extend the benchmark** to more workloads and hosts; retain all inconclusive runs.
 2. **Verify the live timeout behavior** of the earlier experiment's exec path.
 3. **Repairs by an AI agent** that is given the witness, against one that is given the log.
+
+## Branches and licence
+
+What is on this branch is not on `main` before it is reviewed and merged. On 27 December 2026 `main` was at `d755fa8`. That is
+older than the versions B and C above, and has neither [SECURITY.md](SECURITY.md) nor the checks on GitHub. The judge demo that
+is online is from before this branch as well.
+
+**No licence has been chosen.** All rights are reserved, and `package.json` says `UNLICENSED`. That the code can be read here
+gives nobody the right to use, change or distribute it, beyond what GitHub's terms allow everybody on GitHub. What it depends
+on, and what is in its machine images, has licences of its own.
 
 ## Sources
 
