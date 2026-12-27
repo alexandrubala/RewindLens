@@ -137,6 +137,8 @@ The rest is as in the [README](../README.md#8-check-that-nothing-is-left).
 
 ## Limits
 
+- **Releases and cleanups take a little longer than in the recorded run.** Since then each thing that was removed is asked for once
+  more by its id, in both arms, and that time counts. So do not compare those two stages with a report from before.
 - **Preparing is no cold pull.** The smoke test has the cluster fetch the same image a moment earlier, and Virtax fetches an
   image once. The time is that of making a disk from what the cluster may have already.
 - **The disk is not pinned, unless you ask for it.** A worker reads its layers from the pool when it first needs them. The

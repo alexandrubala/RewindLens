@@ -590,7 +590,9 @@ It takes the same proof.
 ### 8. Check that nothing is left
 
 Everything RewindLens makes carries the label `forklab-run=<run>`, printed before the first machine is made. Cleanup removes
-only what carries the label of its own run, then asks the cluster again and reports what is still there. It runs after
+only what carries the label of its own run. Then it asks the cluster for each thing by its id, and only "no such machine" and the
+like counts as gone: not that a list lacks it, and not that its removal was answered. Whatever is still there, could not be asked
+for, or never had an answer is reported as left, with exit code 4, whatever the run found out besides. It runs after
 Ctrl-C, after `kill`, and when the terminal or the SSH connection goes away. If RewindLens itself was killed with `kill -9`,
 or the computer went down, its journal knows what it had asked for:
 
@@ -603,15 +605,16 @@ node src/cli.ts recover <run>
 ```
 
 The first lists the runs of this computer that ended without seeing everything removed, and asks no cluster. The second shows
-what is still there of one, and removes nothing. It ends with the command that removes exactly that. See
-[SECURITY.md](SECURITY.md#what-a-killed-run-leaves). What runs of other computers left is only listed:
+what is still there of one, and removes nothing. It ends with the command that removes exactly that. A run of another computer
+is recovered on that computer. See [SECURITY.md](SECURITY.md#what-a-killed-run-leaves). What runs of other computers left is only
+listed:
 
 ```bash
 node src/cli.ts leftovers --provider virtax
 ```
 
 It lists what carries the label of any run, those that are still going included, and removes nothing. Exit code 4 says that
-there is something. Without `--provider` it lists the containers on this computer. The same with the vendor's own command:
+there is something, and [it can be asked regularly](#looking-for-leftovers-regularly). Without `--provider` it lists the containers on this computer. The same with the vendor's own command:
 
 ```bash
 vx machine list --label forklab-run=<run>
@@ -649,6 +652,44 @@ vx disk remove <id>
 ```bash
 vx network remove <id>
 ```
+
+### Looking for leftovers regularly
+
+Nothing watches a cluster by itself. RewindLens installs no timer, and no part of it removes anything because of its age or its
+label. These two commands only look, so they can be run as often as you like:
+
+```bash
+node src/cli.ts leftovers --provider virtax
+```
+
+```bash
+node src/cli.ts recover
+```
+
+| Exit code | `leftovers --provider virtax` | `recover` |
+| - | - | - |
+| 0 | The cluster answered, and nothing there carries the label of a run | Every run of this computer has seen its things gone |
+| 4 | There is something. A run that is going on has some too. `OVERDUE` stands beside what no run should need any more | A run ended with something open, or may still be going |
+| Any other | It could not look. That says nothing about the cluster, so it is no 0 | It could not look |
+
+To have it done by cron, install it yourself, on the computer that runs RewindLens and as the user who does. Put the settings into a
+file that only that user can read, and not into the crontab, which others may see:
+
+```text
+VIRTAX_API=https://<name>
+VIRTAX_API_KEY=<a key of its own, with an end>
+```
+
+Then add these lines with `crontab -e`, with your own paths. cron mails what they print, and they print only when the exit code
+is not 0:
+
+```text
+17 * * * *  cd <path>/ForkLab && set -a && . <path>/virtax.env && set +a && { out=$(<path>/node src/cli.ts leftovers --provider virtax 2>&1) || echo "$out"; }
+27 * * * *  cd <path>/ForkLab && { out=$(<path>/node src/cli.ts recover 2>&1) || echo "$out"; }
+```
+
+To remove something stays a decision of somebody who has read the plan. Do not put `recover --confirm` or a `vx ... remove` into a
+timer: a label and a date do not show that nobody uses a machine any more.
 
 ### What the evidence means
 
@@ -780,7 +821,7 @@ src/providers/virtax/virtax-provider.ts  the provider on top of it
 src/providers/virtax/calls.ts            a deadline for every call, what may be asked again, and what is known after no answer
 src/providers/virtax/transport.ts        the one place that reaches into the SDK: deadlines, addresses, how much an answer may hold
 src/providers/virtax/journal.ts          what a run is about to make, written down before it asks
-src/providers/virtax/recovery.ts, sweep.ts  what a killed run left, and its removal
+src/providers/virtax/recovery.ts, sweep.ts  what a killed run left, its removal, and the look at each thing that it is gone
 src/providers/virtax/capacity.ts         the size of machines, how many at once, and whether they fit
 src/providers/virtax/guest-exec.ts, guest-files.ts  commands and files in a machine, within limits
 src/providers/virtax/storage.ts          what the cluster says of disks and points
@@ -871,7 +912,7 @@ candidates/                        repairs
 - **The digest is no signature.** It finds a changed report. It does not prove who made it.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
 - **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster use
-  `recover` as above.
+  `recover` as above. What the cluster never answered stays open there until something is known about it.
 - One subject, one capture per run, whole-file patches. The mock provider was tested on macOS, and the smoke and diagnosis commands on Linux x86-64.
 
 ## Next steps

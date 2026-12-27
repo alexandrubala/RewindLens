@@ -123,17 +123,30 @@ still works and can still be repaired. It runs in local containers.
 
 ## What a killed run leaves
 
-A run on a cluster writes each thing into `.forklab/journals/<run>.jsonl` before it asks for it, and the answer after it. When
-it cannot write there, it makes nothing more. All that it makes carries two labels: the run's, and a random one that stands in
-that journal alone.
+A run on a cluster writes each thing into `.forklab/journals/<run>.jsonl` before it asks for it, and the answer after it. No run on
+a real cluster begins without that file, and when it cannot write there, it makes nothing more. All that it makes carries two
+labels: the run's, and a random one that stands in that journal alone.
+
+A thing is called gone when the cluster was asked for it by its id and said that it has none such. That a list lacks it, that its
+removal was answered, or that something in between says "not found" is not enough. Whatever is not shown to be gone stays open in
+the journal, is in the receipt of the run, and makes its exit code 4.
 
 `recover <run>` compares the journal with the cluster and prints a plan. It removes nothing. With `--confirm` and the digest of
 that very plan it removes the things named in it, by their ids, and nothing else: not what merely has the run's label, not what
 the journal does not know, nothing of a run whose process may still be going, and nothing on another cluster. If anything has
 changed since, the digest does not fit and you get the new plan.
 
-A journal stays open while a call from the last hour has had no answer. After that hour it is taken for one that will do nothing
-any more. That is a guess, since Virtax does not document how long a call may take effect.
+- **One at a time.** Whoever removes something claims the journal first, with a line in it, and then reads it and asks the cluster
+  once more. A claim is taken over only from a process of this computer that is shown to have ended.
+- **Silence is no end.** That a process has ended can be seen only on its own computer, and only outside of other containers. A run
+  begun elsewhere is refused, for however long nothing was heard of it, unless its journal has its own last word. Two
+  computers that share a `.forklab` directory need different names.
+- **What had no answer stays open.** Virtax documents no time after which a call does nothing any more, and its events name no names.
+  So nothing here can show that a machine will not come after all, and no time that passes closes such an entry. If you can
+  show it, as from the cluster's own records, `--not-made "<how you know>"` beside `--confirm` closes it on your word. The journal
+  keeps that apart from what was seen to be gone, with what you wrote, and `recover` goes on naming the run.
+- **Nothing does this by itself.** There is no timer, and a label or a date removes nothing. The README says
+  [how to look regularly](README.md#looking-for-leftovers-regularly) with commands that only read.
 
 ## Before a report gets out
 
