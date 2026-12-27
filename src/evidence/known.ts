@@ -25,6 +25,8 @@ const REVIEWED: Readonly<Record<string, { readonly words: string; readonly guest
       "23cf0759b218d6d225b72ef0ece5fe631f6dd2cf8b41ba05be828733f8f382dc",
       // With a user for each. The application, its data and its answers are the same.
       "8b5f0199d93ce43c2c52e136542347192418465d729655d79a4637332cd788a4",
+      // With an agent that knows which request waits in which session. What it says of the shop is the same.
+      "3ce09451f0c40830b74093b2b572c0c68c90171b3be6a2277e0754857caff0a9",
     ],
   },
 };

@@ -1,0 +1,14 @@
+{
+  "schema": "rewind.http-postgres/1",
+  "id": "locks",
+  "app": { "command": ["node", "service.mjs"], "files": ["service.mjs"], "repairable": "rules.mjs", "port": 9000, "health": "/up", "reload": "/reload" },
+  "database": { "name": "locks", "role": "locker", "setup": ["tables.sql"], "sessions": ["s-1", "s-2", "s-3", "s-4", "s-5", "s-6"] },
+  "actions": {
+    "lock.held": { "task": "{name}", "request": ["POST", "/hold"], "body": { "name": "{name}", "lock": "{lock}" } },
+    "lock.let-go": { "release": "held:{name}" },
+    "locks.wanted": { "task": "{name}", "request": ["POST", "/want"], "body": { "name": "{name}", "first": "{first}", "then": "{then}", "how": "{how}" } }
+  },
+  "observe": { "taken": "SELECT name FROM taken" },
+  "invariants": { "never": "SELECT name AS subject, 1 AS found FROM taken WHERE false" },
+  "limits": { "settleMs": 4000 }
+}

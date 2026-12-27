@@ -16,7 +16,7 @@ import { ROOT, temporary } from "../support/index.ts";
 
 const SHOP = join(ROOT, "fixtures/incidents/orders");
 const written = () => JSON.parse(readFileSync(join(SHOP, "adapter.json"), "utf8"));
-const { accessRules, fill, jobOf, restingSessions, telling, usersIn } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
+const { accessRules, attribute, fill, jobOf, markOf, restingSessions, telling, usersIn } = await import(pathToFileURL(join(ROOT, "fixtures/http-postgres/agent.mjs")).href);
 
 test("a configuration comes out as it was written, with the limits it left out", () => {
   const config = parseConfig(written());
@@ -141,6 +141,48 @@ describe("which blocked sessions stay blocked until an event comes", () => {
     ["one waits for a process that is none of the application's", [session(2, "active", 99)], []],
   ] satisfies [string, object[], number[]][]) {
     test(what, () => assert.deepEqual([...restingSessions(sessions)].sort(), resting));
+  }
+});
+
+describe("which request waits in which session", () => {
+  /** Session 1 holds a transaction at a gate. `asked` changes with each statement. */
+  const session = (pid: number, state: string, asked: number, ...blockers: number[]) => ({ pid, name: `s-${pid}`, state, asked, changed: asked, blockers });
+  const request = (number: number, at: number | null) => ({ number, task: "ABCDE"[number - 1], session: at });
+  const at = (...sessions: ReturnType<typeof session>[]) => new Map(sessions.map((each) => [each.pid, markOf(each)]));
+  const held = session(1, "idle in transaction", 0);
+  const idle = (pid: number) => session(pid, "idle", 0);
+
+  test("the only one that did anything waits in the only session that is new", () => {
+    const { found } = attribute({ running: [request(2, null)], moved: new Set([2]), before: at(held, idle(2), idle(3)), sessions: [held, session(2, "active", 5, 1), idle(3)] });
+    assert.deepEqual([...found], [[2, 2]]);
+  });
+  test("one that was left alone waits where it waited", () => {
+    const waits = session(2, "active", 5, 1);
+    const { found } = attribute({ running: [request(2, 2), request(3, null)], moved: new Set([3]), before: at(held, waits, idle(3)), sessions: [held, waits, session(3, "active", 6, 1)] });
+    assert.deepEqual([...found], [[2, 2], [3, 3]]);
+  });
+  test("several that went on together have to be where they were", () => {
+    const before = at(held, session(2, "active", 5, 4), session(3, "active", 6, 4), session(4, "idle in transaction", 1));
+    const { found } = attribute({ running: [request(2, 2), request(3, 3)], moved: new Set([4]), before, sessions: [held, session(2, "active", 8, 1), session(3, "active", 9, 1), idle(4)] });
+    assert.deepEqual([...found], [[2, 2], [3, 3]]);
+  });
+
+  // The audit's own case is the first one: 2 and 3 wait for 1, and 4 is at work. Two sessions, and two requests.
+  for (const [what, sessions, running, moved, before, why] of [
+    ["one is in two sessions and the other at work", [held, session(2, "active", 8, 1), session(3, "active", 8, 1), session(4, "active", 9)], [request(2, 2), request(3, 4)], [5], at(held, session(2, "active", 5, 5), idle(3), session(4, "active", 5, 5)), null],
+    ["one is in two sessions and the other in none, which is work of its own", [held, session(2, "active", 8, 1), session(3, "active", 8, 1), idle(4)], [request(2, 2), request(3, 4)], [5], at(held, session(2, "active", 5, 5), idle(3), session(4, "active", 5, 5)), /2 requests \(B, C\) and as many sessions \(s-2, s-3\) wait, and which one waits where cannot be told/],
+    ["one is between two statements of a transaction", [held, session(2, "active", 8, 1), session(3, "active", 8, 1), session(4, "idle in transaction", 9)], [request(2, 2), request(3, 4)], [5], at(held, session(2, "active", 5, 5), idle(3), session(4, "active", 5, 5)), /cannot be told/],
+    ["nobody knows where one of several was", [held, session(2, "active", 8, 1), session(3, "active", 8, 1)], [request(2, 2), request(3, null)], [5], at(held, session(2, "active", 5, 5), idle(3)), /cannot be told/],
+    ["there are more sessions than requests", [held, session(2, "active", 8, 1), session(3, "active", 8, 1)], [request(2, null)], [2], at(held, idle(2), idle(3)), /2 sessions wait for locks \(s-2, s-3\) and 1 request does \(B\)/],
+    ["one waits in one session and has another transaction open", [held, session(2, "active", 8, 1), session(3, "idle in transaction", 8)], [request(2, null)], [2], at(held, idle(2), idle(3)), /B is in 2 sessions at once \(s-2, s-3\)/],
+    ["one of them is still at work", [held, session(2, "active", 8, 1), idle(3)], [request(2, null), request(3, null)], [2, 3], at(held, idle(2), idle(3)), null],
+  ] satisfies [string, object[], object[], number[], Map<number, string>, RegExp | null][]) {
+    test(`is not known when ${what}`, () => {
+      const told = attribute({ running, moved: new Set(moved), before, sessions });
+      assert.equal(told.found, undefined);
+      if (why === null) assert.equal(told.why, null);
+      else assert.match(told.why, why);
+    });
   }
 });
 

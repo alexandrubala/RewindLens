@@ -11,7 +11,8 @@
 //
 // What makes a replay repeatable is that one event at a time is sent and played out before the next. "Played out" means
 // that every request under way was answered, or waits at a gate, or waits in PostgreSQL for a lock that a transaction
-// waiting at a gate holds. Anything else, such as an application that hangs, ends in an error and never in a finding.
+// waiting at a gate holds. Anything else, such as an application that hangs, ends in an error and never in a finding. So does
+// a wait of which it cannot be told whose it is: `attribute` below says when it can.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -76,6 +77,44 @@ export function restingSessions(sessions) {
     }
   }
   return resting;
+}
+
+/** Tells whether a session did anything meanwhile. It did not, while this is the same. */
+export const markOf = ({ state, asked, changed }) => JSON.stringify([state, asked, changed]);
+
+/**
+ * Which request waits in which session. PostgreSQL knows nothing of requests, and as many waiting sessions as requests prove
+ * nothing: one request can wait in two of them while another one is still at work. So only what follows is believed.
+ *
+ * - A request that waited in a session waits there still, when that session has done nothing since.
+ * - When only one request did anything since the last rest, what is new in the database is its own.
+ * - When several did, each has to be in the session in which it was before.
+ *
+ * `running` are the requests with no answer and at no gate, `moved` the numbers of those that an event or a gate or an answer
+ * is known to have moved, `before` the marks of the sessions at the last rest. Gives the session of each running request, or
+ * `why` they are not all known to wait. An application that uses two sessions for one request at a time is never at rest here.
+ */
+export function attribute({ running, moved, before, sessions }) {
+  const resting = restingSessions(sessions);
+  const named = (pids) => sessions.filter(({ pid }) => pids.has(pid)).map(({ name }) => name).sort().join(", ");
+  const tasks = running.map(({ task }) => task).join(", ");
+  if (resting.size < running.length) return { why: null };
+  if (resting.size > running.length) return { why: `${resting.size} sessions wait for locks (${named(resting)}) and ${running.length} ${running.length === 1 ? "request does" : "requests do"} (${tasks}). A request can use only one session at a time here` };
+  const unchanged = new Set(sessions.filter((session) => before.get(session.pid) === markOf(session)).map(({ pid }) => pid));
+  const fresh = sessions.filter(({ pid, state }) => state !== "idle" && !unchanged.has(pid));
+  if (fresh.some(({ pid, state }) => state === "active" && !resting.has(pid))) return { why: null };
+  const active = running.filter(({ session }) => session === null || !resting.has(session) || !unchanged.has(session));
+  const movers = new Set([...moved, ...active.map(({ number }) => number)]);
+  const found = new Map(running.map(({ number, session }) => [number, session]));
+  if (movers.size === 1 && active.length === 1) {
+    if (fresh.length > 1) return { why: `${active[0].task} is in ${fresh.length} sessions at once (${named(new Set(fresh.map(({ pid }) => pid)))}). A request can use only one session at a time here` };
+    found.set(active[0].number, fresh[0]?.pid ?? null);
+  }
+  const theirs = new Set(found.values());
+  if (theirs.size !== running.length || [...theirs].some((pid) => !resting.has(pid))) {
+    return { why: `${running.length} requests (${tasks}) and as many sessions (${named(resting)}) wait, and which one waits where cannot be told, since several went on at the same time` };
+  }
+  return { found };
 }
 
 const messageOf = (error) => String(error?.message ?? error);
@@ -328,6 +367,8 @@ export async function createAgent(bundle, users, identity = { instance: randomUU
 
   /** Every request that was ever sent, in order. */
   const operations = [];
+  /** The sessions as they were when all was at rest last, by their mark. */
+  let atRest = new Map();
   let changes = 0;
   let wake = () => {};
   const changed = () => {
@@ -402,7 +443,7 @@ export async function createAgent(bundle, users, identity = { instance: randomUU
     });
 
   const sessionsNow = async () =>
-    JSON.parse(await ask(`SELECT coalesce(pg_catalog.json_agg(pg_catalog.json_build_object('pid', pid, 'name', application_name, 'state', state, 'blockers', pg_catalog.to_json(pg_catalog.pg_blocking_pids(pid)))), '[]') FROM pg_catalog.pg_stat_activity WHERE usename = ${quoted(database.role)};`));
+    JSON.parse(await ask(`SELECT coalesce(pg_catalog.json_agg(pg_catalog.json_build_object('pid', pid, 'name', application_name, 'state', state, 'asked', query_start, 'changed', state_change, 'blockers', pg_catalog.to_json(pg_catalog.pg_blocking_pids(pid)))), '[]') FROM pg_catalog.pg_stat_activity WHERE usename = ${quoted(database.role)};`));
 
   for (let why = "it did not listen"; ; await sleep(25)) {
     if (ended() !== null) throw new Error(ended());
@@ -475,17 +516,44 @@ COMMIT;`;
     };
   }
 
-  /** Waits until nothing goes on any more without an event. Rejects when that does not happen in time. */
-  async function playOut() {
+  /** The operations that something happened to since `then`, by their number. The one that the event is about is among them. */
+  const movedSince = (then, about) => new Set([about, ...operations.filter(({ gate, answer }, index) => then[index]?.gate !== gate || then[index]?.answer !== answer).map(({ number }) => number)]);
+
+  /** Keeps what is known of who is in which session, now that nothing goes on. */
+  function remember(sessions, moved, found) {
+    const busy = new Set(sessions.filter(({ state }) => state !== "idle").map(({ pid }) => pid));
+    const fresh = sessions.filter((session) => session.state !== "idle" && atRest.get(session.pid) !== markOf(session));
+    for (const operation of operations) {
+      if (operation.answer !== null) operation.session = null;
+      else if (found.has(operation.number)) operation.session = found.get(operation.number);
+      // At a gate. If nothing else happened, the one transaction that is new is its own.
+      else if (moved.size === 1 && moved.has(operation.number)) operation.session = fresh.length === 1 ? fresh[0].pid : null;
+      else if (!busy.has(operation.session)) operation.session = null;
+    }
+    atRest = new Map(sessions.map((session) => [session.pid, markOf(session)]));
+  }
+
+  /**
+   * Waits until nothing goes on any more without an event. Rejects when that does not happen in time, or cannot be told.
+   * `then` is how the operations were before the event, and `about` the number of the one that it began or let go on.
+   */
+  async function playOut(then, about) {
     const deadline = performance.now() + limits.settleMs;
+    let unsure = null;
     for (;;) {
       if (ended() !== null) return;
       const running = operations.filter(({ answer, gate }) => answer === null && gate === null);
-      if (running.length === 0) return;
-      if (performance.now() > deadline) {
-        throw new Error(`the application did not come to rest within ${limits.settleMs} ms: ${running.map(({ task }) => task).join(", ")} got no answer, and waits neither at a gate nor for a lock that will be held`);
+      if (running.length > 0 && performance.now() > deadline) {
+        throw new Error(`the application did not come to rest within ${limits.settleMs} ms: ${unsure ?? `${running.map(({ task }) => task).join(", ")} got no answer, and waits neither at a gate nor for a lock that will be held`}`);
       }
       const seen = changes;
+      if (running.length === 0) {
+        const sessions = await sessionsNow().catch(async (error) => {
+          if ((await endedByNow()) === null) throw error;
+        });
+        if (sessions === undefined || changes !== seen) continue;
+        return remember(sessions, movedSince(then, about), new Map());
+      }
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, 20);
         wake = () => (clearTimeout(timer), resolve());
@@ -494,14 +562,18 @@ COMMIT;`;
       wake = () => {};
       if (changes !== seen) continue;
       // All of them may be waiting in PostgreSQL. Its answer counts only when nothing has happened since it was asked.
-      const resting = restingSessions(await sessionsNow());
-      if (changes === seen && resting.size === running.length) return;
+      const sessions = await sessionsNow();
+      if (changes !== seen) continue;
+      const moved = movedSince(then, about);
+      const { found, why } = attribute({ running, moved, before: atRest, sessions });
+      if (found !== undefined) return remember(sessions, moved, found);
+      unsure = why;
     }
   }
 
   function begin(action, args) {
     const task = String(fill(action.task, args));
-    const operation = { number: operations.length + 1, task, gate: null, answer: null };
+    const operation = { number: operations.length + 1, task, gate: null, answer: null, session: null };
     operations.push(operation);
     const [method, path] = action.request;
     call(method, fill(path, args, (each) => encodeURIComponent(String(each))), action.body === undefined ? undefined : fill(action.body, args), { "rewind-operation": String(operation.number) }).then(
@@ -509,6 +581,7 @@ COMMIT;`;
       // The request is over, and nobody knows what came of it.
       (error) => (operation.answer = { status: 0, body: `the connection broke: ${messageOf(error)}` }),
     ).then(changed);
+    return operation.number;
   }
 
   /** Opens the gate to the one whose request came first. Two at once would make their order a matter of luck. */
@@ -519,7 +592,7 @@ COMMIT;`;
     const { gate } = held;
     held.gate = null;
     gate.open();
-    return [held.task];
+    return held;
   }
 
   /** What became of each operation since `before`, in the order they were sent. */
@@ -550,9 +623,14 @@ COMMIT;`;
       try {
         if (!Object.hasOwn(actions, name)) throw new Inapplicable(`the application knows no action ${name}`);
         const action = actions[name];
-        if (action.release === undefined) begin(action, args);
-        else step.resumed = release(action, args);
-        await playOut();
+        let about;
+        if (action.release === undefined) about = begin(action, args);
+        else {
+          const { number, task } = release(action, args);
+          step.resumed = [task];
+          about = number;
+        }
+        await playOut(then, about);
         step.notes = notesSince(then);
       } catch (error) {
         if (!(error instanceof Inapplicable)) throw new Error(`${id}: ${messageOf(error)}`);

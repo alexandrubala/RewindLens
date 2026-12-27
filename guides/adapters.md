@@ -157,6 +157,16 @@ After each event the agent waits until every request under way
 Two sessions that wait for each other are a deadlock. PostgreSQL ends it after a second, and the agent waits for that. Anything
 else that takes longer than `settleMs` is an error.
 
+PostgreSQL knows nothing of requests, and as many waiting sessions as requests prove nothing: one request can wait in two
+sessions while another is still at work. So the agent keeps track of which request waits in which session. A session that did
+nothing since the last event still has the request it had. When one request alone went on, what is new in the database is
+its. When several went on, each has to wait in the session it had before. Where that does not tell, the job ends in an error
+that says so, and no state is reported.
+
+**So a request may use one session at a time, and keep it for as long as others can go on together with it.** One that asks in
+two sessions at once is refused when it waits. A request that waits for a lock and does work of its own meanwhile cannot be
+seen from outside. Do not write one.
+
 ### What goes wrong, and what is said then
 
 | What happens | What the report says |
@@ -165,6 +175,8 @@ else that takes longer than `settleMs` is an error.
 | The application ends at its start | `the application ended with code 7: no licence` |
 | It opens other sessions than it said | `its database sessions are till-a, till-b, and not till-a, till-b, till-c` |
 | A request hangs | `the application did not come to rest within 8000 ms: voucher V-1 got no answer, and waits neither at a gate nor for a lock that will be held` |
+| A request waits in two sessions at once | `… did not come to rest within 8000 ms: 2 sessions wait for locks (till-b, till-c) and 1 request does (voucher V-1). A request can use only one session at a time here` |
+| Several requests went on, and one is not in its session | `… 2 requests (…) and as many sessions (…) wait, and which one waits where cannot be told, since several went on at the same time` |
 | The application dies of an event | `the application threw: the application ended with code 9: cannot go on` |
 | A connection is lost | `the application ended with code 1: error: terminating connection due to administrator command` |
 | An invariant gives no number | `the invariant within-budget has to give a text "subject" and a whole number "found", and gave …` |
