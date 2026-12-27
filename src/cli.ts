@@ -17,7 +17,8 @@ import { compareDiagnoses } from "./causal/compare.ts";
 import type { Lab } from "./causal/lab.ts";
 import { counterfactualTable, formatDiagnosis, isIntact, sealDiagnosis, type DiagnosisReport } from "./causal/report.ts";
 import { formatReproduction, isReproduced, REPRODUCTION_REPLAYS } from "./causal/reproduction.ts";
-import { MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
+import { recount, type Recount } from "./causal/recount.ts";
+import { CONFIRMATIONS, MOST_CONCURRENT, MOST_EVENTS_EXACT } from "./causal/search.ts";
 import { parseTrace, type Trace } from "./causal/trace.ts";
 import { MOST_BYTES, parseJson, readJsonFile, readNamed, textOf } from "./core/read-file.ts";
 import { dataDirectory, inDirectory, privateDirectory, writePrivate } from "./core/private-files.ts";
@@ -67,6 +68,9 @@ const EXIT = { ok: 0, nothingAccepted: 1, checkFailed: 1, usage: 2, inconclusive
 /** The incident whose warm-up has a length to choose, so that is what the benchmark varies. */
 const MEASURED = "payouts";
 
+/** Replays that a search may make where nothing else is said. An exact one asks about every shorter trace, and each of them more than once. */
+const BUDGET = { usual: 400, exact: 800 } as const;
+
 /** Incidents that take more than Node in their machines. */
 const NEEDS_MORE = incidentIds.filter((id) => adapterOf(incidentOf(id)).needs.length > 0).join(", ");
 
@@ -115,8 +119,13 @@ Options for diagnose, reproduce and benchmark
                         has a time of its own. For run too. Run and benchmark may finish what is under way, for up to a minute more
 
 Options for diagnose
-  --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events
-  --budget <n>          most replays the search may make (default 400). What it finds with them is the same at any --parallel
+  --exact               also replay every shorter trace, shortest first, for up to ${MOST_EVENTS_EXACT} events. Each needs as many agreeing
+                        replays as every other claim does. One whose replays disagree or give no answer leaves it open
+                        whether a shorter trace would do: the exit code is then 3
+  --confirmations <n>   agreeing replays behind every claim, each on a fork of its own, ${CONFIRMATIONS.least} to ${CONFIRMATIONS.most} (default ${CONFIRMATIONS.least}). They show that no
+                        disagreement was seen in that many. They are no probability
+  --budget <n>          most replays the search may make (default ${BUDGET.usual}, and ${BUDGET.exact} with --exact). What it finds with them is
+                        the same at any --parallel
 
 Options for benchmark
   --pairs <n>           how often each arm is measured, 1 to 200 (default ${MEDIAN_FROM}, the fewest that give a median; a p95 takes ${P95_FROM})
@@ -534,7 +543,7 @@ async function run(args: string[]): Promise<number> {
   return report.body.accepted.length > 0 ? EXIT.ok : EXIT.nothingAccepted;
 }
 
-type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact"> & { readonly shown: Shown };
+type DiagnosisSettings = Pick<DiagnosisOptions, "concurrency" | "maxRuns" | "maxMs" | "execTimeoutMs" | "exact" | "confirmRuns" | "confidence"> & { readonly shown: Shown };
 
 async function executeDiagnosis(incident: Incident, trace: Trace, { shown, ...limits }: DiagnosisSettings, open: Open<Lab>): Promise<{ report: DiagnosisReport; directory: string } & Awaited<ReturnType<typeof save>>> {
   const started = new Date();
@@ -600,7 +609,8 @@ async function diagnoseCommand(args: string[]): Promise<number> {
   if (values.exact && trace.events.length > MOST_EVENTS_EXACT) throw new UsageError(`--exact takes a trace of at most ${MOST_EVENTS_EXACT} events, and this one has ${trace.events.length}`);
   const settings: DiagnosisSettings = {
     concurrency: wholeNumber("--parallel", values.parallel ?? "2", 1, MOST_CONCURRENT),
-    maxRuns: wholeNumber("--budget", values.budget ?? "400", 1, 100_000),
+    maxRuns: wholeNumber("--budget", values.budget ?? String(values.exact ? BUDGET.exact : BUDGET.usual), 1, 100_000),
+    confirmRuns: wholeNumber("--confirmations", values.confirmations ?? String(CONFIRMATIONS.least), CONFIRMATIONS.least, CONFIRMATIONS.most),
     maxMs: wholeNumber("--time", values.time, 100, 86_400_000),
     execTimeoutMs: wholeNumber("--timeout", values.timeout ?? "60000", 100, 600_000),
     exact: values.exact,
@@ -1158,26 +1168,47 @@ function verifyBenchmark(old: BenchmarkReport | PreparedBenchmarkReport, follows
 
 const isDiagnosis = (report: Report | DiagnosisReport): report is DiagnosisReport => report.body?.schema === "rewind.diagnosis/1";
 
+/** A file that only looks like a report is the mistake of whoever gave it, and no fault of this program. */
+function recountOf(report: DiagnosisReport): Recount {
+  try {
+    return recount(report);
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    throw new UsageError("the report does not have the shape of a diagnosis: its replays cannot be counted");
+  }
+}
+
 async function verifyDiagnosis(old: DiagnosisReport, parallel: string): Promise<number> {
   if (!isIntact(old)) {
     warn("CHANGED    the diagnosis no longer matches its digests");
     return EXIT.mismatch;
   }
   say("Intact     conclusions and evidence match their digests");
+  const trace = parseTrace(old.body.trace);
+  if (old.body.search?.witness != null) {
+    const { unfounded, needed, answers, shorter } = recountOf({ ...old, body: { ...old.body, trace } });
+    if (unfounded.length > 0) {
+      warn(oneLine(`DIFFERENT  its claim does not follow from the replays in it: ${unfounded.join("; ")}`));
+      return EXIT.mismatch;
+    }
+    const about = old.body.settings.exact === true ? `. ${shorter.ruledOut} of ${shorter.possible} shorter traces are ruled out, by at least ${needed.shorter} ${needed.shorter === 1 ? "replay" : "agreeing replays"} each` : "";
+    say(`Recounted  its claim, ${old.body.claim}, follows from its ${answers.replays} replays with an answer, on ${answers.branches} branches${about}`);
+  }
   if (old.body.provider.kind !== "mock") {
     warn(`NOT RERUN  only mock runs can be run again here, and this one is ${oneLine(String(old.body.provider.label))}`);
     return EXIT.inconclusive;
   }
-  const { maxRuns, maxMs, exact } = old.body.settings;
+  const { maxRuns, maxMs, exact, confirmRuns, confidence } = old.body.settings;
   const concurrency = wholeNumber("--parallel", parallel, 1, MOST_CONCURRENT);
   // Its digests only show that nobody changed it by accident. What is run again is held to the same limits as on the command line.
-  const trace = parseTrace(old.body.trace);
   wholeNumber("the report's budget of replays", String(maxRuns), 1, 100_000);
   wholeNumber("the report's longest time", String(maxMs), 100, 86_400_000);
+  wholeNumber("the report's agreeing replays behind each claim", String(confirmRuns), CONFIRMATIONS.least, CONFIRMATIONS.most);
+  if (confidence !== undefined && confidence !== "strict") throw new UsageError("the report names a confidence that is not known here");
   // Whether the data is synthetic was declared for that report, and running it again cannot tell.
   const incident = { ...incidentOf(trace.incident), synthetic: old.body.incident.synthetic === true };
   const open = old.body.provider.label === ContainerLab.label ? await openContainerLab(incident, old.run.image?.reference) : openMockLab(incident);
-  const { report, directory, whole } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, execTimeoutMs: 60_000, shown: { json: false, raw: false } }, open);
+  const { report, directory, whole } = await executeDiagnosis(incident, trace, { concurrency, maxRuns, maxMs, exact: exact === true, confirmRuns, confidence: confidence ?? "legacy", execTimeoutMs: 60_000, shown: { json: false, raw: false } }, open);
   if (!whole) return EXIT.inconclusive;
   say(`Report     ${fromHere(directory, "diagnosis.json")}`);
   const compared = compareDiagnoses(old, report);

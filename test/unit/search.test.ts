@@ -116,14 +116,18 @@ test("1-minimal is not called the shortest: another, shorter cause is found only
 });
 
 test("answers are remembered, and only claims are paid for twice", async () => {
-  const { asked, remembered, runs } = await find(events(10), (ids) => (has(ids, "e2", "e9") ? "reproduces" : "clean"), { exact: true });
-  const times = new Map<string, number>();
-  for (const ids of asked) times.set(ids, (times.get(ids) ?? 0) + 1);
-  assert.ok(remembered > 0);
-  assert.equal(runs, asked.length);
-  assert.ok([...times.values()].every((count) => count <= 2));
-  const twice = [...times].filter(([, count]) => count === 2).map(([ids]) => ids);
-  assert.deepEqual(twice.sort(), ["", "e1,e2,e3,e4,e5,e6,e7,e8,e9,e10", "e2", "e2,e9", "e9"]);
+  const claims = ["", "e1,e2,e3,e4,e5,e6,e7,e8,e9,e10", "e2", "e2,e9", "e9"];
+  // That nothing shorter gives the failure is a claim about each shorter trace. Up to version 6 it was paid for once.
+  for (const [confidence, paidTwice] of [["legacy", claims], ["strict", [...claims, "e1", "e3", "e4", "e5", "e6", "e7", "e8", "e10"]]] as const) {
+    const { asked, remembered, runs } = await find(events(10), (ids) => (has(ids, "e2", "e9") ? "reproduces" : "clean"), { exact: true, confidence });
+    const times = new Map<string, number>();
+    for (const ids of asked) times.set(ids, (times.get(ids) ?? 0) + 1);
+    assert.ok(remembered > 0);
+    assert.equal(runs, asked.length);
+    assert.ok([...times.values()].every((count) => count <= 2));
+    const twice = [...times].filter(([, count]) => count === 2).map(([ids]) => ids);
+    assert.deepEqual(twice.sort(), [...paidTwice].sort(), confidence);
+  }
 });
 
 test("no more replays at once than asked for, and never more than four", async () => {

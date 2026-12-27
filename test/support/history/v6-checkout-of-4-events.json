@@ -1,0 +1,2331 @@
+{
+  "run": {
+    "id": "20261227T202733Z-afe01afd",
+    "startedAt": "2026-12-27T20:27:33.900Z",
+    "durationMs": 3304,
+    "maxParallel": 4,
+    "node": "v22.24.0",
+    "platform": "darwin-arm64"
+  },
+  "digest": "170ed89c8aa7febef5103efb661e2c28d61c29e00119f7164500b6e14a99c14d",
+  "body": {
+    "schema": "rewind.diagnosis/1",
+    "provider": {
+      "kind": "mock",
+      "label": "MOCK: local processes, state rebuilt by replay, no Virtax and no memory capture",
+      "live": false,
+      "capturesMemory": false
+    },
+    "forks": "rebuilt",
+    "incident": {
+      "id": "checkout",
+      "title": "Synthetic checkout: a payment is taken and its answer is late",
+      "synthetic": true,
+      "appSha256": "fb8440ae8f1313f834a1713f7a95143f6c5e5d9e4a5b9a471315b48419922285",
+      "oracleSha256": "31dec45e7c98eb4c0ba42302f6ac6d60bbe69cfbebea34d894f992ca0006886b",
+      "guestSha256": "b7aeaa053336f876ec3a1ba59e1beed143d12b5e706bd285cd71c4d9385df474"
+    },
+    "trace": {
+      "schema": "rewind.trace/1",
+      "incident": "checkout",
+      "title": "Customer A is charged twice for one lamp",
+      "seed": 7,
+      "failure": {
+        "invariant": "one-charge-per-order",
+        "subject": "O-1001",
+        "found": 2
+      },
+      "events": [
+        {
+          "id": "e03",
+          "action": "payment.times-out",
+          "deps": [],
+          "args": {
+            "order": "O-1001"
+          }
+        },
+        {
+          "id": "e05",
+          "action": "health.checked",
+          "deps": [],
+          "args": {}
+        },
+        {
+          "id": "e06",
+          "action": "customer.submits",
+          "deps": [],
+          "args": {
+            "order": "O-1001",
+            "customer": "customer-a",
+            "sku": "LAMP"
+          }
+        },
+        {
+          "id": "e09",
+          "action": "risk.approves",
+          "deps": [
+            "e06"
+          ],
+          "args": {
+            "order": "O-1001"
+          }
+        }
+      ]
+    },
+    "captured": {
+      "fingerprint": "cdbbf928aaa802154fb8a42ee9df63ed18f9039b1acd5e01ba32b732e7f9f670",
+      "suspended": [
+        "checkout of O-1001 by customer-a"
+      ],
+      "checks": [
+        {
+          "id": "money-taken",
+          "pass": true,
+          "expected": 1,
+          "actual": 1
+        },
+        {
+          "id": "order-not-paid-yet",
+          "pass": true,
+          "expected": "placed",
+          "actual": "placed"
+        },
+        {
+          "id": "payment-in-flight",
+          "pass": true,
+          "expected": {
+            "O-1001": true
+          },
+          "actual": {
+            "O-1001": true
+          }
+        },
+        {
+          "id": "attempt-without-answer",
+          "pass": true,
+          "expected": [
+            {
+              "reference": "O-1001#1",
+              "outcome": "sent"
+            }
+          ],
+          "actual": [
+            {
+              "reference": "O-1001#1",
+              "outcome": "sent"
+            }
+          ]
+        },
+        {
+          "id": "suspended-checkout",
+          "pass": true,
+          "expected": [
+            {
+              "key": "payment:O-1001",
+              "task": "checkout of O-1001 by customer-a"
+            }
+          ],
+          "actual": [
+            {
+              "key": "payment:O-1001",
+              "task": "checkout of O-1001 by customer-a"
+            }
+          ]
+        }
+      ]
+    },
+    "settings": {
+      "confirmRuns": 2,
+      "maxRuns": 400,
+      "maxMs": 600000,
+      "exact": true
+    },
+    "search": {
+      "confirmed": true,
+      "fullTrace": "reproduces",
+      "problem": null,
+      "stopped": null,
+      "witness": [
+        "e03",
+        "e06",
+        "e09"
+      ],
+      "reductions": [
+        {
+          "by": "complement",
+          "from": 4,
+          "to": [
+            "e03",
+            "e06",
+            "e09"
+          ]
+        }
+      ],
+      "oneMinimal": {
+        "proven": true,
+        "missing": [],
+        "deletions": [
+          {
+            "event": "e03",
+            "removed": [
+              "e03"
+            ],
+            "kept": [
+              "e06",
+              "e09"
+            ],
+            "verdict": "invalid",
+            "runs": 2,
+            "reason": "e09 cannot happen: nothing was waiting for risk:O-1001"
+          },
+          {
+            "event": "e06",
+            "removed": [
+              "e06",
+              "e09"
+            ],
+            "kept": [
+              "e03"
+            ],
+            "verdict": "clean",
+            "runs": 2,
+            "reason": null
+          },
+          {
+            "event": "e09",
+            "removed": [
+              "e09"
+            ],
+            "kept": [
+              "e03",
+              "e06"
+            ],
+            "verdict": "clean",
+            "runs": 2,
+            "reason": null
+          }
+        ]
+      },
+      "exact": {
+        "exhaustedThrough": 2,
+        "evaluated": 8,
+        "inadmissible": 3,
+        "unresolved": [],
+        "globalMinimum": true
+      }
+    },
+    "claim": "global-minimum",
+    "timeline": [
+      {
+        "id": "e03",
+        "action": "payment.times-out",
+        "applied": true,
+        "why": null,
+        "resumed": [
+          "checkout of O-1001 by customer-a"
+        ],
+        "notes": [
+          "O-1001 got no answer about O-1001#1 and can be tried again"
+        ]
+      },
+      {
+        "id": "e06",
+        "action": "customer.submits",
+        "applied": true,
+        "why": null,
+        "resumed": [],
+        "notes": [
+          "O-1001 asks for a risk check"
+        ]
+      },
+      {
+        "id": "e09",
+        "action": "risk.approves",
+        "applied": true,
+        "why": null,
+        "resumed": [
+          "checkout of O-1001 by customer-a"
+        ],
+        "notes": [
+          "the gateway takes 4200 for O-1001#2"
+        ]
+      }
+    ],
+    "reset": {
+      "strict": {
+        "verdict": "invalid",
+        "reason": "e03 cannot happen: nothing was waiting for payment:O-1001"
+      },
+      "lenient": {
+        "verdict": "clean",
+        "reason": null,
+        "skipped": [
+          "e03"
+        ]
+      },
+      "recorded": {
+        "verdict": "clean",
+        "reason": null,
+        "skipped": [
+          "e03"
+        ]
+      }
+    },
+    "unrepaired": {
+      "sound": true,
+      "witness": {
+        "pass": false,
+        "reproduces": true,
+        "failedChecks": [
+          {
+            "id": "invariants",
+            "pass": false,
+            "expected": [],
+            "actual": [
+              {
+                "invariant": "one-charge-per-order",
+                "subject": "O-1001",
+                "found": 2
+              }
+            ]
+          }
+        ],
+        "skipped": [],
+        "error": null
+      },
+      "ordinary": {
+        "pass": true,
+        "reproduces": false,
+        "failedChecks": [],
+        "skipped": [],
+        "error": null
+      },
+      "cleanRoom": {
+        "pass": false,
+        "reproduces": false,
+        "failedChecks": [
+          {
+            "id": "orders-and-cents",
+            "pass": false,
+            "expected": {
+              "O-2001": [
+                "paid",
+                3000
+              ]
+            },
+            "actual": {
+              "O-2001": [
+                "paid",
+                6000
+              ]
+            }
+          },
+          {
+            "id": "invariants",
+            "pass": false,
+            "expected": [],
+            "actual": [
+              {
+                "invariant": "one-charge-per-order",
+                "subject": "O-2001",
+                "found": 2
+              }
+            ]
+          }
+        ],
+        "skipped": [],
+        "error": null
+      }
+    },
+    "interventions": [
+      {
+        "id": "reuse-unknown-reference",
+        "title": "Ask again under the same reference when an outcome is unknown",
+        "hypothesis": "The second charge is possible only because the retry gives the gateway a reference it has never seen.",
+        "provenance": "fixture",
+        "patchedSha256": "4273a53892525903ce9614f5ca8dcc49c5c1f92549cebf256e1e8c8df8fd12ec",
+        "verdict": "regression",
+        "witness": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        },
+        "recorded": {
+          "pass": false,
+          "reproduces": false,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1002": [
+                  "paid",
+                  1200
+                ]
+              },
+              "actual": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "placed",
+                  4200
+                ]
+              }
+            },
+            {
+              "id": "stock",
+              "pass": false,
+              "expected": {
+                "LAMP": 4,
+                "MUG": 8,
+                "TEAPOT": 10
+              },
+              "actual": {
+                "LAMP": 4,
+                "MUG": 9,
+                "TEAPOT": 10
+              }
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "ordinary": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        },
+        "cleanRoom": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        }
+      },
+      {
+        "id": "look-again-before-charging",
+        "title": "Check once more that the order is unpaid, right before charging",
+        "hypothesis": "The gateway's notice had arrived before the second charge, and the checkout did not look.",
+        "provenance": "fixture",
+        "patchedSha256": "26dc630a40347533a48147678514ee12599db17fbd482be4bead5de51dbd8981",
+        "verdict": "does-not-fix",
+        "witness": {
+          "pass": false,
+          "reproduces": true,
+          "failedChecks": [
+            {
+              "id": "invariants",
+              "pass": false,
+              "expected": [],
+              "actual": [
+                {
+                  "invariant": "one-charge-per-order",
+                  "subject": "O-1001",
+                  "found": 2
+                }
+              ]
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "recorded": {
+          "pass": false,
+          "reproduces": true,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1002": [
+                  "paid",
+                  1200
+                ]
+              },
+              "actual": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "placed",
+                  8400
+                ]
+              }
+            },
+            {
+              "id": "stock",
+              "pass": false,
+              "expected": {
+                "LAMP": 4,
+                "MUG": 8,
+                "TEAPOT": 10
+              },
+              "actual": {
+                "LAMP": 4,
+                "MUG": 9,
+                "TEAPOT": 10
+              }
+            },
+            {
+              "id": "invariants",
+              "pass": false,
+              "expected": [],
+              "actual": [
+                {
+                  "invariant": "one-charge-per-order",
+                  "subject": "O-1001",
+                  "found": 2
+                }
+              ]
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "ordinary": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        },
+        "cleanRoom": {
+          "pass": false,
+          "reproduces": false,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-2001": [
+                  "paid",
+                  3000
+                ]
+              },
+              "actual": {
+                "O-2001": [
+                  "paid",
+                  6000
+                ]
+              }
+            },
+            {
+              "id": "invariants",
+              "pass": false,
+              "expected": [],
+              "actual": [
+                {
+                  "invariant": "one-charge-per-order",
+                  "subject": "O-2001",
+                  "found": 2
+                }
+              ]
+            }
+          ],
+          "skipped": [],
+          "error": null
+        }
+      },
+      {
+        "id": "one-reference-per-order",
+        "title": "Drop the attempt number, so that an order has one reference for good",
+        "hypothesis": "With a single reference per order the gateway cannot charge it twice.",
+        "provenance": "fixture",
+        "patchedSha256": "9e55b0eef852b7e0c5e4f1135f9082516eb2442b2aa9f1f654d6423fe05080ac",
+        "verdict": "does-not-fix",
+        "witness": {
+          "pass": false,
+          "reproduces": true,
+          "failedChecks": [
+            {
+              "id": "invariants",
+              "pass": false,
+              "expected": [],
+              "actual": [
+                {
+                  "invariant": "one-charge-per-order",
+                  "subject": "O-1001",
+                  "found": 2
+                }
+              ]
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "recorded": {
+          "pass": false,
+          "reproduces": true,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1002": [
+                  "paid",
+                  1200
+                ]
+              },
+              "actual": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "placed",
+                  8400
+                ]
+              }
+            },
+            {
+              "id": "stock",
+              "pass": false,
+              "expected": {
+                "LAMP": 4,
+                "MUG": 8,
+                "TEAPOT": 10
+              },
+              "actual": {
+                "LAMP": 4,
+                "MUG": 9,
+                "TEAPOT": 10
+              }
+            },
+            {
+              "id": "invariants",
+              "pass": false,
+              "expected": [],
+              "actual": [
+                {
+                  "invariant": "one-charge-per-order",
+                  "subject": "O-1001",
+                  "found": 2
+                }
+              ]
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "ordinary": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        },
+        "cleanRoom": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        }
+      },
+      {
+        "id": "one-charge-per-customer-and-price",
+        "title": "Never charge a customer the same amount twice",
+        "hypothesis": "A second charge of the same amount to the same customer is a double charge.",
+        "provenance": "fixture",
+        "patchedSha256": "0f908b4d897105f4a849bfd143b8ed3fdecdde805fde9e5cedd7130172d293bc",
+        "verdict": "regression",
+        "witness": {
+          "pass": true,
+          "reproduces": false,
+          "failedChecks": [],
+          "skipped": [],
+          "error": null
+        },
+        "recorded": {
+          "pass": false,
+          "reproduces": false,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1002": [
+                  "paid",
+                  1200
+                ]
+              },
+              "actual": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "placed",
+                  4200
+                ]
+              }
+            },
+            {
+              "id": "stock",
+              "pass": false,
+              "expected": {
+                "LAMP": 4,
+                "MUG": 8,
+                "TEAPOT": 10
+              },
+              "actual": {
+                "LAMP": 4,
+                "MUG": 9,
+                "TEAPOT": 10
+              }
+            }
+          ],
+          "skipped": [],
+          "error": null
+        },
+        "ordinary": {
+          "pass": false,
+          "reproduces": false,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1003": [
+                  "paid",
+                  4200
+                ],
+                "O-1004": [
+                  "paid",
+                  3000
+                ]
+              },
+              "actual": {
+                "O-0900": [
+                  "paid",
+                  1200
+                ],
+                "O-1001": [
+                  "paid",
+                  4200
+                ],
+                "O-1003": [
+                  "placed",
+                  0
+                ],
+                "O-1004": [
+                  "paid",
+                  3000
+                ]
+              }
+            }
+          ],
+          "skipped": [
+            "s4"
+          ],
+          "error": null
+        },
+        "cleanRoom": {
+          "pass": false,
+          "reproduces": false,
+          "failedChecks": [
+            {
+              "id": "orders-and-cents",
+              "pass": false,
+              "expected": {
+                "O-2001": [
+                  "paid",
+                  3000
+                ]
+              },
+              "actual": {
+                "O-2001": [
+                  "placed",
+                  3000
+                ]
+              }
+            }
+          ],
+          "skipped": [
+            "s6"
+          ],
+          "error": null
+        }
+      }
+    ],
+    "isolation": {
+      "sourceUnchanged": true,
+      "bystanderUnchanged": true
+    },
+    "outcome": "diagnosed",
+    "problems": [],
+    "cleanedUp": true
+  },
+  "evidenceDigest": "c80049d3ee35136d158981efc3bac1ca199aa24b36534d5778464e5b6a362edd",
+  "evidence": {
+    "sourceInstance": "fb4638f2-de41-4291-9fe7-a9fc05ffdc76",
+    "counterfactuals": [
+      {
+        "run": 1,
+        "purpose": "baseline",
+        "removed": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "kept": [],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "baseline-1",
+          "id": "mock-process-3",
+          "disk": null
+        },
+        "instance": "2f605010-efc6-46cf-88b8-ab2547137081",
+        "startedAsCaptured": true,
+        "fingerprint": "21aab60764756f662265755a3808c58033f38cc2b42b883646a3f03c7ab8f065",
+        "ms": {
+          "fork": 105.9,
+          "replay": 50.2,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-3"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 2,
+        "purpose": "baseline",
+        "removed": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "kept": [],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "baseline-2",
+          "id": "mock-process-4",
+          "disk": null
+        },
+        "instance": "b27870c6-50ac-46b8-a477-c1de19c3f55d",
+        "startedAsCaptured": true,
+        "fingerprint": "21aab60764756f662265755a3808c58033f38cc2b42b883646a3f03c7ab8f065",
+        "ms": {
+          "fork": 106.2,
+          "replay": 57.5,
+          "release": 3.7
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-4"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 3,
+        "purpose": "confirm",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "confirm-3",
+          "id": "mock-process-5",
+          "disk": null
+        },
+        "instance": "8a6c2389-639f-4b68-b3f3-479bd3d5f249",
+        "startedAsCaptured": true,
+        "fingerprint": "84cc65a53fe4a83aae21ee510662cb6868b6fdb4d7e024c149f43c6f39b0bf8a",
+        "ms": {
+          "fork": 107.2,
+          "replay": 51.3,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-5"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 4,
+        "purpose": "confirm",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "confirm-4",
+          "id": "mock-process-6",
+          "disk": null
+        },
+        "instance": "df93829d-e5f5-48cb-9675-a7caef4ad3fb",
+        "startedAsCaptured": true,
+        "fingerprint": "84cc65a53fe4a83aae21ee510662cb6868b6fdb4d7e024c149f43c6f39b0bf8a",
+        "ms": {
+          "fork": 105.1,
+          "replay": 52.7,
+          "release": 0.9
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-6"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 6,
+        "purpose": "reduce",
+        "removed": [
+          "e03",
+          "e05"
+        ],
+        "kept": [
+          "e06",
+          "e09"
+        ],
+        "verdict": "invalid",
+        "reason": "e09 cannot happen: nothing was waiting for risk:O-1001",
+        "broken": null,
+        "seed": 7,
+        "branch": {
+          "name": "reduce-6",
+          "id": "mock-process-8",
+          "disk": null
+        },
+        "instance": "0bcc9a87-87eb-4ccb-8049-ac21c8e06db1",
+        "startedAsCaptured": true,
+        "fingerprint": "6aede5d0c8d1fe9c7d75f6f76c8869c1086939d288c106981781f66d62097438",
+        "ms": {
+          "fork": 107,
+          "replay": 53.3,
+          "release": 1.4
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-8"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 5,
+        "purpose": "reduce",
+        "removed": [
+          "e06",
+          "e09"
+        ],
+        "kept": [
+          "e03",
+          "e05"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-5",
+          "id": "mock-process-7",
+          "disk": null
+        },
+        "instance": "5f5b79cd-f520-416b-b1f6-79a51a3dba83",
+        "startedAsCaptured": true,
+        "fingerprint": "e5e2b1224861f2722b62b0f7d99fa82da17062962cac901172718b5a3e737695",
+        "ms": {
+          "fork": 107.8,
+          "replay": 53,
+          "release": 1.6
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-7"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 9,
+        "purpose": "reduce",
+        "removed": [
+          "e03",
+          "e05",
+          "e09"
+        ],
+        "kept": [
+          "e06"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-9",
+          "id": "mock-process-11",
+          "disk": null
+        },
+        "instance": "d2eb8b2a-e51b-4d36-9463-f89e66769363",
+        "startedAsCaptured": true,
+        "fingerprint": "7d8f341b9e61a24546749395ec14e6fd0649884230329aed1e7bf6937def10de",
+        "ms": {
+          "fork": 109.5,
+          "replay": 53.8,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-11"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 8,
+        "purpose": "reduce",
+        "removed": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "kept": [
+          "e05"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-8",
+          "id": "mock-process-10",
+          "disk": null
+        },
+        "instance": "881df3b0-7772-4d68-b5d8-e638bd21728e",
+        "startedAsCaptured": true,
+        "fingerprint": "7035e62371a01494fb53401d9390dfb5a241d4ffecffb3c78776013e37e12cb3",
+        "ms": {
+          "fork": 110,
+          "replay": 53.6,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-10"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 7,
+        "purpose": "reduce",
+        "removed": [
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "kept": [
+          "e03"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-7",
+          "id": "mock-process-9",
+          "disk": null
+        },
+        "instance": "e8d62845-7899-4e41-9bd3-da5828402b41",
+        "startedAsCaptured": true,
+        "fingerprint": "a787914b6c54d7ad9c482d1642bb10890ec87ae2844a4293c840279b7f9543bb",
+        "ms": {
+          "fork": 109.7,
+          "replay": 55,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-9"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 10,
+        "purpose": "reduce",
+        "removed": [
+          "e03"
+        ],
+        "kept": [
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "invalid",
+        "reason": "e09 cannot happen: nothing was waiting for risk:O-1001",
+        "broken": null,
+        "seed": 7,
+        "branch": {
+          "name": "reduce-10",
+          "id": "mock-process-12",
+          "disk": null
+        },
+        "instance": "251a3c9b-657f-47d1-9922-7cd02b9c6f81",
+        "startedAsCaptured": true,
+        "fingerprint": "a214d5ad17003ee7839785f3ef89e7542dd67e2b500a21c6a90fe9a3d44ca30b",
+        "ms": {
+          "fork": 110,
+          "replay": 51.1,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-12"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 11,
+        "purpose": "reduce",
+        "removed": [
+          "e05"
+        ],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-11",
+          "id": "mock-process-13",
+          "disk": null
+        },
+        "instance": "7dcd2f0a-5d7d-4f2a-8a8d-eb2e7778b524",
+        "startedAsCaptured": true,
+        "fingerprint": "9bda73e888d953b157fcc5932b8c1eec6fb29d7ee6041fc46f9488c6aeadb94b",
+        "ms": {
+          "fork": 107.8,
+          "replay": 53.5,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-13"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 12,
+        "purpose": "reduce",
+        "removed": [
+          "e09"
+        ],
+        "kept": [
+          "e03",
+          "e05",
+          "e06"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-12",
+          "id": "mock-process-14",
+          "disk": null
+        },
+        "instance": "7ef57cb0-528d-464f-8884-230df18c5793",
+        "startedAsCaptured": true,
+        "fingerprint": "21a05851169fc7a6609384e479ec4ce0ac8540534b9dacc3ca7d06d324f00f59",
+        "ms": {
+          "fork": 108.1,
+          "replay": 53,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-14"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 13,
+        "purpose": "reduce",
+        "removed": [
+          "e05",
+          "e09"
+        ],
+        "kept": [
+          "e03",
+          "e06"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reduce-13",
+          "id": "mock-process-15",
+          "disk": null
+        },
+        "instance": "546c7c23-22fa-4ac9-a1f9-18b12c6b46e2",
+        "startedAsCaptured": true,
+        "fingerprint": "e22fbe74f6be23e623d5b61de38d2787616b75a52aa54d4e55371699529ecea3",
+        "ms": {
+          "fork": 146.4,
+          "replay": 53.7,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-15"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 14,
+        "purpose": "recheck",
+        "removed": [
+          "e05"
+        ],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "recheck-14",
+          "id": "mock-process-16",
+          "disk": null
+        },
+        "instance": "02d5a100-23f1-44bb-b487-0f0b482dd391",
+        "startedAsCaptured": true,
+        "fingerprint": "9bda73e888d953b157fcc5932b8c1eec6fb29d7ee6041fc46f9488c6aeadb94b",
+        "ms": {
+          "fork": 104.4,
+          "replay": 51.2,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-16"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 17,
+        "purpose": "recheck",
+        "removed": [
+          "e05",
+          "e09"
+        ],
+        "kept": [
+          "e03",
+          "e06"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "recheck-17",
+          "id": "mock-process-19",
+          "disk": null
+        },
+        "instance": "a7549430-fdae-4d25-b53e-d06504058d48",
+        "startedAsCaptured": true,
+        "fingerprint": "e22fbe74f6be23e623d5b61de38d2787616b75a52aa54d4e55371699529ecea3",
+        "ms": {
+          "fork": 109.5,
+          "replay": 53,
+          "release": 1.2
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-19"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 15,
+        "purpose": "recheck",
+        "removed": [
+          "e03",
+          "e05"
+        ],
+        "kept": [
+          "e06",
+          "e09"
+        ],
+        "verdict": "invalid",
+        "reason": "e09 cannot happen: nothing was waiting for risk:O-1001",
+        "broken": null,
+        "seed": 7,
+        "branch": {
+          "name": "recheck-15",
+          "id": "mock-process-17",
+          "disk": null
+        },
+        "instance": "1244709c-b08c-4b62-973c-afed7e3a4230",
+        "startedAsCaptured": true,
+        "fingerprint": "6aede5d0c8d1fe9c7d75f6f76c8869c1086939d288c106981781f66d62097438",
+        "ms": {
+          "fork": 111,
+          "replay": 52.6,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-17"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 16,
+        "purpose": "recheck",
+        "removed": [
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "kept": [
+          "e03"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "recheck-16",
+          "id": "mock-process-18",
+          "disk": null
+        },
+        "instance": "b5d1a6ab-e61c-4ce0-8c89-8045467c79c5",
+        "startedAsCaptured": true,
+        "fingerprint": "a787914b6c54d7ad9c482d1642bb10890ec87ae2844a4293c840279b7f9543bb",
+        "ms": {
+          "fork": 110.3,
+          "replay": 53.3,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-18"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 18,
+        "purpose": "exact",
+        "removed": [
+          "e03",
+          "e09"
+        ],
+        "kept": [
+          "e05",
+          "e06"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "exact-18",
+          "id": "mock-process-20",
+          "disk": null
+        },
+        "instance": "48872526-8f7f-483f-8d25-1ee30fdb71d3",
+        "startedAsCaptured": true,
+        "fingerprint": "373f37b3819c0abd153e8a7f90c4545e8b0c73fbc9d1bdc15bfc1887b82fc177",
+        "ms": {
+          "fork": 104.9,
+          "replay": 51,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-20"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 19,
+        "purpose": "reset",
+        "removed": [
+          "e05"
+        ],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "invalid",
+        "reason": "e03 cannot happen: nothing was waiting for payment:O-1001",
+        "broken": null,
+        "seed": 7,
+        "branch": {
+          "name": "reset-19",
+          "id": "mock-process-21",
+          "disk": null
+        },
+        "instance": "a4df3399-3258-49cf-9f3b-425435cf1365",
+        "startedAsCaptured": false,
+        "fingerprint": "4425bc598ea4e9269b1827bb50a048152e4ab2bdc3ad24cf6d7be25b896688d6",
+        "ms": {
+          "fork": 53.3,
+          "replay": 52.2,
+          "release": 0.9
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-21"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 20,
+        "purpose": "reset",
+        "removed": [
+          "e05"
+        ],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reset-20",
+          "id": "mock-process-22",
+          "disk": null
+        },
+        "instance": "b1ba6c8a-0ee0-4d1e-8561-7c69c1d298f7",
+        "startedAsCaptured": false,
+        "fingerprint": "25c92e2ccb80601842e5dffc02124913ea26b9d53801664239e3aac0be3ebc54",
+        "ms": {
+          "fork": 52.8,
+          "replay": 52.3,
+          "release": 0.9
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-22"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 21,
+        "purpose": "reset",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "reset-21",
+          "id": "mock-process-23",
+          "disk": null
+        },
+        "instance": "2b9ea20c-a5da-454d-b889-a27f4e11c1de",
+        "startedAsCaptured": false,
+        "fingerprint": "e5d265a4637016f06a7a9f8ab6bad72808494bb496689a7ef0eef9748ae93585",
+        "ms": {
+          "fork": 50.9,
+          "replay": 52.9,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-23"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 24,
+        "purpose": "control",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6"
+        ],
+        "verdict": "other-failure",
+        "reason": "one-charge-per-order of O-2001, found 2",
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-2001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "control-24",
+          "id": "mock-process-26",
+          "disk": null
+        },
+        "instance": "e9b807b0-32cc-4020-8f8e-30b98c263142",
+        "startedAsCaptured": false,
+        "fingerprint": "269d8f4edeb530b0b5b9743932fd1afbf1a149e57c007e9b14a787019f9b7edb",
+        "ms": {
+          "fork": 53.7,
+          "replay": 55.2,
+          "release": 1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-26"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 23,
+        "purpose": "control",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "control-23",
+          "id": "mock-process-25",
+          "disk": null
+        },
+        "instance": "fa1e21c2-67a9-4865-9117-053b04f8bef8",
+        "startedAsCaptured": true,
+        "fingerprint": "43a0b857fc08d3aca811833a8203c3b874c1f2a263765ea6b2ccdd8481a544f4",
+        "ms": {
+          "fork": 107.9,
+          "replay": 52.4,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-25"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 22,
+        "purpose": "control",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "control-22",
+          "id": "mock-process-24",
+          "disk": null
+        },
+        "instance": "3f213910-972b-4c3c-b4f1-789ceab7aae8",
+        "startedAsCaptured": true,
+        "fingerprint": "9bda73e888d953b157fcc5932b8c1eec6fb29d7ee6041fc46f9488c6aeadb94b",
+        "ms": {
+          "fork": 108.8,
+          "replay": 52,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-24"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 28,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-28",
+          "id": "mock-process-30",
+          "disk": null
+        },
+        "instance": "9ed8d80a-8443-4ee0-b978-d543585d93ba",
+        "startedAsCaptured": false,
+        "fingerprint": "572ea633a9c4817f7ee24fcaa65c7ef14e23ba7116be634cc26ad58bbbd16ba6",
+        "ms": {
+          "fork": 54.6,
+          "replay": 59.3,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-30"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 25,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-25",
+          "id": "mock-process-27",
+          "disk": null
+        },
+        "instance": "6324bac9-b8e3-44d2-a2e2-ee0a3d75ca6a",
+        "startedAsCaptured": true,
+        "fingerprint": "1e7915aaff16295e76a4c6b00d8da0713f65f5a3d8dffd9e352fac1a77cfaac6",
+        "ms": {
+          "fork": 113.8,
+          "replay": 57.5,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-27"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 26,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-26",
+          "id": "mock-process-28",
+          "disk": null
+        },
+        "instance": "043e55b1-3495-4c16-9934-0909d518c092",
+        "startedAsCaptured": true,
+        "fingerprint": "b901fda050d389c5c2448967123ae1051b3f268de074c1ba1ef2d6fcb653e812",
+        "ms": {
+          "fork": 113.9,
+          "replay": 57.2,
+          "release": 1.7
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-28"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 27,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-27",
+          "id": "mock-process-29",
+          "disk": null
+        },
+        "instance": "11d3e6bf-f4f5-4ff6-b152-5284688b4618",
+        "startedAsCaptured": true,
+        "fingerprint": "43a0b857fc08d3aca811833a8203c3b874c1f2a263765ea6b2ccdd8481a544f4",
+        "ms": {
+          "fork": 114.2,
+          "replay": 58.9,
+          "release": 1.8
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-29"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 29,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-29",
+          "id": "mock-process-31",
+          "disk": null
+        },
+        "instance": "d4613453-5416-419d-82e9-ad11d5835df8",
+        "startedAsCaptured": true,
+        "fingerprint": "9bda73e888d953b157fcc5932b8c1eec6fb29d7ee6041fc46f9488c6aeadb94b",
+        "ms": {
+          "fork": 115.5,
+          "replay": 53.9,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-31"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 32,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6"
+        ],
+        "verdict": "other-failure",
+        "reason": "one-charge-per-order of O-2001, found 2",
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-2001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-32",
+          "id": "mock-process-34",
+          "disk": null
+        },
+        "instance": "bbd51287-ef7a-4a25-8676-18de52a93c54",
+        "startedAsCaptured": false,
+        "fingerprint": "269d8f4edeb530b0b5b9743932fd1afbf1a149e57c007e9b14a787019f9b7edb",
+        "ms": {
+          "fork": 54.8,
+          "replay": 57.9,
+          "release": 2.5
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-34"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 30,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-30",
+          "id": "mock-process-32",
+          "disk": null
+        },
+        "instance": "c993dad8-6dd1-4751-a776-b80194c373ae",
+        "startedAsCaptured": true,
+        "fingerprint": "84cc65a53fe4a83aae21ee510662cb6868b6fdb4d7e024c149f43c6f39b0bf8a",
+        "ms": {
+          "fork": 115,
+          "replay": 54.6,
+          "release": 1.1
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-32"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 31,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-31",
+          "id": "mock-process-33",
+          "disk": null
+        },
+        "instance": "b7321c85-9111-474f-b6e9-ef9d3a66b352",
+        "startedAsCaptured": true,
+        "fingerprint": "43a0b857fc08d3aca811833a8203c3b874c1f2a263765ea6b2ccdd8481a544f4",
+        "ms": {
+          "fork": 112.5,
+          "replay": 56.5,
+          "release": 1.7
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-33"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 33,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-33",
+          "id": "mock-process-35",
+          "disk": null
+        },
+        "instance": "848e8f51-2268-4dd9-ae2b-4cf2b843c4ce",
+        "startedAsCaptured": true,
+        "fingerprint": "b882b85d94bcdc91afa217a69ab1d1f2e072784a0a1d9ae698e0026016b75541",
+        "ms": {
+          "fork": 113.3,
+          "replay": 56.6,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-35"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 34,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "reproduces",
+        "reason": null,
+        "broken": [
+          {
+            "invariant": "one-charge-per-order",
+            "subject": "O-1001",
+            "found": 2
+          }
+        ],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-34",
+          "id": "mock-process-36",
+          "disk": null
+        },
+        "instance": "c3a0ed97-509e-489a-b78e-8cfd69b26585",
+        "startedAsCaptured": true,
+        "fingerprint": "26f28d7376694cf1d2ce0ada10fa532fa6d041a4380c1bdbea8f8d6d79a53261",
+        "ms": {
+          "fork": 111.8,
+          "replay": 54.1,
+          "release": 1.6
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-36"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 36,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-36",
+          "id": "mock-process-38",
+          "disk": null
+        },
+        "instance": "9c45d5dd-a54d-4715-8bcd-860168a77077",
+        "startedAsCaptured": false,
+        "fingerprint": "9f793513f8606a97f29114a9a9e1be7cf7782b49a06a4120f96475f2f9e3b82c",
+        "ms": {
+          "fork": 53.8,
+          "replay": 59.1,
+          "release": 1.8
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-38"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 35,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-35",
+          "id": "mock-process-37",
+          "disk": null
+        },
+        "instance": "7bbae817-1f74-4d6c-866e-ed6f38ba236c",
+        "startedAsCaptured": true,
+        "fingerprint": "6782a36c36434025e465d0d26c469d70dfbaaa10402cce1aa586f61467967533",
+        "ms": {
+          "fork": 112.5,
+          "replay": 58.5,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-37"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 37,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-37",
+          "id": "mock-process-39",
+          "disk": null
+        },
+        "instance": "43dc8bc1-894f-46b6-aa6f-18dc8e9296ec",
+        "startedAsCaptured": true,
+        "fingerprint": "c0af55666f8456fb2641d1c6f4d24209085b4b14fcda463a8b9cfc26e9ea1b05",
+        "ms": {
+          "fork": 112.8,
+          "replay": 56.1,
+          "release": 1.3
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-39"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 38,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "e03",
+          "e05",
+          "e06",
+          "e09"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-38",
+          "id": "mock-process-40",
+          "disk": null
+        },
+        "instance": "45495f3e-73bb-46a0-be3f-73b345a20bac",
+        "startedAsCaptured": true,
+        "fingerprint": "607d9e73e793f4043bedaff1f5d3643228eb99bedaa51f6904901b1cc1c631a3",
+        "ms": {
+          "fork": 113.4,
+          "replay": 55,
+          "release": 1.6
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-40"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 39,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-39",
+          "id": "mock-process-41",
+          "disk": null
+        },
+        "instance": "0c9d5d44-eafa-4c04-8ef0-c78d4b31ff0d",
+        "startedAsCaptured": true,
+        "fingerprint": "2698285fd1e7d86c0d55de97ecac4002d4fbdf52b3bb334a8c803b658f285c40",
+        "ms": {
+          "fork": 111.6,
+          "replay": 56.9,
+          "release": 1.2
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-41"
+          ],
+          "left": []
+        }
+      },
+      {
+        "run": 40,
+        "purpose": "intervention",
+        "removed": [],
+        "kept": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6"
+        ],
+        "verdict": "clean",
+        "reason": null,
+        "broken": [],
+        "seed": 7,
+        "branch": {
+          "name": "intervention-40",
+          "id": "mock-process-42",
+          "disk": null
+        },
+        "instance": "631e2f33-22d2-447c-a8af-45d62c2c4283",
+        "startedAsCaptured": false,
+        "fingerprint": "be8db8002798441bc7003109ed8e10a00e3d5e7df266be86bea4800affc222a1",
+        "ms": {
+          "fork": 56.7,
+          "replay": 55,
+          "release": 1.2
+        },
+        "cleanup": {
+          "removed": [
+            "mock-process-42"
+          ],
+          "left": []
+        }
+      }
+    ],
+    "remembered": 15,
+    "charged": 18,
+    "rehearsals": 22,
+    "mostBranchesAtOnce": 4,
+    "cleanup": {
+      "removed": [
+        "mock-process-3",
+        "mock-process-4",
+        "mock-process-5",
+        "mock-process-6",
+        "mock-process-8",
+        "mock-process-7",
+        "mock-process-11",
+        "mock-process-10",
+        "mock-process-9",
+        "mock-process-12",
+        "mock-process-13",
+        "mock-process-14",
+        "mock-process-15",
+        "mock-process-16",
+        "mock-process-19",
+        "mock-process-17",
+        "mock-process-18",
+        "mock-process-20",
+        "mock-process-21",
+        "mock-process-22",
+        "mock-process-23",
+        "mock-process-26",
+        "mock-process-25",
+        "mock-process-24",
+        "mock-process-30",
+        "mock-process-27",
+        "mock-process-28",
+        "mock-process-29",
+        "mock-process-31",
+        "mock-process-34",
+        "mock-process-32",
+        "mock-process-33",
+        "mock-process-35",
+        "mock-process-36",
+        "mock-process-38",
+        "mock-process-37",
+        "mock-process-39",
+        "mock-process-40",
+        "mock-process-41",
+        "mock-process-42",
+        "mock-process-1",
+        "mock-process-2"
+      ],
+      "left": []
+    }
+  }
+}

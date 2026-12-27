@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { ALL_OPTIONS, onlyThese, parseOptions, type Command, type Option } from "../../src/core/options.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 
-const OPTIONS = "provider proof incident trace seed exact budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made adopt from-copy hand-over take-over key trust every times most remove token out credits once own-data own-image cpus memory pin compare-disk live raw-log json".split(" ") as Option[];
+const OPTIONS = "provider proof incident trace seed exact confirmations budget pairs workload boot time parallel timeout wait image candidates reviewed confirm not-made adopt from-copy hand-over take-over key trust every times most remove token out credits once own-data own-image cpus memory pin compare-disk live raw-log json".split(" ") as Option[];
 const TAKEN: Record<Command, string> = {
-  diagnose: "incident trace seed time exact budget provider proof trust image own-image wait own-data cpus memory parallel timeout raw-log json",
+  diagnose: "incident trace seed time exact confirmations budget provider proof trust image own-image wait own-data cpus memory parallel timeout raw-log json",
   reproduce: "incident trace seed time provider proof trust image own-image wait own-data cpus memory timeout raw-log json",
   benchmark: "incident trace seed time pairs boot pin compare-disk workload provider proof trust image own-image wait own-data cpus memory parallel timeout raw-log json",
   run: "candidates time provider proof trust image own-image wait own-data cpus memory parallel timeout raw-log json",
@@ -40,7 +40,7 @@ test("a command takes its own options, and refuses every other with the name of 
   }
   // Every option there is stands in the list above, or one could be added that nobody tries here.
   assert.deepEqual([...ALL_OPTIONS].sort(), [...OPTIONS].sort());
-  assert.equal(refused, 17 * 42 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
+  assert.equal(refused, 17 * 43 - Object.values(TAKEN).join(" ").split(" ").filter(Boolean).length);
 });
 
 test("what is not given has its usual value, and is not taken for given", () => {

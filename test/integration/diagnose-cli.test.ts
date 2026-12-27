@@ -104,6 +104,60 @@ describe("diagnose", { concurrency: 3 }, () => {
     assert.match(different.output, /DIFFERENT[^]*they differ in search/);
   });
 
+  // Made by version 6 itself, at cb0bbcc, and never written again. Whatever changes here, its digest has to come out of a new run.
+  const HISTORY = join(ROOT, "test/support/history/v6-checkout-of-4-events.json");
+
+  test("a report of version 6, from before shorter traces were confirmed, is reproduced as it was made", async (t) => {
+    const text = await readFile(HISTORY, "utf8");
+    const old = JSON.parse(text) as DiagnosisReport;
+    assert.deepEqual([old.digest, old.body.claim, old.body.settings.confidence], ["170ed89c8aa7febef5103efb661e2c28d61c29e00119f7164500b6e14a99c14d", "global-minimum", undefined]);
+    // The same conclusions with fewer replays than they need, sealed again as anybody could do.
+    const without = (kept: string, change: (row: DiagnosisReport["evidence"]["counterfactuals"][number]) => object | null) => ({ ...old.evidence, counterfactuals: old.evidence.counterfactuals.flatMap((row) => (row.kept.join() === kept && !["reset", "control", "intervention"].includes(row.purpose) ? change(row) ?? [] : row)) });
+    const directory = await temporary(t);
+    const write = async (name: string, report: unknown) => (await writeFile(join(directory, name), JSON.stringify(report)), join(directory, name));
+    const [none, called, long, odd] = await Promise.all([
+      write("none.json", sealDiagnosis(old.run, old.body, without("e05", () => null) as never)),
+      write("called.json", sealDiagnosis(old.run, { ...old.body, settings: { ...old.body.settings, confidence: "strict" } }, old.evidence)),
+      write("long.json", sealDiagnosis(old.run, { ...old.body, trace: { ...old.body.trace, events: Array.from({ length: 60 }, (_, index) => ({ id: `x${index}`, action: "x", deps: [], args: {} })) } }, old.evidence)),
+      write("odd.json", sealDiagnosis(old.run, old.body, { ...old.evidence, counterfactuals: [null] } as never)),
+    ]);
+    const [same, unfounded, strict, endless, shapeless] = await Promise.all([forklab("verify", HISTORY, "--parallel", "4"), ...[none, called, long, odd].map((path) => forklab("verify", path!))]);
+    assert.equal(same!.code, 0, same!.output);
+    assert.match(same!.output, /Recounted +its claim, global-minimum, follows from its \d+ replays[^]*by at least 1 replay each[^]*Reproduced a new run gives the same digest, 170ed89c/);
+    assert.equal(await readFile(HISTORY, "utf8"), text);
+    assert.equal(unfounded!.code, 5, unfounded!.output);
+    assert.match(unfounded!.output, /DIFFERENT +its claim does not follow from the replays in it: no shorter trace gives the failure/);
+    // To call it strict does not make it so.
+    assert.equal(strict!.code, 5, strict!.output);
+    assert.match(strict!.output, /no shorter trace gives the failure/);
+    for (const [{ code, output }, why] of [[endless!, /at most 24 events, and this report says that it had 60/], [shapeless!, /does not have the shape of a diagnosis/]] as const) {
+      assert.equal(code, 2, output);
+      assert.match(output, why);
+    }
+  });
+
+  test("an exact diagnosis confirms each shorter trace, as often as asked, and verify does it the same way", async (t) => {
+    const { code, output } = await forklab("diagnose", "--trace", await traceFile(t, events("e03", "e05", "e06", "e09")), "--exact", "--confirmations", "3", "--parallel", "4");
+    assert.equal(code, 0, output);
+    assert.match(output, /each by 3 replays that agreed[^]*strict: 3 agreeing replays behind every claim/);
+    const path = join(ROOT, /Report +(\S+diagnosis\.json)/.exec(output)![1]!);
+    const { settings } = (JSON.parse(await readFile(path, "utf8")) as DiagnosisReport).body;
+    assert.deepEqual([settings.confidence, settings.confirmRuns, settings.maxRuns], ["strict", 3, 800]);
+    const again = await forklab("verify", path, "--parallel", "2");
+    assert.equal(again.code, 0, again.output);
+    assert.match(again.output, /by at least 3 agreeing replays each[^]*Reproduced/);
+  });
+
+  test("an exact search whose budget ends between two replays is inconclusive, and claims no minimum", async (t) => {
+    const { code, output } = await forklab("diagnose", "--trace", await traceFile(t, events("e03", "e05", "e06", "e09")), "--exact", "--budget", "20", "--parallel", "4");
+    assert.equal(code, 3, output);
+    assert.match(output, /INCONCLUSIVE/);
+    assert.doesNotMatch(output, /No shorter part of this trace gives the failure/);
+    const report = JSON.parse(await readFile(join(ROOT, /Report +(\S+diagnosis\.json)/.exec(output)![1]!), "utf8")) as DiagnosisReport;
+    assert.deepEqual([report.body.claim, report.body.search!.exact!.globalMinimum], ["1-minimal", false]);
+    assert.ok(report.body.search!.exact!.lengths!.some(({ admissible, ruledOut }) => ruledOut < admissible));
+  });
+
   test("it runs without the SDK installed", async (t) => {
     const hide = `
       import { registerHooks } from "node:module";
@@ -145,6 +199,7 @@ describe("diagnose", { concurrency: 3 }, () => {
       [["--trace", await traceFile(t, long), "--exact"], /at most 24 events, and this one has 30/],
       [["--parallel", "5"], /--parallel takes a whole number from 1 to 4/],
       [["--budget", "0"], /--budget takes/],
+      [["--exact", "--confirmations", "1"], /--confirmations takes a whole number from 2 to 5/],
       [["--seed", "-1"], /--seed|argument/],
     ] as const) {
       const { code, output } = await forklab("diagnose", ...args);

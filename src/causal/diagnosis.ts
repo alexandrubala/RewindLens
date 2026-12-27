@@ -8,7 +8,7 @@ import type { CleanupReceipt, ProviderInfo } from "../providers/provider.ts";
 import { assertFits, tasksAdapter } from "./adapter.ts";
 import { withinTime } from "./bounded-lab.ts";
 import { fingerprintOf, replay, type Branch, type CapturedPoint, type Lab, type Replayed, type ReplayedStep } from "./lab.ts";
-import { search, type Attempt, type Phase, type SearchResult, type Verdict } from "./search.ts";
+import { CONFIRMATIONS, search, type Attempt, type Confidence, type Phase, type SearchResult, type Verdict } from "./search.ts";
 import type { Failure, Trace, TraceEvent } from "./trace.ts";
 
 /** One replay: what was left out, what it showed, where it ran, and that nothing of it is left. */
@@ -74,7 +74,8 @@ export interface DiagnosisBody {
   readonly incident: { readonly id: string; readonly title: string; readonly synthetic: boolean; readonly appSha256: string; readonly oracleSha256: string; readonly guestSha256: string; readonly adapter?: string };
   readonly trace: Trace;
   readonly captured: { readonly fingerprint: string; readonly suspended: readonly string[]; readonly checks: readonly Check[]; readonly continuity?: readonly string[] } | null;
-  readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean };
+  /** `confidence` stands only in an exact diagnosis whose shorter traces were confirmed like every other claim. Reports up to version 6 have none: they replayed those once. */
+  readonly settings: { readonly confirmRuns: number; readonly maxRuns: number; readonly maxMs: number; readonly exact: boolean; readonly confidence?: "strict" };
   readonly search: Omit<SearchResult, "runs" | "charged" | "remembered"> | null;
   /** The strongest thing that was shown of the witness. */
   readonly claim: "global-minimum" | "1-minimal" | "reproduces" | "none";
@@ -122,7 +123,10 @@ export interface DiagnosisOptions {
   readonly maxRehearsals?: number;
   readonly execTimeoutMs: number;
   readonly exact: boolean;
+  /** Agreeing replays behind each claim, every one on a fork of its own. */
   readonly confirmRuns?: number;
+  /** Strict unless a report from before that is made again. */
+  readonly confidence?: Confidence;
   readonly signal?: AbortSignal;
 }
 
@@ -137,7 +141,7 @@ export const GUEST_SHA256 = tasksAdapter.sha256;
  * failure still happen without these events? Never rejects for what happens along the way. That is in the result.
  */
 export async function diagnose(options: DiagnosisOptions): Promise<{ body: DiagnosisBody; evidence: DiagnosisEvidence }> {
-  const { incident, trace, concurrency, execTimeoutMs, confirmRuns = 2, maxRehearsals = MOST_REHEARSALS } = options;
+  const { incident, trace, concurrency, execTimeoutMs, confirmRuns = CONFIRMATIONS.least, confidence = "strict", maxRehearsals = MOST_REHEARSALS } = options;
   const tape = onTape(options.emit);
   const { emit } = tape;
   if (trace.incident !== incident.id) throw new Error(`the trace is of ${trace.incident} and not of ${incident.id}`);
@@ -163,6 +167,8 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
   let mostAtOnce = 0;
   let count = 0;
   let rehearsals = 0;
+  /** Every branch there was. Two replays on one and the same would be one witness heard twice, and confirm nothing. */
+  const used = new Set<string>();
 
   /** Trips when a branch could not be removed. Going on would let them pile up on the cluster. */
   const leak = new AbortController();
@@ -201,6 +207,8 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     try {
       branch = await open(name);
       ms.fork = lap();
+      if (used.has(branch.id)) throw new Error("the branch is one that was used before, and not one of its own");
+      used.add(branch.id);
       done = await work(branch);
       ms.replay = lap();
       attempt = done.attempt;
@@ -275,6 +283,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       maxMs: options.maxMs,
       outOfTime: deadline.over,
       confirmRuns,
+      confidence,
       exact: options.exact,
       signal,
       onReduced: (reduction) => emit("trace.reduced", reduction),
@@ -295,6 +304,10 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
     });
     if (found.problem !== null) problems.push(found.problem);
     if (found.stopped !== null) problems.push(`the search ended early: ${found.stopped.why}`);
+    // It was asked for, so not to know is no diagnosis, also when a lesser claim holds.
+    else if (confidence === "strict" && found.exact !== null && found.oneMinimal.proven && !found.exact.globalMinimum) {
+      problems.push(`whether a shorter trace gives the failure is not known: ${found.exact.unresolved.length} of them gave no answer to rely on`);
+    }
 
     if (found.witness !== null && found.stopped === null) {
       const witness = found.witness.map((id) => byId.get(id)!);
@@ -359,7 +372,7 @@ export async function diagnose(options: DiagnosisOptions): Promise<{ body: Diagn
       },
       trace,
       captured,
-      settings: { confirmRuns, maxRuns: options.maxRuns, maxMs: options.maxMs, exact: options.exact },
+      settings: { confirmRuns, maxRuns: options.maxRuns, maxMs: options.maxMs, exact: options.exact, ...(options.exact && confidence === "strict" ? { confidence } : {}) },
       search: found === null ? null : conclusionsOf(found),
       claim,
       timeline,

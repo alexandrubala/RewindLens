@@ -1,6 +1,7 @@
 import { digestOf } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import { signerOf, type RunInfo } from "../experiment/report.ts";
+import { recount } from "./recount.ts";
 import { describeFailure, titleOf, type Counterfactual, type DiagnosisBody, type DiagnosisEvidence, type RehearsalResult } from "./diagnosis.ts";
 
 export interface DiagnosisReport {
@@ -68,6 +69,7 @@ export function formatDiagnosis(report: DiagnosisReport): string {
       out.push(`  without ${removed.join(" ")}: ${verdict}, ${plural(runs, "replay")}${reason === null ? "" : `. ${reason}`}`);
     }
   }
+  out.push(...confidenceLines(report));
   if (body.reset !== null) {
     const { strict, lenient, recorded } = body.reset;
     out.push("", `Fresh start  ${strict.verdict}${strict.reason === null ? "" : `. ${strict.reason}`}`);
@@ -105,13 +107,34 @@ export function continuityLine(report: DiagnosisReport): string[] {
   return [`Continuity   ${carried.same} of ${plural(carried.forks, "fork")} began with all ${carried.marks} marks of the source's processes, connections and open transaction`];
 }
 
+/** What the claim about shorter traces rests on, length by length. Nothing for a report from before that was confirmed. */
+function confidenceLines(report: DiagnosisReport): string[] {
+  const { search, settings } = report.body;
+  const exact = search?.exact ?? null;
+  if (settings.confidence !== "strict" || exact?.lengths === undefined) return [];
+  const { answers } = recount(report);
+  const missing = exact.missing ?? [];
+  return [
+    "",
+    `Confidence   strict: ${settings.confirmRuns} agreeing replays behind every claim, each on a fork of its own`,
+    ...exact.lengths.map(({ events, admissible, ruledOut }) => `  ${plural(events, "event").padEnd(9)}  ${ruledOut} of ${admissible} ruled out`),
+    ...missing.slice(0, MOST_SHOWN).map((why) => `  NO ANSWER  ${why}`),
+    ...(missing.length > MOST_SHOWN ? [`  NO ANSWER  and ${missing.length - MOST_SHOWN} more, which are in the report`] : []),
+    `  ${plural(answers.replays, "replay")} with an answer, on ${plural(answers.branches, "fork")}, of ${plural(answers.selections, "different selection")}`,
+  ];
+}
+const MOST_SHOWN = 5;
+
 function claimOf({ claim, search, settings }: DiagnosisBody): string {
   const exact = search?.exact ?? null;
+  const shorter = exact?.lengths?.reduce((sum, { admissible }) => sum + admissible, 0);
   const upTo =
     exact === null
       ? "Shorter ones were not ruled out, see --exact"
       : exact.globalMinimum
-        ? `all ${exact.evaluated} shorter ones that can happen were replayed, each at least once`
+        ? shorter === undefined
+          ? `all ${exact.evaluated} shorter ones that can happen were replayed, each at least once`
+          : `all ${shorter} shorter ones that can happen were ruled out, each by ${settings.confirmRuns} replays that agreed`
         : `shorter ones were ruled out up to ${plural(Math.max(exact.exhaustedThrough, 0), "event")} only`;
   if (claim === "global-minimum") return `No shorter part of this trace gives the failure: ${upTo}`;
   if (claim === "1-minimal") return `Every single event in it is needed, each shown ${settings.confirmRuns} times. ${capital(upTo)}`;

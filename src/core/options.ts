@@ -8,6 +8,7 @@ const OPTIONS = {
   trace: { type: "string" },
   seed: { type: "string" },
   exact: { type: "boolean" },
+  confirmations: { type: "string" },
   budget: { type: "string" },
   pairs: { type: "string" },
   workload: { type: "string" },
@@ -57,7 +58,7 @@ const DEFAULTS = { provider: "mock", time: "600000", exact: false, "own-data": f
 
 /** What each command takes. An option that would have no effect is refused, or somebody relies on a limit that is not there. */
 const TAKES = {
-  diagnose: [...RECORDED, "exact", "budget", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
+  diagnose: [...RECORDED, "exact", "confirmations", "budget", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
   reproduce: [...RECORDED, ...CLUSTER, "timeout", "raw-log", "json"],
   benchmark: [...RECORDED, "pairs", "boot", "pin", "compare-disk", "workload", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],
   run: ["candidates", "time", ...CLUSTER, "parallel", "timeout", "raw-log", "json"],

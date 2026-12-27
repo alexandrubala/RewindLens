@@ -20,6 +20,16 @@ export interface Attempt {
 
 export type Phase = "baseline" | "confirm" | "reduce" | "recheck" | "exact";
 
+/**
+ * What a claim about shorter traces rests on.
+ *
+ * - `strict`: every one of them needs as many agreeing replays as the witness does. Then a trace that fails only now and then
+ *   shows itself as one whose replays disagree, unless they happen to agree: that is no proof, and no probability is claimed.
+ * - `legacy`: one replay each, as up to version 6. It is there so that a report from then can be made again to the same digest,
+ *   and for nothing else: one replay cannot disagree with itself.
+ */
+export type Confidence = "strict" | "legacy";
+
 /** Replays exactly these events on a fresh branch. May reject; that counts as inconclusive, and never as a finding. */
 export type Evaluate = (events: readonly string[], context: { readonly phase: Phase; readonly signal: AbortSignal }) => Promise<Attempt>;
 
@@ -36,8 +46,10 @@ export interface SearchOptions {
   readonly maxMs: number;
   /** Trips when `maxMs` are over, for a search that is one part of what has that much time. Else they begin with the search. */
   readonly outOfTime?: AbortSignal;
-  /** Agreeing replays behind each verdict that a claim rests on: the full trace, the witness, and each deletion. */
+  /** Agreeing replays behind each verdict that a claim rests on: the captured state alone, the full trace, the witness, each deletion, and, when it is strict, each shorter trace. */
   readonly confirmRuns?: number;
+  /** Strict unless it says otherwise. It changes nothing without `exact`. */
+  readonly confidence?: Confidence;
   /** How often an inconclusive replay is tried again before it is taken as the answer. */
   readonly retries?: number;
   /** Also tries every shorter admissible trace, shortest first. */
@@ -62,6 +74,14 @@ export interface Deletion {
   readonly reason: string | null;
 }
 
+/** The traces of one length that can happen, and how many of them were shown not to give the failure. */
+export interface Length {
+  readonly events: number;
+  readonly admissible: number;
+  /** By `confirmRuns` replays each, which agreed on the verdict and on what was observed. */
+  readonly ruledOut: number;
+}
+
 export interface ExactResult {
   /** Every admissible trace of up to this many events was replayed and gave an answer. -1 when not even the empty one. */
   readonly exhaustedThrough: number;
@@ -70,6 +90,10 @@ export interface ExactResult {
   /** Shorter traces that gave no answer. One is enough to rule out a claim. */
   readonly unresolved: readonly (readonly string[])[];
   readonly globalMinimum: boolean;
+  /** Only of a strict search: every length below the witness that was begun, shortest first. */
+  readonly lengths?: readonly Length[];
+  /** Only of a strict search: why each of `unresolved` has no answer, in the same order. */
+  readonly missing?: readonly string[];
 }
 
 export interface SearchResult {
@@ -94,6 +118,8 @@ export interface SearchResult {
 }
 
 export const MOST_CONCURRENT = 4;
+/** One replay cannot disagree with itself. More than a few only take longer. */
+export const CONFIRMATIONS = { least: 2, most: 5 } as const;
 /** Questions that the budget is asked about together. It is the most that can run at once, so that nothing runs unpaid. */
 const TOGETHER = MOST_CONCURRENT;
 /** Beyond this, even listing the shorter traces takes too long. */
@@ -289,8 +315,9 @@ function answerOf(attempts: readonly Attempt[]): Answer | undefined {
  * says what it can prove about it and no more. Knows nothing of applications, machines or invariants.
  */
 export async function search(options: SearchOptions): Promise<SearchResult> {
-  const { events, concurrency, confirmRuns = 2 } = options;
+  const { events, concurrency, confirmRuns = CONFIRMATIONS.least, confidence = "strict" } = options;
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MOST_CONCURRENT) throw new RangeError(`concurrency must be 1 to ${MOST_CONCURRENT}`);
+  if (!Number.isInteger(confirmRuns) || confirmRuns < CONFIRMATIONS.least || confirmRuns > CONFIRMATIONS.most) throw new RangeError(`confirmRuns must be ${CONFIRMATIONS.least} to ${CONFIRMATIONS.most}`);
   if (options.exact && events.length > MOST_EVENTS_EXACT) throw new RangeError(`exact search takes at most ${MOST_EVENTS_EXACT} events`);
   const dependencies = new Dependencies(events);
   const oracle = new Oracle(options, dependencies);
@@ -389,9 +416,12 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
     let evaluated = 0;
     let inadmissible = 0;
     const unresolved: string[][] = [];
+    const why: string[] = [];
+    const lengths: { events: number; admissible: number; ruledOut: number }[] = [];
     let exhaustedThrough = -1;
     const progress = (globalMinimum: boolean) => {
-      exact = { exhaustedThrough, evaluated, inadmissible, unresolved: [...unresolved], globalMinimum };
+      const more = confidence === "strict" ? { lengths: lengths.map((each) => ({ ...each })), missing: [...why] } : {};
+      exact = { exhaustedThrough, evaluated, inadmissible, unresolved: [...unresolved], globalMinimum, ...more };
     };
     progress(false);
     for (let length = 0; length < witness!.length; length++) {
@@ -400,9 +430,15 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
         if (dependencies.admits(selection)) selections.push(selection);
         else inadmissible++;
       }
-      const shorter = await oracle.askAll(selections, 1, ({ verdict }, index) => {
+      const here = { events: length, admissible: selections.length, ruledOut: 0 };
+      lengths.push(here);
+      const shorter = await oracle.askAll(selections, confidence === "strict" ? confirmRuns : 1, ({ verdict, reason }, index) => {
         evaluated++;
-        if (verdict === "inconclusive") unresolved.push(idsOf(selections[index]!));
+        if (verdict === "inconclusive") {
+          const kept = idsOf(selections[index]!);
+          unresolved.push(kept);
+          why.push(`only ${kept.join(" ") || "the captured state"}: ${reason}`);
+        } else if (verdict !== "reproduces") here.ruledOut++;
         progress(false);
         return verdict === "reproduces" ? selections[index]! : undefined;
       });
@@ -446,7 +482,13 @@ export async function search(options: SearchOptions): Promise<SearchResult> {
 
   const proven = confirmed && deletions.length === (witness as Selection | null)?.length && missing.length === 0;
   // The shortest trace of all is also 1-minimal, so without that proof the stronger claim falls as well.
-  if (exact !== null) exact = { ...(exact as ExactResult), globalMinimum: (exact as ExactResult).globalMinimum && proven };
+  if (exact !== null) {
+    const { lengths, ...found } = exact as ExactResult;
+    // When a shorter one was found on the way, its own length and those above it say nothing about it.
+    const below = lengths?.filter((each) => each.events < witness!.length);
+    const all = below === undefined || (below.length === witness!.length && below.every(({ admissible, ruledOut }) => ruledOut === admissible));
+    exact = { ...found, globalMinimum: found.globalMinimum && proven && all, ...(below === undefined ? {} : { lengths: below }) };
+  }
   return {
     confirmed,
     fullTrace,
