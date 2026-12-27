@@ -87,6 +87,9 @@ still works and can still be repaired. It runs in local containers.
 - **Removed is not erased.** After a removal the cluster no longer lists a point or a disk. What its workers or its storage
   still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
   not put it there.
+- **Ready is not kept for good.** By the vendor's documents a flush in a machine waits only for the storage server on its worker,
+  and a worker that dies can lose what it had not pushed. The SDK has no digest of what a disk holds, so nothing here claims that
+  one was compared. What the cluster itself calls doubtful is not used.
 - **An address without `https` is not encrypted.** It is refused unless `VIRTAX_PLAINTEXT` names one of two exceptions, and then
   [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
 - **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.

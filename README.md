@@ -738,7 +738,7 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, leftovers, stored
+src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, leftovers, recover, stored
 src/core/options.ts                which command takes which option
 src/core/private-files.ts          where reports lie, for nobody else to read
 src/causal/trace.ts                traces, and which parts of one can happen
@@ -777,6 +777,14 @@ src/providers/provider.ts          the interface: provision, capture, fork, writ
 src/providers/mock/                MOCK
 src/providers/virtax/virtax-run.ts       one run's machines, disks, points and network, and their removal
 src/providers/virtax/virtax-provider.ts  the provider on top of it
+src/providers/virtax/calls.ts            a deadline for every call, what may be asked again, and what is known after no answer
+src/providers/virtax/transport.ts        the one place that reaches into the SDK: deadlines, addresses, how much an answer may hold
+src/providers/virtax/journal.ts          what a run is about to make, written down before it asks
+src/providers/virtax/recovery.ts, sweep.ts  what a killed run left, and its removal
+src/providers/virtax/capacity.ts         the size of machines, how many at once, and whether they fit
+src/providers/virtax/guest-exec.ts, guest-files.ts  commands and files in a machine, within limits
+src/providers/virtax/storage.ts          what the cluster says of disks and points
+src/live/capture-policy.ts               what may get into a snapshot, and the list of it
 src/live/smoke.ts                  the live smoke test and its checks
 src/live/proof.ts                  what may vouch for a checkout run on Virtax
 src/live/connection.ts             connects, and tells a cluster from the vendor's fake

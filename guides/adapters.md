@@ -207,7 +207,7 @@ its own, and is root no more once the application is started.
   127.0.0.1, and a gate takes nothing but a name and what was read.
 
 In local containers there is besides no network but loopback, no published port, a read-only file system, three capabilities that
-only the start uses, and a limit of 768 MiB, 2 processors and 128 processes. On Virtax every machine is made with egress off.
+only the start uses, and a limit of 768 MiB, 2 processors and 128 processes. On Virtax every machine is made on a network of its own, with egress off.
 
 [SECURITY.md](../SECURITY.md) says what that keeps out, how it is tested, and what it does not keep out.
 

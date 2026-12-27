@@ -78,7 +78,7 @@ describe("text for a terminal", () => {
     assert.equal(listed.split("\n").length, 3);
     const smoke = {
       digest: "0", body: {
-        cluster: { live: true, build: `b${FORGED}` }, run: { label: "l" }, image: "i", imageDigest: null, proofs: {}, checks: [], probes: [], timings: [],
+        schema: "forklab.smoke/2", cluster: { live: true, build: `b${FORGED}` }, run: { label: "l" }, image: "i", imageDigest: null, proofs: {}, checks: [], probes: [], timings: [],
         resources: [{ type: "disk", id: "d", name: `n${FORGED}` }], cleanup: { removed: [], left: [] }, error: `e${FORGED}`, outcome: "failed",
       },
     } as unknown as SmokeEvidence;
