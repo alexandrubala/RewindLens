@@ -8,6 +8,10 @@ An agent that reads a log sees what came before a failure. It does not see what 
 is charged twice, and the recording holds a duplicate payment notice, the usual suspect. Replayed without it, the customer
 is still charged twice. Three other events are what it takes.
 
+## Built during the Virtax Holiday Hackathon
+
+RewindLens began on 26 December 2026 ([initial commit](https://github.com/alexandrubala/RewindLens/commit/fd35dcd)) and the project-specific implementation, fixtures, tests, live experiments, evidence viewer and contest demonstration were built during the 21 December–2 January hackathon. Development was AI-assisted; the evidence is from actual recorded runs. Virtax, the SDK, PostgreSQL, Node.js, Docker and other third-party dependencies and tools are pre-existing, used under their respective licenses. The WooCommerce reference check uses the official upstream package under its own license; its code is not part of our synthetic `holds` fixture.
+
 ## Judge it in 60 seconds
 
 **[Watch the V7 contest film, 2:51 (MP4)](https://github.com/alexandrubala/RewindLens/releases/download/demo-v7/rewindlens-demo-v7.mp4)** · [release and captions](https://github.com/alexandrubala/RewindLens/releases/tag/demo-v7)
