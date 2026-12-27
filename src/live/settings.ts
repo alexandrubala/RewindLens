@@ -16,6 +16,9 @@ export interface Settings {
 export function settingsFrom(env: Readonly<Record<string, string | undefined>>): Settings {
   const missing = ["VIRTAX_API", "VIRTAX_API_KEY"].filter((name) => !env[name]?.trim());
   if (missing.length > 0) throw new UsageError(`set ${missing.join(" and ")} in the environment first. README.md says how.`);
-  const api = env["VIRTAX_API"]!;
-  return { api, apiKey: env["VIRTAX_API_KEY"]!, apiSha256: sha256(api) };
+  // Without what a copied line or a file brings along. A key that is broken in the middle is no key.
+  const [api, apiKey] = [env["VIRTAX_API"]!.trim(), env["VIRTAX_API_KEY"]!.trim()];
+  const odd = [["VIRTAX_API", api], ["VIRTAX_API_KEY", apiKey]].filter(([, value]) => /[\s\p{Cc}]/u.test(value!)).map(([name]) => name);
+  if (odd.length > 0) throw new UsageError(`${odd.join(" and ")} must have no space and no line break inside`);
+  return { api, apiKey, apiSha256: sha256(api) };
 }
