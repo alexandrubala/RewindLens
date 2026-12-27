@@ -53,7 +53,7 @@ function writeMarker(path, text) {
   closeSync(directory);
 }
 
-/** A fork inherits the page cache with its memory. Without it, the marker has to come from the fork's own disk. */
+/** A fork inherits the page cache with its memory. Once that is dropped, the marker has to come from the fork's own disk. */
 function dropPageCache() {
   try {
     writeFileSync("/proc/sys/vm/drop_caches", "3");
@@ -61,6 +61,29 @@ function dropPageCache() {
   } catch {
     return false;
   }
+}
+
+/** What this process has had fetched from storage so far, in bytes as the kernel counts them, or null where it does not. */
+function fetched() {
+  try {
+    const [, bytes] = /^read_bytes: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"));
+    return Number(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** The marker, and whether it was fetched from the disk just now. That the cache was told to go does not say that it went. */
+function readMarker(path) {
+  const read = () => (existsSync(path) ? readFileSync(path, "utf8") : null);
+  // Once for practice. Or what is counted could be code of this program that is used for the first time.
+  read();
+  fetched();
+  const pageCacheDropped = dropPageCache();
+  const before = fetched();
+  const marker = read();
+  const after = fetched();
+  return { marker, pageCacheDropped, fetchedBytes: before === null || after === null ? null : after - before };
 }
 
 /** Connects, and says what it was told there, if anything. One connection, and not a byte is sent. */
@@ -111,9 +134,8 @@ const first = await untilReady();
 const increments = [];
 for (let done = 0; done < job.increment; done++) increments.push((await call("POST")).counter);
 if (job.mark !== null) writeMarker(job.marker, job.mark);
-const pageCacheDropped = dropPageCache();
-const marker = existsSync(job.marker) ? readFileSync(job.marker, "utf8") : null;
+const { marker, pageCacheDropped, fetchedBytes } = readMarker(job.marker);
 const outside = job.outside === null ? null : await Promise.all([reach(job.outside.ipv4), reach(job.outside.ipv6), ask(job.outside.name)]).then(([ipv4, ipv6, name]) => ({ ipv4, ipv6, name }));
 const reached = await Promise.all(job.reach.map(async (each) => ({ name: each.name, ...(await reach(each)) })));
 const service = await call("GET");
-process.stdout.write(`\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify({ first, increments, service, marker, pageCacheDropped, outside, reached, network: network() })}\n`);
+process.stdout.write(`\nFORKLAB-PROBE ${job.nonce} ${JSON.stringify({ first, increments, service, marker, pageCacheDropped, fetchedBytes, outside, reached, network: network() })}\n`);

@@ -50,6 +50,8 @@ const REQUIRED: Readonly<Record<SmokeSchema, Readonly<Partial<Record<Area, reado
   "forklab.smoke/1": FIRST,
   "forklab.smoke/2": {
     ...FIRST,
+    disk: [...FIRST.disk, "fork-a-reads-its-disk", "fork-b-reads-its-disk"],
+    isolation: [...FIRST.isolation, "source-reads-its-disk-again", "fork-b-reads-its-disk-again"],
     egress: [
       ...FIRST.egress, "neighbour-egress-off", "stranger-egress-off",
       "fork-a-cannot-connect-out-ipv6", "fork-b-cannot-connect-out-ipv6", "fork-a-cannot-ask-for-names", "fork-b-cannot-ask-for-names",
@@ -60,6 +62,8 @@ const REQUIRED: Readonly<Record<SmokeSchema, Readonly<Partial<Record<Area, reado
     ],
   },
 };
+/** Where one of these does not hold, nothing is wrong with the machine. It could not be told whether its disk was read, or its memory. */
+const CANNOT_TELL: readonly string[] = ["fork-a-reads-its-disk", "fork-b-reads-its-disk", "source-reads-its-disk-again", "fork-b-reads-its-disk-again"];
 const SCHEMA = "forklab.smoke/2";
 const NOW = REQUIRED[SCHEMA];
 /** Whether this is a smoke test's evidence of a kind that is known here, the earlier one of the recorded runs included. */
@@ -94,6 +98,8 @@ export interface Probe {
   readonly service: Service;
   readonly marker: string | null;
   readonly pageCacheDropped: boolean;
+  /** What reading the marker had the kernel fetch from storage after that, or null where it does not count. Not in files of the first kind. */
+  readonly fetchedBytes?: number | null;
   /** In files of the first kind only: one attempt to get out, over IPv4. */
   readonly outbound?: { readonly connected: boolean; readonly why: string } | null;
   readonly outside?: { readonly ipv4: Attempt; readonly ipv6: Attempt; readonly name: { readonly answered: boolean; readonly why: string } } | null;
@@ -102,7 +108,8 @@ export interface Probe {
   readonly network?: { readonly addresses: readonly { readonly name: string; readonly family: string; readonly address: string; readonly linkLocal: boolean }[]; readonly nameServers: readonly string[] | null };
 }
 
-export type ProofStatus = "passed" | "failed" | "not-reached";
+/** `inconclusive`: all that was found is as it should be, and it could have come from somewhere else than what is to be proven. */
+export type ProofStatus = "passed" | "failed" | "not-reached" | "inconclusive";
 
 export interface SmokeBody {
   readonly schema: SmokeSchema;
@@ -125,7 +132,7 @@ export interface SmokeBody {
   readonly cleanup: CleanupReceipt;
   /** What ended the test early. */
   readonly error: string | null;
-  readonly outcome: "passed" | "failed";
+  readonly outcome: "passed" | "failed" | "inconclusive";
 }
 
 export interface SmokeEvidence {
@@ -151,16 +158,19 @@ export interface SmokeOptions {
 export function proofsFrom({ schema, checks }: Pick<SmokeBody, "schema" | "checks">): Proofs {
   const status = (area: Area): ProofStatus => {
     const found = REQUIRED[schema][area]!.map((id) => checks.filter((check) => check.id === id));
-    if (found.some((same) => same.some((check) => !check.pass))) return "failed";
-    return found.every((same) => same.length === 1) ? "passed" : "not-reached";
+    const broken = found.flat().filter(({ pass }) => !pass);
+    if (broken.some(({ id }) => !CANNOT_TELL.includes(id))) return "failed";
+    if (!found.every((same) => same.length === 1)) return "not-reached";
+    return broken.length > 0 ? "inconclusive" : "passed";
   };
   return Object.fromEntries(areasOf(schema).map((area) => [area, status(area)]));
 }
 
-/** Passed means every proof there is, no early end, and nothing left on the cluster. */
+/** Passed means every proof there is, no early end, and nothing left on the cluster. Only what passed vouches for anything. */
 export function outcomeOf(body: Pick<SmokeBody, "schema" | "checks" | "cleanup" | "error">): SmokeBody["outcome"] {
-  const proven = Object.values(proofsFrom(body)).every((status) => status === "passed");
-  return proven && body.error === null && body.cleanup.left.length === 0 ? "passed" : "failed";
+  const proofs = Object.values(proofsFrom(body));
+  if (body.error !== null || body.cleanup.left.length > 0 || proofs.some((status) => status === "failed" || status === "not-reached")) return "failed";
+  return proofs.includes("inconclusive") ? "inconclusive" : "passed";
 }
 
 /**
@@ -220,6 +230,10 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     emit("check.finished", result);
   };
 
+  /** The page cache is memory, and a fork has its source's. So that a marker is right says nothing of a disk until it was fetched from one. */
+  const fromDisk = (id: string, { pageCacheDropped, fetchedBytes = null }: Probe) =>
+    check(id, { pageCacheDropped: true, fetched: true }, { pageCacheDropped, fetched: fetchedBytes === null ? null : fetchedBytes > 0 });
+
   /** Asks the probe inside a machine. Rejects unless it answers in full. */
   const ask = async (machine: OciMachine, name: string, moment: string, job: { increment?: number; mark?: string; outside?: typeof OUTSIDE; reach?: readonly { name: string; host: string; port: number }[] } = {}) => {
     signal.throwIfAborted();
@@ -272,6 +286,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     for (const [name, { found, outside }] of [["fork-a", a], ["fork-b", b]] as const) {
       check(`${name}-inherits-memory`, held, found.first);
       check(`${name}-inherits-disk`, marker, found.marker);
+      fromDisk(`${name}-reads-its-disk`, found);
       check(`${name}-cannot-connect-out`, false, outside?.ipv4.connected ?? null);
       check(`${name}-cannot-connect-out-ipv6`, false, outside?.ipv6.connected ?? null);
       check(`${name}-cannot-ask-for-names`, false, outside?.name.answered ?? null);
@@ -287,8 +302,10 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     check("fork-a-changes", { service: { ...held, counter: 12 }, marker: other }, { service: changed.service, marker: changed.marker });
     const sourceAfter = await ask(source, "source", "after-fork-a-changed");
     check("source-unchanged", { service: held, marker }, { service: sourceAfter.service, marker: sourceAfter.marker });
+    fromDisk("source-reads-its-disk-again", sourceAfter);
     const bAfter = await ask(b.machine, "fork-b", "after-fork-a-changed");
     check("fork-b-unchanged", { service: held, marker }, { service: bAfter.service, marker: bAfter.marker });
+    fromDisk("fork-b-reads-its-disk-again", bAfter);
 
     // On one network machines reach each other, as the vendor says. Only where that is seen does it mean anything that others do not.
     const neighbour = await run.boot("neighbour", image, SERVE, { beside: "source" });
@@ -380,6 +397,7 @@ function readProbe(stdout: string, nonce: string): Probe {
     found.increments.every(Number.isInteger) &&
     (found.marker === null || typeof found.marker === "string") &&
     typeof found.pageCacheDropped === "boolean" &&
+    (found.fetchedBytes === null || Number.isSafeInteger(found.fetchedBytes)) &&
     (found.outside === null || (typeof found.outside?.ipv4?.connected === "boolean" && typeof found.outside.ipv6?.connected === "boolean" && typeof found.outside.name?.answered === "boolean")) &&
     Array.isArray(found.reached) &&
     found.reached.every((each) => typeof each?.name === "string" && typeof each.connected === "boolean" && (each.said === null || typeof each.said === "string"));
@@ -403,6 +421,8 @@ export function formatSmoke({ body, digest }: SmokeEvidence): string {
   const inherited = body.probes.filter(({ moment }) => moment === "inherited");
   if (inherited.some(({ found }) => !found.pageCacheDropped)) {
     out.push("  Note: a fork's page cache could not be dropped, so its marker may have been read from inherited memory");
+  } else if (Object.values(body.proofs).includes("inconclusive")) {
+    out.push("  Note: the page cache was dropped, and the kernel does not say that a marker was then fetched from storage");
   }
   out.push("", "Measured here, one sample each, in ms");
   for (const { operation, ms } of body.timings) out.push(`  ${String(ms).padStart(9)}  ${operation}`);

@@ -36,6 +36,7 @@ export function acceptProof(evidence: unknown, wanted: ProofFor): MemoryProof {
   // Of what the older kind shows, nothing was taken back. It does not say whether machines reach each other.
   if (body.schema !== "forklab.smoke/2") return refuse("it was made by an earlier smoke test, which did not try whether machines reach each other");
   if (!body.cluster.live) return refuse("it was not made on a live cluster");
+  if (outcomeOf(body) === "inconclusive") return refuse("it could not tell whether a machine read its disk or its memory, and so says nothing of the disks");
   if (body.outcome !== "passed" || outcomeOf(body) !== "passed") return refuse("the smoke test did not pass");
   if (body.client.apiSha256 !== wanted.apiSha256) return refuse("it was made through another VIRTAX_API");
   if (body.image !== wanted.image) return refuse(`it was made with the image ${body.image}`);

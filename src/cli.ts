@@ -649,7 +649,7 @@ async function smoke(args: string[]): Promise<number> {
       if (reportLeftovers(evidence.body.cleanup)) return EXIT.leftovers;
       if (!whole) return EXIT.inconclusive;
       if (evidence.body.outcome === "passed") return EXIT.ok;
-      return evidence.body.checks.some((check) => !check.pass) ? EXIT.checkFailed : EXIT.inconclusive;
+      return Object.values(evidence.body.proofs).includes("failed") ? EXIT.checkFailed : EXIT.inconclusive;
     });
   });
 }

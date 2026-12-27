@@ -528,7 +528,7 @@ It makes five machines on four networks, and removes them. In order, it:
    each other;
 7. removes everything that carries its two labels, also after a failure or Ctrl-C.
 
-It exits with 0 if everything was shown, 1 if a check failed, 3 if it ended early, and 4 if something could not be removed.
+It exits with 0 if everything was shown, 1 if a check failed, 3 if it ended early or could not tell, and 4 if something could not be removed.
 Evidence goes to `.forklab/live/<run>/smoke.json`, with every event beside it in `events.jsonl`.
 
 ### 5. A diagnosis on microVMs
@@ -663,8 +663,11 @@ vx network remove <id>
 - **`passed` is worked out from the checks**, all of which have to be there. A missing one counts as not shown.
 - **Timings are measured**, one sample each, by the clock of the machine RewindLens runs on, the way to the cluster
   included. They are no benchmark.
-- **The disk proof** drops the fork's page cache before it reads the marker, since the cache comes along with the memory.
-  If that was not possible, the summary says so.
+- **The disk proof** is apart from that of the memory, and the page cache comes along with the memory. So a marker counts only
+  when the cache was dropped and the machine's kernel then counted bytes that it fetched from storage to read it. Otherwise
+  the disk is `inconclusive`, as is the isolation of disks, and so is the whole test, with exit code 3. It vouches for no run
+  then, though `proofs.memory` may have passed. What was fetched came through the machine's block device. Where the cluster
+  itself had it, on a worker or in its pool, cannot be seen from there.
 - **The egress proof** is what the cluster says of each machine's network, plus three attempts from each fork: to connect to
   one address outside over IPv4 and to one over IPv6, and to have a name looked up. A failed attempt is weak evidence: it also
   fails on a server with no internet, or in a machine with no IPv6.
@@ -672,7 +675,8 @@ vx network remove <id>
   to reach the source's, before and after the others are refused, or their failure shows nothing. The forks and the stranger
   have to reach nobody but themselves. It tries one TCP port of these five machines, and no address of the cluster or its hosts.
 - **Evidence of the earlier kind,** `forklab.smoke/1`, has no network proof: all of a run's machines were on one network then,
-  where they reach each other. It stays valid for what it says, and vouches for no new run.
+  where they reach each other. It says whether the page cache was dropped, and not what was fetched after that. It stays valid
+  for what it says, and vouches for no new run.
 - **The earlier experiment does not prove memory.** Its shop keeps its state in files. Its report names the smoke test
   that did. A diagnosis does check it, branch by branch, by the instance id.
 - **The digest is no signature.** It finds a changed file. Whoever can write the file can also make one up.

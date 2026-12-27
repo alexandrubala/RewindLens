@@ -29,14 +29,14 @@ async function probe(job: Record<string, unknown>): Promise<{ code: number | nul
   let stderr = "";
   child.stdout.on("data", (chunk) => (stdout += chunk));
   child.stderr.on("data", (chunk) => (stderr += chunk));
-  child.stdin.end(JSON.stringify({ nonce: "n1", readyMs: 10_000, increment: 0, mark: null, outbound: null, ...job }));
+  child.stdin.end(JSON.stringify({ nonce: "n1", readyMs: 10_000, increment: 0, mark: null, outside: null, reach: [], ...job }));
   const code = await new Promise<number | null>((resolve, reject) => child.on("error", reject).on("close", resolve));
   const line = stdout.split("\n").find((each) => each.startsWith("FORKLAB-PROBE n1 "));
   return { code, stderr, found: line === undefined ? undefined : JSON.parse(line.slice("FORKLAB-PROBE n1 ".length)) };
 }
 
-function serve(t: TestContext, port: number, cwd: string) {
-  const child = spawn(process.execPath, inline(program("counter.mjs"), String(port)), { cwd, env: {}, stdio: "ignore" });
+function serve(t: TestContext, port: number, cwd: string, inert: number) {
+  const child = spawn(process.execPath, inline(program("counter.mjs"), String(port), String(inert)), { cwd, env: {}, stdio: "ignore" });
   t.after(() => child.kill("SIGKILL"));
   return child;
 }
@@ -45,7 +45,8 @@ test("the counter starts at 0, counts, forgets everything with its process, and 
   const directory = await temporary(t);
   const marker = join(directory, "deep/marker.txt");
   const port = await freePort(t);
-  const service = serve(t, port, directory);
+  const inert = await freePort(t);
+  const service = serve(t, port, directory, inert);
 
   const fresh = await probe({ port, marker });
   assert.equal(fresh.code, 0, fresh.stderr);
@@ -65,7 +66,7 @@ test("the counter starts at 0, counts, forgets everything with its process, and 
   const ended = new Promise((resolve) => service.on("close", resolve));
   service.kill("SIGKILL");
   await ended;
-  serve(t, port, directory);
+  serve(t, port, directory, inert);
   const again = await probe({ port, marker });
   assert.equal(again.found.service.counter, 0);
   assert.notEqual(again.found.service.instance, fresh.found.service.instance);
@@ -75,13 +76,24 @@ test("the counter starts at 0, counts, forgets everything with its process, and 
 test("the probe tells an open way out from a closed one", async (t) => {
   const directory = await temporary(t);
   const port = await freePort(t);
-  serve(t, port, directory);
+  const inert = await freePort(t);
+  serve(t, port, directory, inert);
   const marker = join(directory, "marker.txt");
-  const open = await probe({ port, marker, outbound: { host: "127.0.0.1", port: (await listening(t)).port } });
-  assert.deepEqual(open.found.outbound, { connected: true, why: "connected" });
-  const closed = await probe({ port, marker, outbound: { host: "127.0.0.1", port: await freePort(t) } });
-  assert.deepEqual(closed.found.outbound, { connected: false, why: "ECONNREFUSED" });
-  assert.equal(closed.found.pageCacheDropped, existsSync("/proc/sys/vm/drop_caches") && process.getuid?.() === 0);
+  // Nobody is asked for a name: `.invalid` is answered by nobody, and with no name server there is nobody to ask.
+  const to = (there: number, sixth: number) => ({ ipv4: { host: "127.0.0.1", port: there }, ipv6: { host: "::1", port: sixth }, name: "rewindlens.invalid" });
+  const [some, none] = [(await listening(t)).port, await freePort(t)];
+  const [open, closed] = await Promise.all([
+    probe({ port, marker, outside: to(some, none), reach: [{ name: "itself", host: "127.0.0.1", port: inert }] }),
+    probe({ port, marker, outside: to(none, none), reach: [{ name: "nobody", host: "127.0.0.1", port: none }] }),
+  ]);
+  assert.deepEqual([open.found.outside.ipv4, closed.found.outside.ipv4], [{ connected: true, why: "connected", said: null }, { connected: false, why: "ECONNREFUSED", said: null }]);
+  assert.deepEqual([open.found.outside.ipv6.connected, open.found.outside.name.answered], [false, false]);
+  // The one that anybody may ask says which process it is.
+  assert.deepEqual(open.found.reached, [{ name: "itself", connected: true, why: "connected", said: open.found.service.instance }]);
+  assert.deepEqual(closed.found.reached, [{ name: "nobody", connected: false, why: "ECONNREFUSED", said: null }]);
+  const mayDrop = existsSync("/proc/sys/vm/drop_caches") && process.getuid?.() === 0;
+  assert.equal(closed.found.pageCacheDropped, mayDrop);
+  assert.equal(closed.found.fetchedBytes === null, !existsSync("/proc/self/io"));
 });
 
 test("the probe fails when no service comes up, and says nothing instead of guessing", async (t) => {

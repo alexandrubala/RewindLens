@@ -27,6 +27,8 @@ export interface Faults {
   readonly reach?: "everybody" | "nobody";
   /** Machines are put on this one's network, whatever network was asked for. Goes by the name. */
   readonly allBeside?: string;
+  /** The page cache cannot be dropped, or it is and the marker is still not fetched, or the kernel does not count. */
+  readonly cache?: "kept" | "back" | "uncounted";
   /** The machine of this name never runs, for this reason. */
   readonly neverRuns?: { readonly name: string; readonly why: string };
   /** The first captures are refused, as while a disk is still being let go. */
@@ -108,7 +110,9 @@ export async function simulatedCluster(t: TestContext, faults: Faults = {}): Pro
       increments,
       service: { ...memory },
       marker: stored === undefined ? null : Buffer.from(stored).toString("utf8"),
-      pageCacheDropped: true,
+      pageCacheDropped: faults.cache !== "kept",
+      // Also for a marker that is not there, since its directory has to be looked at.
+      fetchedBytes: faults.cache === "uncounted" ? null : faults.cache === undefined ? 4096 : 0,
       outside: job.outside === null ? null : {
         ipv4: { connected: faults.leaks === "ipv4", why: "simulated", said: null },
         ipv6: { connected: faults.leaks === "ipv6", why: "simulated", said: null },

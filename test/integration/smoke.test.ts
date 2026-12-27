@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VirtaxError } from "virtax";
+import { acceptProof } from "../../src/live/proof.ts";
 import { formatSmoke, sealSmoke, type SmokeBody } from "../../src/live/smoke.ts";
 import { altered } from "../support/simulated-applications.ts";
 import { inventory, simulatedCluster, smokeOn, type Faults } from "../support/simulated-cluster.ts";
@@ -244,4 +245,25 @@ test("a call that failed, and one that was got over, are in the events with thei
   assert.equal(body.outcome, "failed");
   assert.ok(!JSON.stringify([body, events]).includes("canary-word"));
   assert.deepEqual(await inventory(cluster.client), []);
+});
+
+for (const [cache, dropped, fetched] of [["kept", false, false], ["back", true, false], ["uncounted", true, null]] as const) {
+  test(`a marker that may have come from memory is no proof of a disk, and memory is proven all the same: ${cache}`, async (t) => {
+    const cluster = await simulatedCluster(t, { cache });
+    const { body } = await smokeOn(cluster);
+    assert.deepEqual(body.proofs, { memory: "passed", disk: "inconclusive", isolation: "inconclusive", egress: "passed", network: "passed" });
+    assert.deepEqual([body.outcome, body.error, body.cleanup.left], ["inconclusive", null, []]);
+    assert.deepEqual(failedChecks(body), ["fork-a-reads-its-disk", "fork-b-reads-its-disk", "source-reads-its-disk-again", "fork-b-reads-its-disk-again"]);
+    assert.deepEqual(body.checks.find(({ id }) => id === "fork-a-reads-its-disk")!.actual, { pageCacheDropped: dropped, fetched });
+    assert.match(formatSmoke(sealSmoke(body)), /disk +INCONCLUSIVE[^]*Note: [^]*Outcome +INCONCLUSIVE/);
+    // It vouches for nothing, whatever the file says of itself.
+    const live = { ...body, cluster: { build: "made-up", live: true }, outcome: "passed" as const };
+    assert.throws(() => acceptProof(sealSmoke(live), { apiSha256: "0".repeat(64), image: body.image, now: new Date() }), /could not tell whether a machine read its disk or its memory/);
+    assert.deepEqual(await inventory(cluster.client), []);
+  });
+}
+
+test("a marker that is wrong is a failure, also where nobody can tell where it came from", async (t) => {
+  const { body } = await smokeOn(await simulatedCluster(t, { cache: "kept", emptyForkDisks: true }));
+  assert.deepEqual([body.proofs.memory, body.proofs.disk, body.outcome], ["passed", "failed", "failed"]);
 });

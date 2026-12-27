@@ -42,7 +42,7 @@ export interface EventData {
   "call.problem": CallRecord;
   "smoke.started": { image: string; build: string; label: string };
   "check.finished": SmokeCheck;
-  "smoke.finished": { outcome: "passed" | "failed"; digest: string };
+  "smoke.finished": { outcome: "passed" | "failed" | "inconclusive"; digest: string };
   /** From a diagnosis. */
   "diagnosis.started": { incident: string; events: number; failure: Failure; seed: number; forks: "memory" | "rebuilt"; concurrency: number };
   "source.warmed": { branch: string; instance: string; fingerprint: string; suspended: string[] };
