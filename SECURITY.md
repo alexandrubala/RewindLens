@@ -36,6 +36,8 @@ then that branch. Older commits, and images made from them, get none. This page 
 | This computer's files | An adapter, a trace, a candidate or a report that somebody else wrote | Nothing outside its directory, no links, a size asked before reading, a limit on depth |
 | Other containers | A run's cleanup | The run's own label, and removal by id |
 | Private words in a report | Publishing them by accident | Named fields only, and [only words that were read](#before-a-report-gets-out) |
+| What an application prints, throws or stores | The log and `--json` | A list of what each event may show. Anything else says only how long it was |
+| A tenant's jobs and room | Another tenant, on this computer | A token for every call, one store that knows whose each thing is, and [a refusal to do so on a cluster](guides/several-tenants.md) |
 | The key of a cluster | Logs, reports and pages | It is taken from the environment only and blacked out in all that is written: as it is, and as it looks in an address, in JSON, in base64 and as hex |
 
 ### Three users in a PostgreSQL machine
@@ -79,9 +81,19 @@ still works and can still be repaired. It runs in local containers.
   ARP, that names other than its own network's are refused, and that it can reach the host services an operator has added. They
   name no metadata service and say nothing of IPv6, so neither is claimed here: what a machine takes for its addresses and name
   servers is in the evidence, under `probes`.
+- **A machine is looked at again before and after it is used.** Whoever has the key can open its egress after it was started, plug in a
+  net or a disk, put a machine beside it or lead a public port to it. So each capture and each command asks the cluster before and
+  after: the same labels, settings and network, nobody on it whom the run did not put there, no way in from outside. What was open
+  once is not used again, and without an answer nothing is taken for granted. **What was opened and closed again between two looks is not
+  seen**, since the cluster's events tell of neither.
+- **Whether a machine without egress reaches its host is not known.** None of the vendor's documents that were read says so, and nothing
+  here has tried it. Each run on a cluster says `NOT SHOWN`, with the names of the host services that the cluster lists. If you have some,
+  try from a machine what they answer before you put anything on that cluster that must not reach them.
 - **A snapshot is a copy of everything.** Memory, disks and the environment of every process are in the point, in every fork, and
   in the storage of the cluster, for whoever may use its key. RewindLens refuses [data that nobody declared to be made up, an image
   that it does not know, and what looks like a secret](README.md#5-a-diagnosis-on-microvms), but does not look into an image's files.
+  Data that was declared to be made up and holds what looks like somebody's address, phone, account, card or personal number is taken
+  for real data. That goes by form, and a name has none.
   [What to put on a cluster](#what-to-put-on-a-cluster) follows from that. The vendor documents no end
   date for a point. So each thing of a run is labelled `forklab-expires`, a day after the run began, and `leftovers` calls it
   overdue after that. Nothing is removed by the date alone: `recover` does it, on your word.
@@ -89,11 +101,13 @@ still works and can still be repaired. It runs in local containers.
   still hold of it, and whether that is encrypted, is not known here and not claimed. For data that must be gone for certain, do
   not put it there.
 - **Ready is not kept for good.** By the vendor's documents a flush in a machine waits only for the storage server on its worker,
-  and a worker that dies can lose what it had not pushed. The SDK has no digest of what a disk holds, so nothing here claims that
-  one was compared. What the cluster itself calls doubtful is not used.
+  and a worker that dies can lose what it had not pushed. The SDK has no digest of what a disk holds. `benchmark --compare-disk` has
+  the files of a prepared disk read twice by a program from that disk, which [finds a change and no
+  deceiver](guides/prepared-disk-benchmark.md#comparing-what-the-disk-holds). What the cluster itself calls doubtful is not used.
 - **An address without `https` is not encrypted.** It is refused unless `VIRTAX_PLAINTEXT` names one of two exceptions, and then
   [the key goes there as plain text](#the-key-of-a-cluster). Whoever can listen in that private network can read it.
-- **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest.
+- **A digest is no signature.** It finds a changed report. Whoever changes a report on purpose can work out a new digest. Only the
+  evidence of a smoke test [can be signed](#who-made-the-evidence). An unsigned one still opens a run, which then says `NOT SIGNED`.
 - **After `kill -9` nobody cleans up a cluster.** Containers end by themselves. On Virtax nothing ends by itself, and no time
   limit can be set there. `node src/cli.ts recover` lists the runs of this computer that ended early, and
   [removes what is left of one](#what-a-killed-run-leaves) once you have confirmed its plan.
@@ -101,9 +115,13 @@ still works and can still be repaired. It runs in local containers.
   removed, and the outcome is `inconclusive` with exit code 3. The log then stops in the middle.
 - **What a cluster says of a failure is kept, with less in it.** Every call that failed or had to be asked again is in the log as
   `call.problem`: what it was for, the SDK's class and code, how often and how long it was tried, and whether it was refused, was
-  never sent, or may have been carried out. From the words that come with it, the key, the cluster's address, and what has the form
-  or the name of a secret are taken out. That goes by form and name, so a password in the middle of a sentence is not found. What
-  your own application prints loses the key and the address alone, since it is evidence. Read a log before you give it away.
+  never sent, or may have been carried out. `call.attempt` has the same for each attempt, as soon as it is over, with the pause after it.
+  From the words that come with it, the key, the cluster's address, and what has the form or the name of a secret or of
+  somebody's data are taken out. That goes by form and name, so a password in the middle of a sentence is not found. Read a log
+  before you give it away.
+- **The report of a run and the raw log hold what your application said.** The log and `--json` leave its words out and say how
+  many characters there were. The report is evidence and stays whole: what was observed is what the run was judged by. `--raw-log`
+  also keeps every event as it was, in `raw.jsonl`, for you alone and up to 16 MiB. `view` and `publish` refuse that file. Both are private.
 - **A call that got no answer may still be carried out.** It is ended at its deadline, and the server is told. What Virtax does
   with it then is not documented. So such a thing is looked for, and reported as unknown when it does not show up.
 
@@ -119,9 +137,9 @@ cleaned there, and what counts is what gets in.
 - **A secret has to be left out before the capture.** After it, the secret is in the point, in every fork, and in the storage of the
   cluster. If one got there, take it for known: revoke it, then remove the run. To remove it is not enough.
 - **An image is yours to know.** `--own-image` says that you know its files and its environment. Nobody here has scanned them.
-- **One person or team for one cluster.** This is a tool to run on a cluster of your own, and no service for many customers: whoever has
-  the cluster's key can read every point on it, there are no accounts and no walls between runs of different people, and the
-  journals are files on one computer. Do not offer it to others over a network as it is.
+- **One person or team for one cluster.** Whoever has the cluster's key can read every point on it, and the journals are files on one
+  computer. There is a part for [several tenants](guides/several-tenants.md), with tokens and limits. It runs on this computer alone and
+  refuses a cluster, because nothing there can be shown to keep tenants apart. Do not offer any of this to others over a network.
 - **What is not promised:** that every secret is found in a text, that memory was searched, that an image is clean, or that
   removed means erased. For the last, see above.
 
@@ -139,6 +157,28 @@ cleaned there, and what counts is what gets in.
 - **Use a key of its own,** with an end: the SDK documents `access.createKey({ name, expires })` and `access.revokeKey`. It
   documents no key that is limited to a label or to some calls, so none is assumed here: such a key can do what its person can. Port 7400 should be closed to everybody who has no business there.
 - RewindLens changes no key and no firewall.
+
+## Who made the evidence
+
+Whoever can write a file can write evidence that passes every check but one: who made it. `keygen` makes a key pair (Ed25519), `attest`
+signs the evidence of a smoke test that passed, and `--trust` names the public key that a run believes. It is never taken from the
+proof itself.
+
+```bash
+node src/cli.ts keygen <path>/operator.key
+```
+
+```bash
+node src/cli.ts attest .forklab/live/<run>/smoke.json --key <path>/operator.key --out .forklab/signed.json
+```
+
+Then `--proof .forklab/signed.json --trust <path>/operator.key.pub`. With `--trust` a run refuses what nothing signs, what another key signed,
+what was changed, is for somebody else or has expired, and, with `--once`, what was used before. All that an unsigned proof has to
+stand up to still holds.
+
+- **A signature says who has the key,** and not that their computer was nobody else's. Keep the private key where runs do not need it.
+- **There is no list of keys that ended.** A key that got out is ended by giving `--trust` another one.
+- **Used once is known in one place:** the data directory of the computer that used it. On another one it opens a run again.
 
 ## What a killed run leaves
 
@@ -164,6 +204,18 @@ changed since, the digest does not fit and you get the new plan.
   So nothing here can show that a machine will not come after all, and no time that passes closes such an entry. If you can
   show it, as from the cluster's own records, `--not-made "<how you know>"` beside `--confirm` closes it on your word. The journal
   keeps that apart from what was seen to be gone, with what you wrote, and `recover` goes on naming the run.
+- **A journal notices when a line of it is lost or changed.** Each line names the one before it, and one that does not fit makes the
+  journal say nothing. Then nothing is removed by it. Lines that are missing at the end show on the cluster, by things that have the
+  journal's mark and are not in it. **Whoever writes a whole journal anew is not noticed.** It is as safe as your account.
+- **A journal is on one disk.** Copy `.forklab/journals` to where the computer's loss does not reach, and copy it again after each
+  run. If it is gone, the vendor's own commands and the run's label are what is left, and a person has to say what may go. Do not
+  copy it back over a newer one.
+- **A run can change computers, with a signature.** `recover <run> --hand-over <computer> --key <private key>` signs, on the computer that
+  began it, that its process is gone, for one other computer and for an hour. The first one refuses the run from then on. There,
+  `recover --take-over <file> --trust <public key>` takes it once, and the rest is a plan to be read as always. If the first
+  computer is gone for good, nobody can show that its run has ended, and it cannot be handed over.
+- **`reconcile` only looks.** It compares all journals here with all that is on the cluster, once or with `--every <s>` for as long as
+  that terminal is open, and has no way to remove anything. Only one at a time writes down what it saw.
 - **Nothing does this by itself.** There is no timer, and a label or a date removes nothing. The README says
   [how to look regularly](README.md#looking-for-leftovers-regularly) with commands that only read.
 
@@ -187,6 +239,21 @@ In both cases it refuses what looks like an address, a path, an id, a token or a
 meanings.** It does not know a customer's name when it sees one, and your review is what stands between that and the public.
 
 `view` puts whole reports into a page. Such a page is as private as they are.
+
+## What only your own cluster can show
+
+The tests here run on MOCK, on the vendor's in-memory control plane with machines that are played, and in local containers. None of
+that is a cluster. Before you rely on one of the following, look at it there, with made-up data:
+
+| What | How |
+| - | - |
+| That a machine is as closed as the cluster says | The smoke test. After an update of the cluster, again |
+| That a change while a machine runs is noticed | Open the egress of a run's source by hand while it waits, and see the run refuse it |
+| What a machine without egress reaches on its worker | From a machine, call the worker's addresses, its gateway and each host service, on the ports that you know to be open |
+| That a call without an answer is ended there too | Hold back the answers of the API for a while, as with a firewall rule of your own on a test cluster, and look for machines that came late |
+| That nothing stays after `kill -9` | Kill a run in each of its phases, then `recover`, `reconcile` and the vendor's own lists |
+| What copies and pins cost | The workers' own figures for their disks, before and after. The SDK has none |
+| What is left of a removed point | Only the vendor or whoever runs its storage can say |
 
 ## The machine image
 

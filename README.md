@@ -574,6 +574,8 @@ in it is refused before anything is sent:
   `password` or `apiKey`. Such names are looked for in data, in `.env`, YAML, INI and JSON texts, in the words of a command, and in
   the files and texts inside of these. In code, a value that is written out counts, and a declaration does not. The refusal
   says where and of what kind, and does not repeat the value. Where there has to be something, write `[redacted]`.
+- **What looks as if it were about a person takes the word for real data,** whatever the trace says of itself: an e-mail address, a phone
+  number, an account, a card or a personal number. It knows these forms and no names.
 - **Each run says what it captures,** on the screen and as the event `capture.inventory`: what the machines are given, by size
   and SHA-256, whose image it is, and what was not looked into.
 
@@ -581,6 +583,14 @@ in it is refused before anything is sent:
 `setPassword("…")` or `curl -u name:…`, and so does what is packed, encoded or encrypted. Of an image only what it sets for its environment and its command is looked at, which the cluster says once it
 has fetched it: with a secret there, no machine starts, but the cluster has the image already. Its files are not looked at, and
 nor is what the application draws or loads while it runs. See [what to put on a cluster](SECURITY.md#what-to-put-on-a-cluster).
+
+**A machine is looked at again before and after each capture and each command.** If its egress was opened meanwhile, or somebody
+put another machine on its network, plugged something in or led a port to it, the run uses nothing more of it. Whether a machine
+reaches services of its own host is not shown by this: a line with `NOT SHOWN` says so before each run.
+
+**The log leaves out what your application says.** `events.jsonl` and `--json` have what RewindLens did, and of the application's own
+words only how many characters there were. `--raw-log` keeps them too, in a file of its own that no command shows or publishes. The
+report is evidence and stays whole, and is as private as before.
 
 ### 6. The benchmark on microVMs
 
@@ -701,8 +711,19 @@ is not 0:
 27 * * * *  cd <path>/ForkLab && { out=$(<path>/node src/cli.ts recover 2>&1) || echo "$out"; }
 ```
 
+`reconcile` compares both sides: all journals of this computer with all that is on the cluster. It says what is in use, what a run
+left, what came late, what is overdue and what is in no journal here, and since when this computer has seen it. It removes nothing, and
+looks again for as long as you leave the terminal open:
+
+```bash
+node src/cli.ts reconcile --every 300
+```
+
 To remove something stays a decision of somebody who has read the plan. Do not put `recover --confirm` or a `vx ... remove` into a
 timer: a label and a date do not show that nobody uses a machine any more.
+
+When a computer goes away for good, hand its runs over first, and have a copy of `.forklab/journals`:
+[SECURITY.md](SECURITY.md#what-a-killed-run-leaves) says how, and what cannot be done afterwards.
 
 ### What the evidence means
 
@@ -733,7 +754,15 @@ timer: a label and a date do not show that nobody uses a machine any more.
   for what it says, and vouches for no new run.
 - **The earlier experiment does not prove memory.** Its shop keeps its state in files. Its report names the smoke test
   that did. A diagnosis does check it, branch by branch, by the instance id.
-- **The digest is no signature.** It finds a changed file. Whoever can write the file can also make one up.
+- **The digest is no signature.** It finds a changed file. Whoever can write the file can also make one up. `attest` signs it with a
+  key of yours, and with `--trust` a run believes only that key: see [SECURITY.md](SECURITY.md#who-made-the-evidence).
+
+## Several tenants
+
+`node src/cli.ts service` does the jobs of several tenants, each with tokens, limits and credits of its own. It is the part of a hosted
+service that can be tried on one computer: it runs the incidents above on MOCK, has no address, and refuses every cluster, since
+nothing there can be shown to keep tenants apart. How it is built, what it holds against and what is missing is in
+[guides/several-tenants.md](guides/several-tenants.md). **It is not fit to be offered to anybody,** and says so itself.
 
 ## The earlier experiment: repairs side by side
 
@@ -792,9 +821,12 @@ To try a repair of your own, copy a directory in `candidates/`, change its `id` 
 ## Architecture
 
 ```text
-src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, leftovers, recover, stored
+src/cli.ts                         diagnose, reproduce, benchmark, run, verify, view, publish, smoke, attest, keygen, leftovers, recover, reconcile, service, stored
 src/core/options.ts                which command takes which option
 src/core/private-files.ts          where reports lie, for nobody else to read
+src/core/database.ts               a small store for one computer, and leases with a number that only goes up
+src/core/signing.ts                keys and signatures (Ed25519)
+src/core/deadline.ts               one time limit for a whole run, by a clock that nobody can set back
 src/causal/trace.ts                traces, and which parts of one can happen
 src/causal/search.ts               the search and its claims, knows no application and no machine
 src/causal/diagnosis.ts            one diagnosis: capture, replays, fresh start, repairs, isolation
@@ -826,7 +858,9 @@ src/experiment/run.ts              the experiment, knows no provider and no shop
 src/experiment/verdict.ts          verdicts, pure functions
 src/experiment/events.ts           event types and the JSON lines stream
 src/experiment/report.ts           report, digest, summary
+src/experiment/event-view.ts       what each event may show, field by field, and raw-log.ts for whoever wants all of it
 src/subjects/checkout.ts           the incident and the oracle
+src/service/                       several tenants on one computer: broker, store, limits, worker, and why no cluster is shared
 src/providers/provider.ts          the interface: provision, capture, fork, write, exec, evidence, cleanup
 src/providers/mock/                MOCK
 src/providers/virtax/virtax-run.ts       one run's machines, disks, points and network, and their removal
@@ -835,13 +869,17 @@ src/providers/virtax/calls.ts            a deadline for every call, what may be 
 src/providers/virtax/transport.ts        the one place that reaches into the SDK: deadlines, addresses, how much an answer may hold
 src/providers/virtax/journal.ts          what a run is about to make, written down before it asks
 src/providers/virtax/recovery.ts, sweep.ts  what a killed run left, its removal, and the look at each thing that it is gone
+src/providers/virtax/reconcile.ts, handover.ts  all journals against all that is there, and a run that changes computers
+src/providers/virtax/cut-off.ts          whether a machine is still as closed as it was started
 src/providers/virtax/capacity.ts         the size of machines, how many at once, and whether they fit
 src/providers/virtax/guest-exec.ts, guest-files.ts  commands and files in a machine, within limits
-src/providers/virtax/storage.ts          what the cluster says of disks and points
+src/providers/virtax/storage.ts, storage-summary.ts  what the cluster says of disks and points, and what it does not
+src/providers/virtax/disk-contents.ts    what a prepared disk holds, read by a machine of its own
 src/live/capture-policy.ts               what may get into a snapshot, and the list of it
 src/live/images.ts                 the images that are known by their digest, and the word that any other takes
 src/live/smoke.ts                  the live smoke test and its checks
 src/live/proof.ts                  what may vouch for a checkout run on Virtax
+src/live/attested.ts, used-proofs.ts  who vouches for it, for whom and until when, and whether it was used before
 src/live/connection.ts             connects, and tells a cluster from the vendor's fake
 fixtures/checkout/                 the broken shop, its state and the protected harness
 fixtures/smoke/                    the counter service and the probe that run inside machines
@@ -899,11 +937,12 @@ candidates/                        repairs
 | **Confirmed by tests here** | The search and its claims, against brute force. The three diagnoses, their refusals to claim, Ctrl-C and `kill -9` without leftover processes, on MOCK. The benchmark on MOCK: equal answers in both arms, pairs, thresholds, and no comparison. The viewer: valid, changed, malformed, contradictory and hostile reports, on a stand-in for a browser's document. For the earlier experiment: the verdicts, branch isolation, the parallel limit, equal digests, tamper detection, failure handling, Ctrl-C and cleanup, also on MOCK |
 | **Confirmed on simulated clusters** | The smoke test and the provider compile against `virtax` 0.1.21 and run over its protocol on `virtax/testing`, the vendor's in-memory control plane. It has no machines, so the tests play their insides. The smoke test finds out forks that boot afresh, a counter restored in another process, missing or shared disks, shared memory, an open network, machines that reach each other or that nobody can reach, a machine that never starts, and leftovers |
 | **Confirmed on simulated machines** | A diagnosis over the SDK's protocol. It refuses forks that boot afresh, forks in another process and forks that share memory, removes each branch with its disk before the next, and gives no machine a way out. The benchmark over the same protocol, whose times are never compared. On a prepared disk: one disk from the image in a run, a copy of it for every machine that boots, and nothing left after refusals, failures and a stop |
+| **Confirmed on this computer alone** | Several tenants: tokens, whose a thing is, limits, credits, workers that are killed, and two processes that want the last room. On MOCK, with incidents of this repository. Never on a cluster, which is refused |
 | **Confirmed on a real PostgreSQL, in local containers** | The incident `orders`: the state before the failure clean twice, the failure twice, 14 events to 3 with every shorter trace replayed, each deletion twice, four repairs, a fresh start, and the same digest from a second run. By PostgreSQL's own word, that the order's transaction is open. Lock waits, a refused serialization, a lost connection, a server or an application that fails, and Ctrl-C and `kill -9` without leftover containers. A second application with a bug of another kind on the same adapter. A third that tries to get at the agent, the server and the evidence, and is refused 32 times. **No memory was captured** |
 | **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, reduced motion, and phone width. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
-| **Not yet verified live** | **Everything that was changed after `952b4a9`**, the newest version that ran on a cluster. Of that version, `checkout`, `inventory` and both benchmarks: their runs are by earlier ones. What only shows when something goes wrong was not provoked there: the time limit on a whole diagnosis, the refusal of another image than the proven one, and a stop halfway. The earlier experiment's distinct provider path, and that a machine reports a signal for a command whose time limit it ended |
+| **Not yet verified live** | **Everything that was changed after `952b4a9`**, the newest version that ran on a cluster. Of that version, `checkout`, `inventory` and both benchmarks: their runs are by earlier ones. What only shows when something goes wrong was not provoked there: the time limit on a whole diagnosis, the refusal of another image than the proven one, and a stop halfway. The looks at a machine while it runs, handing a run over, `reconcile`, signed evidence and `--compare-disk`: tried on simulated clusters alone. The earlier experiment's distinct provider path, and that a machine reports a signal for a command whose time limit it ended |
 
 ## Limitations
 
@@ -923,7 +962,8 @@ candidates/                        repairs
 - **A candidate shares a process with the harness.** Careless cheating is caught. Code written to deceive could still
   forge its books from inside. Moving the gateway out of the branch would close that.
 - **The outside world is not forked.** Whatever a captured program talks to has to be simulated or blocked.
-- **The digest is no signature.** It finds a changed report. It does not prove who made it.
+- **The digest is no signature.** It finds a changed report. It does not prove who made it. Of all files only the evidence of a smoke
+  test can be signed.
 - **An oracle is only as good as its scenarios.** `accepted` means that these six passed.
 - **A killed RewindLens cleans nothing up.** After `kill -9`, delete `.forklab/sandboxes/` by hand, and on a cluster use
   `recover` as above. What the cluster never answered stays open there until something is known about it.
