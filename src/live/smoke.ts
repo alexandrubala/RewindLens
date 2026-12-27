@@ -12,6 +12,7 @@ import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
 import { atMost } from "../providers/virtax/transport.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
+import { approval } from "./approved.ts";
 import type { Contents } from "./capture-policy.ts";
 import { sdkVersion, type Connection } from "./connection.ts";
 
@@ -218,6 +219,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
   const runOf = (id: string) => new VirtaxRun({
     client,
     cluster: connection.live ? "real" : "vendor-fake",
+    approval,
     runId: id,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),

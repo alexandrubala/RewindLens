@@ -47,7 +47,7 @@ export function assertMayBeShared(contents: Contents, image: string, key?: strin
   if (contents.own !== null) return refuse(`nobody has declared that the data of ${contents.own} is made up, and no word is taken for it`);
   let known = false;
   try {
-    known = imageKindOf(image, false) === "test";
+    known = imageKindOf(image) === "test";
   } catch {
     // Why it is none of them does not matter here, and it could repeat what was given.
   }
@@ -58,5 +58,5 @@ export function assertMayBeShared(contents: Contents, image: string, key?: strin
     const personal = personalIn(text);
     if (personal !== null) return refuse(`${what} holds what looks like ${personal}`);
   }
-  return assertMayBeCaptured(contents, { ownAllowed: false, key });
+  return assertMayBeCaptured(contents, { key });
 }

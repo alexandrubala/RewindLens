@@ -88,7 +88,7 @@ describe("benchmark --boot pristine", () => {
     assert.deepEqual([report.run.live!.machines, report.run.live!.data], [{ cpus: 1, memoryBytes: 2 ** 31, atOnce: 4 }, "declared-synthetic"]);
     const room = events.find(({ type }) => type === "capacity.checked").data;
     assert.deepEqual([room.machines, room.workers, room.silent, room.fits], [4, 2, 1, 4]);
-    assert.match(output, /CAPTURED .*data declared to be made up/);
+    assert.match(output, /CAPTURED .*made-up data of this repository, each part by the digest it was read with/);
     assert.equal(events.find(({ type }) => type === "capture.inventory").data.given.length, 6);
     assert.doesNotMatch(output, /canary/);
     assert.match(output, /benchmark on a prepared disk, NOT LIVE/);
@@ -150,7 +150,8 @@ describe("benchmark --boot pristine", () => {
       [["benchmark", ...prepared], /--proof <smoke\.json>/, CLUSTER],
       [["benchmark", ...prepared, "--proof", proof], /set VIRTAX_API and VIRTAX_API_KEY/],
       [["benchmark", ...prepared, "--proof", "package.json"], /no evidence of a smoke test/, CLUSTER],
-      [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22", "--own-image"], /made with the image/, CLUSTER],
+      [["benchmark", ...prepared, "--proof", proof, "--image", DEFAULT_IMAGE.replace("public.ecr.aws/docker/", "docker.io/")], /made with the image/, CLUSTER],
+      [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22", "--own-image"], /none of the images that are known here/, CLUSTER],
       [["benchmark", ...prepared, "--proof", proof, "--image", "docker.io/library/node:22", "--own-data"], /--own-image/, CLUSTER],
       [["benchmark", ...prepared, "--proof", proof], /another VIRTAX_API/, { ...CLUSTER, VIRTAX_API: "127.0.0.9" }],
       [["benchmark", "--boot", "pristine", "--incident", "orders"], /mock has only Node/],

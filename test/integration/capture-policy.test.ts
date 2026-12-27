@@ -30,6 +30,8 @@ const CANARY = ["gh", "p_", "CANARYcanary0123456789CANARYcanary0123456789"].join
 
 /** Made up, and like no known form of a key. */
 const WORD = "synthetic-demo-credential";
+const OPAQUE = "vermilion otter 7 lantern";
+const PERSON = "Ilinca Exemplu, Strada Inventata 12, Orasul Mic";
 
 /** A place that only counts who comes. */
 async function counted(t: TestContext, onCome = () => {}) {
@@ -51,6 +53,10 @@ test("a trace with a secret or with undeclared data never reaches the cluster", 
     key: { ...recorded, title: `with ${KEY}` },
     undeclared: { ...recorded, title: "from last Tuesday" },
     raw: { ...recorded, synthetic: true, events: [{ ...first, args: { ...first.args, note: `DB_PASSWORD=${WORD}` } }, ...rest] },
+    // What no search finds: a word without a form under a name that says nothing, and somebody's name and address. Made up, both.
+    opaque: { ...recorded, synthetic: true, events: [{ ...first, args: { ...first.args, note: OPAQUE } }, ...rest] },
+    person: { ...recorded, synthetic: true, events: [{ ...first, args: { ...first.args, note: PERSON } }, ...rest] },
+    part: { ...recorded, synthetic: true, events: [{ ...first, deps: [] }] },
     inside: { ...recorded, synthetic: true, events: [{ ...first, args: { ...first.args, note: JSON.stringify({ apiKey: WORD }) } }, ...rest] },
   };
   await Promise.all(Object.entries(traces).map(([name, trace]) => writeFile(join(directory, `${name}.json`), JSON.stringify(trace))));
@@ -86,17 +92,23 @@ test("a trace with a secret or with undeclared data never reaches the cluster", 
     [["run", ...on, "--image", "node:22-alpine"], /none of the images that are known here/],
     [["reproduce", ...on, "--incident", "orders", "--image", GUEST_IMAGE.replace(/@.*/, ":latest")], /none of the images that are known here/],
     [["diagnose", ...on, ...trace("undeclared"), "--own-image"], /nobody has declared that the data of the trace of checkout is made up/],
-    // With the word for each it goes on to the next question, which is the proof.
-    [["diagnose", ...on, "--image", "registry.example/app", "--own-image"], /cannot read .*none\.json/],
+    // No word helps: it does not get as far as the next question, which is the proof.
+    [["diagnose", ...on, "--image", "registry.example/app", "--own-image"], /none of the images that are known here[^]*--own-image does not change that/],
+    [["diagnose", ...on, "--own-image"], /--own-image is not taken for a cluster any more/],
+    [["diagnose", ...on, "--own-data"], /--own-data is not taken for a cluster any more/],
+    [["diagnose", ...on, ...trace("opaque")], /the trace is not, to the letter, something that was read here/],
+    [["reproduce", ...on, ...trace("person")], /the trace is not, to the letter, something that was read here/],
+    [["benchmark", ...on, ...trace("opaque")], /the trace is not, to the letter, something that was read here/],
+    [["diagnose", ...on, ...trace("part")], /cannot read .*none\.json/],
     [["reproduce", ...on, "--incident", "orders", "--image", GUEST_IMAGE], /cannot read .*none\.json/],
-    [["diagnose", ...on, ...trace("undeclared"), "--own-data"], /cannot read .*none\.json/],
+    [["diagnose", ...on, ...trace("undeclared"), "--own-data"], /nobody has declared that the data of the trace of checkout is made up/],
     [["diagnose", "--own-data"], /--own-data goes with --provider virtax/],
     [["diagnose", "--own-image"], /--own-image goes with --provider virtax/],
   ] as const).map(async ([args, reason]) => {
     const { code, output } = await cli(...args);
     assert.equal(code, 2, output);
     assert.match(output, reason);
-    for (const secret of [CANARY, KEY, "canary-word", WORD]) assert.ok(!output.includes(secret), args.join(" "));
+    for (const secret of [CANARY, KEY, "canary-word", WORD, OPAQUE, PERSON]) assert.ok(!output.includes(secret), args.join(" "));
   }));
   assert.equal(cluster.came(), 0);
 });
@@ -133,7 +145,7 @@ test("a smoke test decides on its image before it calls the cluster at all", { t
 });
 
 test("what this repository sends passes the same check, for every incident and for the smoke test", async () => {
-  const allow = { ownAllowed: false, ownImage: false, key: KEY };
+  const allow = { key: KEY };
   assert.equal(preflight(SMOKE_CONTENTS, DEFAULT_IMAGE, allow).data, "declared-synthetic");
   for (const id of incidentIds) {
     const words = adapterOf(incidentOf(id)).serve(8080, incidentOf(id).app);
@@ -163,7 +175,7 @@ test("an application of somebody's own is refused for what its configuration and
     const { adapter, app } = httpPostgres(directory);
     const words = adapter.serve(8080, app);
     const safe = (error: Error) => why.test(error.message) && !error.message.includes(WORD);
-    assert.throws(() => assertMayBeCaptured({ own: null, parts: [{ what: "the application", text: words.join("\n"), words }] }, { ownAllowed: true, key: KEY }), safe);
+    assert.throws(() => assertMayBeCaptured({ own: null, parts: [{ what: "the application", text: words.join("\n"), words }] }, { key: KEY }), safe);
     // And once more by the code that talks to the cluster, whoever calls it.
     const lab = new VirtaxLab({ client, cluster: "vendor-fake", image: GUEST_IMAGE, adapter, runId: "own", waitMs: 5000, secrets: [KEY] });
     await assert.rejects(new VirtaxRun({ client, cluster: "vendor-fake", runId: "run-1", waitMs: 5000 }).boot("source", GUEST_IMAGE, words), safe);
@@ -199,7 +211,7 @@ test("an image whose environment holds a secret starts no machine, as far as the
     assert.deepEqual((await run.cleanup()).left, []);
     // The smoke test says so in its evidence, and passes on nothing.
     const events: unknown[] = [];
-    const body = await runSmoke({ connection: await identify(altered, "0".repeat(64)), runId: "smoke-1", image: "registry.example/app", secrets: [KEY], waitMs: 5000, emit: eventStream({ runId: "smoke-1", provider: { kind: "virtax", label: "SIMULATED", live: false, capturesMemory: false } }, [(event) => void events.push(event)]) });
+    const body = await runSmoke({ connection: await identify(altered, "0".repeat(64)), runId: "smoke-1", image: DEFAULT_IMAGE, secrets: [KEY], waitMs: 5000, emit: eventStream({ runId: "smoke-1", provider: { kind: "virtax", label: "SIMULATED", live: false, capturesMemory: false } }, [(event) => void events.push(event)]) });
     assert.ok(safe(body.error ?? ""), body.error ?? "no error");
     assert.deepEqual([body.outcome, body.probes, body.cleanup.left], ["failed", [], []]);
     assert.ok(!JSON.stringify([body, events]).includes(WORD));

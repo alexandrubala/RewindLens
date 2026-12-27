@@ -6,6 +6,7 @@ import type { CleanupReceipt, ExecResult } from "../provider.ts";
 import { execInGuest } from "./guest-exec.ts";
 import { Places, USUAL_SIZE, type Size } from "./capacity.ts";
 import { assertVouchedFor, diskSeen, machineSeen, pointSeen, type StorageSeen } from "./storage.ts";
+import type { Approval } from "./approval.ts";
 import { askedOf, assertAsAsked, type Asked } from "./as-asked.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, toldBy, TookTooLong, type AttemptRecord, type CallRecord } from "./calls.ts";
 import { assertCutOff, Fence, NET } from "./cut-off.ts";
@@ -91,6 +92,8 @@ export interface VirtaxRunOptions {
   readonly size?: Size;
   /** The most machines this run has at once. One more waits for another to go, up to `waitMs`. */
   readonly maxMachines?: number;
+  /** Says of everything whether it may get into a machine. No run on a real cluster without one. */
+  readonly approval?: Approval;
   /** Values that never go into a machine, whatever they look like. */
   readonly secrets?: readonly string[];
   /** When whatever is left of the run is overdue. It is a label for people and for `recover`: the cluster removes nothing by itself. */
@@ -127,6 +130,7 @@ export class VirtaxRun {
   /** What each machine of this run was asked for with, and what each point of this run was captured from, by their ids. */
   readonly #asked = new Map<string, Asked>();
   readonly #inside: boolean;
+  readonly #approval: Approval | undefined;
 
   constructor(options: VirtaxRunOptions) {
     this.#client = options.client;
@@ -134,6 +138,10 @@ export class VirtaxRun {
     if (options.cluster !== "vendor-fake" && typeof options.journal?.path !== "string") {
       throw new Error("no run on a cluster without a journal in a file: if it were killed, nobody could say what it had made. Nothing was made");
     }
+    if (options.cluster !== "vendor-fake" && options.approval === undefined) {
+      throw new Error("no run on a cluster without somebody who says what may get into its machines: a snapshot keeps all of it. Nothing was made");
+    }
+    this.#approval = options.approval;
     this.#journal = options.journal ?? new Journal();
     const { owner } = this.#journal;
     this.labels = { [RUN_LABEL]: options.runId, ...(owner === null ? {} : { [OWNER_LABEL]: owner }), ...(options.expires === undefined ? {} : { [EXPIRES_LABEL]: options.expires }) };
@@ -161,6 +169,8 @@ export class VirtaxRun {
     if (program === undefined) throw new Error(`machine ${name} was given no command`);
     this.assertHarmless(`the command of machine ${name}`, command);
     this.assertHarmless(`the image reference of machine ${name}`, image);
+    this.#approval?.image(image);
+    this.#approval?.machine(command);
     const shared = beside === undefined ? undefined : this.#networks.get(beside);
     if (beside !== undefined && shared === undefined) throw new Error(`there is no machine ${beside} to put ${name} beside`);
     await this.#places.take(name, this.#signal);
@@ -180,11 +190,13 @@ export class VirtaxRun {
   assertHarmlessFile(path: string, bytes: Uint8Array): void {
     if (isKeptForSecrets(path)) throw new Error(`the file ${path} is one that programs keep secrets in. It was not sent, since everything in a machine is in every snapshot and every fork of it`);
     this.assertHarmless(`the file ${path}`, new TextDecoder().decode(bytes));
+    this.#approval?.file(path, bytes);
   }
 
   /** Makes a disk from an image, for machines to boot copies of. It is given to none itself. */
   async imageDisk(name: string, image: string): Promise<{ readonly disk: Disk; readonly from: OciImage }> {
     this.assertHarmless(`the image reference of disk ${name}`, image);
+    this.#approval?.image(image);
     const disk = await this.#disk(name, `${name}.image-disk`, `${name}.disk.fromImage`, (described) => this.#client.disk.fromImage(image, described));
     return { disk, from: await this.#imageOn(disk, image) };
   }
@@ -239,6 +251,10 @@ export class VirtaxRun {
     if (!carries(point, this.labels)) throw new Error(`point ${point.id} does not carry the labels of this run, so no machine is started from it`);
     const asked = this.#asked.get(point.id);
     if (asked === undefined) throw new Error(`point ${point.id} was not captured here, so nobody can say what its machine was started with, and no machine is started from it`);
+    // What was seen when it was captured can be long ago. Whoever has the cluster's key can give a point other labels since, or remove it.
+    const now = await this.#calls.read(`${name}.point.get`, () => client.point.get(point));
+    assertVouchedFor(`point ${point.name} (${point.id})`, now);
+    if (!carries(now, this.labels) || whatIs(now) !== whatIs(point)) throw new Error(`point ${point.id} is not any more what this run captured, so no machine is started from it`);
     await this.#places.take(name, this.#signal);
     // Copied here and not by `image.point`, so that the copy carries the run's label and cleanup can find it.
     const onDisk = async () => {
@@ -254,6 +270,7 @@ export class VirtaxRun {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
     this.assertHarmless(`a command for machine ${machine.id}`, command);
     this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
+    this.#approval?.command(command, options.input ?? "");
     await this.#fence.look(machine);
     const ran = await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
     await this.assertStillCutOff(machine);
@@ -380,6 +397,7 @@ export class VirtaxRun {
     const { env, command, args } = from.defaults;
     const why = secretInData(env, this.#secrets) ?? secretInWords([...command, ...args], this.#secrets);
     if (why !== null) throw new Error(`what the image sets for its machines ${why}. No machine was started from it. The cluster has fetched the image, and may keep it`);
+    this.#approval?.defaults(image, from.defaults);
     return from;
   }
 
@@ -469,6 +487,10 @@ async function both<First, Second>(first: First | Promise<First>, second: Second
   if (other.status === "rejected") throw other.reason;
   return [one.value, other.value];
 }
+
+/** All that a machine from a point goes by. How far the cluster has got with pinning it is none of that. */
+const whatIs = ({ id, kind, of, name, ready, shape, disks }: Point): string =>
+  JSON.stringify([id, kind, of, name, ready, shape.cpus, String(shape.memory), Object.entries(disks).sort(([one], [other]) => (one < other ? -1 : 1))]);
 
 interface Described {
   readonly name: string;

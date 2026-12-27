@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
+import { approval } from "../../src/live/approved.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
 import { outcomeOf, runSmoke } from "../../src/live/smoke.ts";
 import { fileJournal, Journal, OWNER_LABEL } from "../../src/providers/virtax/journal.ts";
 import { assertRecoverable, carryOut, digestOfPlan, formatUnfinished, planFor, PlanChanged, readJournal, stillGoing, thisProcess, unfinishedIn, type Confirmed } from "../../src/providers/virtax/recovery.ts";
 import { PristineDisk } from "../../src/providers/virtax/pristine-disk.ts";
 import { VirtaxLab } from "../../src/providers/virtax/virtax-lab.ts";
-import { VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
+import { SHOP_COMMAND, VirtaxProvider } from "../../src/providers/virtax/virtax-provider.ts";
 import { VirtaxRun, type VirtaxRunOptions } from "../../src/providers/virtax/virtax-run.ts";
 import { commandLine, KEY } from "../support/command-line.ts";
 import { faultyCluster, type FaultyCluster } from "../support/faulty-cluster.ts";
@@ -471,8 +472,12 @@ describe("a real cluster", () => {
     // The SDK asks for the nodes by itself when it connects.
     assert.deepEqual(cluster.calls.arrived.filter((name) => name !== "Cluster.Nodes"), []);
     const journal = kept(join(await temporary(t), "run-1.jsonl"));
-    const run = runOn(cluster, { cluster: "real", journal });
-    await run.boot("source", DEFAULT_IMAGE, COMMAND);
+    // Nor without somebody who says what may be in a machine, and with one for nothing that was not read here.
+    assert.throws(() => runOn(cluster, { cluster: "real", journal }), /without somebody who says what may get into its machines/);
+    const run = runOn(cluster, { cluster: "real", journal, approval });
+    await assert.rejects(run.boot("source", DEFAULT_IMAGE, COMMAND), /not, to the letter, something that was read here/);
+    assert.deepEqual(cluster.calls.arrived.filter((name) => name !== "Cluster.Nodes"), []);
+    await run.boot("source", DEFAULT_IMAGE, SHOP_COMMAND);
     assert.deepEqual([(await run.cleanup()).left, journal.end()], [[], []]);
   });
 });

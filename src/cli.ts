@@ -41,6 +41,7 @@ import { digestOfBody, formatReport, seal, type Report, type RunInfo } from "./e
 import { runExperiment } from "./experiment/run.ts";
 import { incidentIds, incidentOf } from "./incidents/index.ts";
 import { readTrace, tracePath, withTrace, type Incident } from "./incidents/incident.ts";
+import { approval } from "./live/approved.ts";
 import { formatInventory, preflight, type Contents, type Inventory, type Part } from "./live/capture-policy.ts";
 import { contentsOf } from "./live/contents.ts";
 import { apiSha256Of, DEFAULT_IMAGE, settingsFrom, warningOf, type Settings } from "./live/settings.ts";
@@ -425,15 +426,15 @@ interface Asked {
   readonly image: string;
   readonly waitMs: number;
   readonly contents: Contents;
-  readonly ownAllowed: boolean;
-  readonly ownImage: boolean;
+  readonly ownData: boolean | undefined;
+  readonly ownImage: boolean | undefined;
   readonly size: Size;
   /** The most machines that this run has at once. */
   readonly machines: number;
 }
 
 async function openVirtax<Made>(
-  { proof: proofPath, trust, image, waitMs, contents, ownAllowed, ownImage, size, machines }: Asked,
+  { proof: proofPath, trust, image, waitMs, contents, ownData, ownImage, size, machines }: Asked,
   make: (live: Awaited<ReturnType<typeof loadLive>>, options: VirtaxLabOptions, rest: { emit: Emit }) => Made,
 ): Promise<Open<Made>> {
   if (proofPath === undefined) {
@@ -443,7 +444,7 @@ async function openVirtax<Made>(
     );
   }
   const settings = clusterSettings();
-  const inventory = preflight(contents, image, { ownAllowed, ownImage, key: settings.apiKey });
+  const inventory = preflight(contents, image, { ownData, ownImage, key: settings.apiKey });
   const live = await loadLive();
   const given = readReport(proofPath);
   const wanted = { apiSha256: settings.apiSha256, image, now: new Date() };
@@ -471,6 +472,7 @@ async function openVirtax<Made>(
       const tally = new StorageTally();
       const provider = make(live, {
         secrets: [settings.apiKey],
+        approval,
         size,
         maxMachines: machines,
         expires: inventory.expires,
@@ -727,7 +729,7 @@ async function opener<Made>(
     if (adapter !== undefined && adapter.needs.length > 0 && values.image === undefined) {
       throw new UsageError(`${incident!.id} needs ${adapter.needs.join(" and ")} in its machines besides Node. Give --image with an image made from guest/postgres that the cluster can fetch. See guides/postgres-guest.md`);
     }
-    const asked = { proof: values.proof, trust: values.trust, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownAllowed: values["own-data"], ownImage: values["own-image"], size: sizeFrom(values), machines };
+    const asked = { proof: values.proof, trust: values.trust, image: values.image ?? DEFAULT_IMAGE, waitMs, contents: await contents(), ownData: values["own-data"], ownImage: values["own-image"], size: sizeFrom(values), machines };
     return await openVirtax(asked, (live, made, rest) => make(live, { ...made, ...(adapter === undefined ? {} : { adapter }) }, rest));
   }
   if (values.provider === "container") throw new UsageError("container goes with diagnose and reproduce. It rebuilds every fork, so there is nothing to compare or to time");
@@ -745,7 +747,7 @@ async function smoke(args: string[]): Promise<number> {
   const settings = clusterSettings();
   const live = await loadLive();
   const image = values.image ?? DEFAULT_IMAGE;
-  const inventory = preflight(live.SMOKE_CONTENTS, image, { ownAllowed: false, ownImage: values["own-image"], key: settings.apiKey });
+  const inventory = preflight(live.SMOKE_CONTENTS, image, { ownImage: values["own-image"], key: settings.apiKey });
   const runId = newRunId();
   return await interruptible(async (signal) => {
     const connection = await live.openCluster(settings);

@@ -2,6 +2,7 @@
 // SDK and its protocol take, and in a workable order. There is no KVM, no microVM and no snapshot here: NOT LIVE.
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { approval } from "../../src/live/approved.ts";
 import { connect, type Client } from "virtax";
 import { control, type Control, type FakeEntry, type FakeExec } from "virtax/testing";
 import type { FileSet } from "../../src/core/manifest.ts";
@@ -122,7 +123,7 @@ test("cleanup removes everything of its run and nothing of anyone else's", async
 
 test("only a provider told that its cluster is real calls itself live", async (t) => {
   const { client } = await cluster(t);
-  const real = new VirtaxProvider({ client, cluster: "real", journal: await journalOf(t, "r"), image: "x", runId: "r" });
+  const real = new VirtaxProvider({ client, cluster: "real", approval, journal: await journalOf(t, "r"), image: "x", runId: "r" });
   assert.equal(real.info.live, true);
   assert.equal(provider(client, "r").info.live, false);
 });

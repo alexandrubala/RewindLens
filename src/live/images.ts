@@ -7,13 +7,14 @@ export const DEFAULT_IMAGE = "public.ecr.aws/docker/library/node@sha256:83d923b3
 export const GUEST_IMAGE = "ghcr.io/alexandrubala/rewindlens-guest-postgres@sha256:f16352aa77253f9f6410219f78924dc1aa107c44253e2fad099a578447e50ea5";
 
 /**
- * The only images that are taken without a word: it is known what they were made from, and nobody's data was in it. Each by
- * its digest, and from the place it was published at. Nothing in the SDK says that a worker compares what a registry sends with
- * the digest it asked for, so the same digest from somewhere else counts as an image of your own.
+ * The only images there are for a cluster: it is known what they were made from, and nobody's data was in it. Each by its digest,
+ * and from the place it was published at. Nothing in the SDK says that a worker compares what a registry sends with the digest it
+ * asked for, so the same digest from somewhere else is another image here. For these too that comparison is the cluster's to make,
+ * and nobody has shown that it does.
  */
 const FOR_TESTS: readonly string[] = [DEFAULT_IMAGE, DEFAULT_IMAGE.replace("public.ecr.aws/docker/library/", "docker.io/library/"), GUEST_IMAGE];
 
-/** Whose image it is. `own`: somebody gave their word for it, and nobody has looked at its files. */
+/** Whose image it was. `own`, in reports of earlier versions: somebody gave their word for it, and nobody had looked at its files. */
 export type ImageKind = "test" | "own";
 
 /** `[<host>[:<port>]/]<name>[/<name>…][:<tag>][@sha256:<digest>]`, and neither a scheme nor a login nor a query. */
@@ -25,16 +26,15 @@ const REFERENCE =
  * has looked at them. So any image but those above takes a word of its own: that a trace is made up says nothing of an image.
  * What is refused is not repeated, since it could be anything.
  */
-export function imageKindOf(image: string, ownAllowed: boolean): ImageKind {
+export function imageKindOf(image: string): "test" {
   if (image.length > 512 || !REFERENCE.test(image)) {
     throw new UsageError("what was given for --image is no image reference: it takes <registry>/<name>@sha256:<digest>, without a scheme, a login or a query. Nothing was sent");
   }
   if (FOR_TESTS.includes(image.replace(/:\w[\w.-]*(?=@)/, ""))) return "test";
-  if (ownAllowed) return "own";
   throw new UsageError(
     `${image} is none of the images that are known here, so nobody can say what its files and its environment hold. All of that would be in every snapshot. Nothing was sent.\n` +
-      "If you know what is in it and may put it on that cluster, say so with --own-image. It is not scanned: only what it sets for its environment and its command is\n" +
-      "looked at, once the cluster has fetched it and before a machine starts from it. That is apart from --own-data, which is about a trace or candidates.\n" +
+      "No word is taken for one, and --own-image does not change that. On this computer it runs with --provider container.\n" +
+      "What is in an image that you have as an archive: node src/cli.ts scan-image <archive>. That looks, and lets nothing in.\n" +
       `Known are, by these digests:\n${FOR_TESTS.map((known) => `  ${known}`).join("\n")}`,
   );
 }

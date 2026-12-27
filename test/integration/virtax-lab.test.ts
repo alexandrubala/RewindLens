@@ -1,6 +1,7 @@
 // Whole diagnoses over the Virtax SDK, on SIMULATED machines behind the vendor's fake control plane. Nothing is live.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { approval } from "../../src/live/approved.ts";
 import { diagnose, type DiagnosisOptions } from "../../src/causal/diagnosis.ts";
 import type { Resource } from "../../src/providers/virtax/virtax-run.ts";
 import { readTrace, tracePath } from "../../src/incidents/incident.ts";
@@ -125,7 +126,7 @@ test("a configured client is no proof of memory for a diagnosis either", async (
   const { client } = await simulatedApplications(t);
   const journal = await journalOf(t, "r");
   const info = (cluster: "real" | "vendor-fake", memoryProven?: boolean) => {
-    const { live, capturesMemory } = new VirtaxLab({ client, image: IMAGE, runId: "r", cluster, journal, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
+    const { live, capturesMemory } = new VirtaxLab({ client, image: IMAGE, runId: "r", cluster, approval, journal, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
     return { live, capturesMemory };
   };
   assert.deepEqual(info("real"), { live: true, capturesMemory: false });

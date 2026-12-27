@@ -8,7 +8,7 @@ import { assertMayBeCaptured, MOST_SCANNED, type Contents, type Part } from "../
 import { DEFAULT_IMAGE, GUEST_IMAGE } from "../../src/live/images.ts";
 import { approvedFixture, assertMayBeShared } from "../../src/service/shared-policy.ts";
 
-const allow = { ownAllowed: false, key: undefined };
+const allow = { key: undefined };
 const madeUp = (...parts: Part[]): Contents => ({ own: null, parts });
 const refusedWith = (why: RegExp, canary = "canary") => (error: Error) => error instanceof UsageError && why.test(error.message) && !error.message.includes(canary);
 
@@ -37,21 +37,19 @@ test("what is kept free for examples, and what only looks like it, is nobody's",
   assert.ok(performance.now() - started < 5000, "a long text costs more than its length");
 });
 
-test("data that is declared to be made up and does not look like it takes the word for real data", () => {
+test("data that is declared to be made up and does not look like it is refused, whatever else is said", () => {
   for (const [kind, text] of PERSONAL) {
     const contents = madeUp({ what: "the trace", text: JSON.stringify({ note: text }) });
     assert.throws(() => assertMayBeCaptured(contents, allow), (error: Error) => refusedWith(kind, text)(error) && /declared to be made up/.test(error.message) && /--own-data/.test(error.message));
-    // With that word it goes, and is called what it is.
-    assert.equal(assertMayBeCaptured(contents, { ...allow, ownAllowed: true }).data, "own");
   }
   assert.equal(assertMayBeCaptured(madeUp({ what: "the trace", text: "ana@example.com" }), allow).data, "declared-synthetic");
 });
 
 test("a look that fails, or that would be too long, lets nothing through and quotes nothing", () => {
   const broken = { what: "the trace", text: "fine", data: { get note(): unknown { throw new Error("canary in an error"); } } };
-  assert.throws(() => assertMayBeCaptured(madeUp(broken), { ...allow, ownAllowed: true }), refusedWith(/^the trace could not be looked through\. Nothing was sent/));
+  assert.throws(() => assertMayBeCaptured(madeUp(broken), allow), refusedWith(/^the trace could not be looked through\. Nothing was sent/));
   const half = "x".repeat(MOST_SCANNED / 2 + 1);
-  assert.throws(() => assertMayBeCaptured(madeUp({ what: "one", text: half }, { what: "other", text: half }), { ...allow, ownAllowed: true }), refusedWith(/at most \d+ are looked through\. Nothing was sent/));
+  assert.throws(() => assertMayBeCaptured(madeUp({ what: "one", text: half }, { what: "other", text: half }), allow), refusedWith(/at most \d+ are looked through\. Nothing was sent/));
 });
 
 test("a snapshot is said to hold the arguments that the cluster keeps too, and what nobody has shown of its storage", () => {

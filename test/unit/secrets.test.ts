@@ -60,24 +60,23 @@ test("nothing that came with this repository is taken for a secret", async () =>
   for (const { files } of await loadCandidates(`${ROOT}/candidates`)) for (const bytes of files.values()) assert.deepEqual(secretsIn(new TextDecoder().decode(bytes)), []);
 });
 
-test("data that nobody declared to be made up takes a word, and a secret is refused in spite of it", () => {
-  const allow = { ownAllowed: true, key: "canary-key" };
+test("data that nobody declared to be made up is refused and no word helps, and a secret is named before that", () => {
+  const allow = { key: "canary-key" };
   const made: Contents = { own: null, parts: [{ what: "the trace", text: "{}", data: {} }] };
   const own: Contents = { ...made, own: "the trace of checkout" };
-  assert.equal(assertMayBeCaptured(made, { ...allow, ownAllowed: false }).data, "declared-synthetic");
-  assert.throws(() => assertMayBeCaptured(own, { ...allow, ownAllowed: false }), (error) => error instanceof UsageError && /--own-data/.test(error.message));
-  assert.equal(assertMayBeCaptured(own, allow).data, "own");
+  assert.equal(assertMayBeCaptured(made, allow).data, "declared-synthetic");
+  assert.throws(() => assertMayBeCaptured(own, allow), (error) => error instanceof UsageError && /nobody has declared[^]*--own-data does not change that/.test(error.message));
   for (const part of [{ what: "the trace", text: "x canary-key x" }, { what: "the trace", text: "{}", data: { password: "canary-key" } }]) {
     assert.throws(() => assertMayBeCaptured({ ...own, parts: [part] }, allow), (error) => error instanceof UsageError && /^the trace (?:holds|has)/.test(error.message) && !error.message.includes("canary-key"));
   }
 });
 
 test("the inventory says what a snapshot holds and until when, and none of the data", () => {
-  const inventory = assertMayBeCaptured({ own: "the trace of checkout", parts: [{ what: "the trace", text: "Ana Pop, 4 lamps" }] }, { ownAllowed: true, key: undefined, now: new Date("2026-12-27T10:00:00Z") });
+  const inventory = assertMayBeCaptured({ own: null, parts: [{ what: "the trace", text: "Ana Pop, 4 lamps" }] }, { key: undefined, now: new Date("2026-12-27T10:00:00Z") });
   assert.deepEqual([inventory.expires, inventory.given[0]!.bytes], ["2026-12-28T10:00:00.000Z", 16]);
   assert.match(inventory.holds.join(), /all memory of the machine/);
   const text = formatInventory(inventory);
-  assert.match(text, /^CAPTURED .*DATA OF YOUR OWN: the trace/);
+  assert.match(text, /^CAPTURED .*made-up data of this repository, each part by the digest it was read with: the trace/);
   assert.ok(!(text + JSON.stringify(inventory)).includes("Ana"));
 });
 
@@ -205,7 +204,7 @@ test("the words of a command are looked at one by one, and as pairs", () => {
 test("a file is known by its name for one that keeps secrets, and an example of one is not", () => {
   for (const path of [".env", "app/.env.production", ".env.local", "prod.env", ".envrc", "home/.aws/credentials", ".aws/config", ".ssh/known", "id_ed25519", "keys/server.key", "store.p12", ".npmrc", ".pgpass", ".netrc", ".git-credentials", ".docker/config.json", ".kube/config", "credentials.json", "secrets.yaml", "service-account-1.json", ".virtax-state/api-key", "A/.ENV"]) assert.ok(isKeptForSecrets(path), path);
   for (const path of [".env.example", "app/.env.sample", "server.mjs", "environment.ts", "keys.mjs", "id_rsa.pub", "ca.pem", "config.json", "secrets.ts", "credentials.mjs", "docker/config.json", "app/monkey"]) assert.ok(!isKeptForSecrets(path), path);
-  const allow = { ownAllowed: true, key: undefined };
+  const allow = { key: undefined };
   assert.throws(() => assertMayBeCaptured({ own: null, parts: [{ what: "the shop: .env", path: ".env", text: "PORT=1" }] }, allow), /the shop: \.env is a file that programs keep secrets in\. Nothing was sent/);
 });
 
@@ -214,7 +213,7 @@ test("a refusal repeats no value, also where a name is somebody else's data", ()
   assert.deepEqual(namesOfSecrets({ [odd]: { password: "x" } }), ["….password"]);
   for (const part of [
     { what: "the settings", text: `DB_PASSWORD=${WORD}` }, { what: "the settings", text: `{"apiKey":"${WORD}"}` }, { what: "the settings", text: "x", data: { apiKey: WORD } }, { what: "the settings", text: "x", words: ["--password", WORD] },
-  ]) assert.throws(() => assertMayBeCaptured({ own: null, parts: [part] }, { ownAllowed: true, key: undefined }), (error) => error instanceof UsageError && /^the settings has a value under the name /.test(error.message) && !error.message.includes(WORD));
+  ]) assert.throws(() => assertMayBeCaptured({ own: null, parts: [part] }, { key: undefined }), (error) => error instanceof UsageError && /^the settings has a value under the name /.test(error.message) && !error.message.includes(WORD));
 });
 
 test("a long text costs no more than its length", () => {
@@ -226,28 +225,31 @@ test("a long text costs no more than its length", () => {
   }
 });
 
-test("an image is taken by its digest and place, or for a word of its own, and data's word does not count for it", () => {
+test("an image is taken by its digest and place, and for nobody's word", () => {
   const digest = `sha256:${"a".repeat(64)}`;
-  for (const known of [DEFAULT_IMAGE, GUEST_IMAGE, DEFAULT_IMAGE.replace("node@", "node:22-alpine@"), DEFAULT_IMAGE.replace("public.ecr.aws/docker", "docker.io")]) assert.equal(imageKindOf(known, false), "test", known);
+  for (const known of [DEFAULT_IMAGE, GUEST_IMAGE, DEFAULT_IMAGE.replace("node@", "node:22-alpine@"), DEFAULT_IMAGE.replace("public.ecr.aws/docker", "docker.io")]) assert.equal(imageKindOf(known), "test", known);
   for (const other of [
     "public.ecr.aws/docker/library/node:22-alpine", "node:22", `registry.example/node@${digest}`, `${DEFAULT_IMAGE.split("@")[0]}@${digest}`,
     // The right digest at another place: nobody says that the cluster compares it.
     `registry.example/node@${DEFAULT_IMAGE.split("@")[1]}`, `registry.example:5000/a/b:tag@${GUEST_IMAGE.split("@")[1]}`,
   ]) {
-    assert.throws(() => imageKindOf(other, false), (error) => error instanceof UsageError && /none of the images that are known here[^]*--own-image[^]*not scanned/.test(error.message), other);
-    assert.equal(imageKindOf(other, true), "own", other);
+    assert.throws(() => imageKindOf(other), (error) => error instanceof UsageError && /none of the images that are known here[^]*--own-image does not change that/.test(error.message), other);
   }
   for (const no of ["", " ", "https://registry.example/a", `user:${WORD}@registry.example/a`, `registry.example/a?key=${WORD}`, "a b", "../a", "a@sha256:abc", "a\nb", "-v", "a".repeat(600)]) {
-    assert.throws(() => imageKindOf(no, true), (error) => error instanceof UsageError && /is no image reference/.test(error.message) && !error.message.includes(WORD), no);
+    assert.throws(() => imageKindOf(no), (error) => error instanceof UsageError && /is no image reference/.test(error.message) && !error.message.includes(WORD), no);
   }
   const contents: Contents = { own: null, parts: [] };
-  const allow = { ownAllowed: true, ownImage: false, key: "registry-key" };
-  assert.throws(() => preflight(contents, "registry.example/a", allow), /--own-image/);
-  assert.throws(() => preflight({ ...contents, own: "the trace of x" }, "registry.example/a", { ...allow, ownAllowed: false, ownImage: true }), /--own-data/);
+  const allow = { key: "registry-key" };
+  for (const word of [{}, { ownImage: true }, { ownData: true }, { ownImage: true, ownData: true }]) {
+    assert.throws(() => preflight(contents, "registry.example/a", { ...allow, ...word }), /none of the images that are known here/);
+    assert.throws(() => preflight({ ...contents, own: "the trace of x" }, DEFAULT_IMAGE, { ...allow, ...word }), /nobody has declared that the data of the trace of x/);
+  }
+  // Nor beside what is known: whoever says it means something else than what would be sent.
+  assert.throws(() => preflight(contents, DEFAULT_IMAGE, { ...allow, ownImage: true }), /--own-image is not taken for a cluster any more/);
+  assert.throws(() => preflight(contents, DEFAULT_IMAGE, { ...allow, ownData: true }), /--own-data is not taken for a cluster any more/);
   for (const image of ["registry.example/registry-key", `registry.example/${Buffer.from("registry-key").toString("hex")}`]) {
     assert.throws(() => preflight(contents, image, { ...allow, ownImage: true }), (error) => error instanceof UsageError && /the image reference holds what looks like the key of the cluster/.test(error.message) && !error.message.includes(image));
   }
-  const own = preflight(contents, "registry.example/a", { ...allow, ownImage: true });
-  assert.deepEqual([own.image, own.data], ["own", "declared-synthetic"]);
-  assert.match(formatInventory(own), /declared to be made up, which nobody has checked: .*AN IMAGE OF YOUR OWN/);
+  const known = preflight(contents, DEFAULT_IMAGE, allow);
+  assert.deepEqual([known.image, known.data], ["test", "declared-synthetic"]);
 });

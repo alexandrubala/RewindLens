@@ -2,6 +2,7 @@
 // evidence it makes some up on the spot, in memory: no cluster was involved, and none of it is kept.
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { approval } from "../../src/live/approved.ts";
 import { UsageError } from "../../src/core/usage-error.ts";
 import { acceptProof, PROOF_LASTS_MS, sameBuild } from "../../src/live/proof.ts";
 import { DEFAULT_IMAGE } from "../../src/live/settings.ts";
@@ -75,7 +76,7 @@ test("a configured client is no proof of memory, and a proof does not make a fak
   const { client } = await simulatedCluster(t);
   const journal = await journalOf(t, "r");
   const info = (cluster: "real" | "vendor-fake", memoryProven?: boolean) => {
-    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, journal, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
+    const { live, capturesMemory } = new VirtaxProvider({ client, image: IMAGE, runId: "r", cluster, approval, journal, ...(memoryProven === undefined ? {} : { memoryProven, provenDigest: null }) }).info;
     return { live, capturesMemory };
   };
   assert.deepEqual(info("real"), { live: true, capturesMemory: false });

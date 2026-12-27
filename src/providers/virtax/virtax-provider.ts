@@ -7,6 +7,8 @@ import { manifestIn } from "./guest-files.ts";
 import { AS_ROOT, VirtaxRun, type VirtaxRunOptions } from "./virtax-run.ts";
 
 const WORKSPACE = "/forklab";
+/** Its machine does nothing by itself. All that happens in it is asked for. */
+export const SHOP_COMMAND = ["sleep", "infinity"] as const;
 
 export interface VirtaxProviderOptions extends VirtaxRunOptions {
   /** `vendor-fake` is the in-memory control plane of `virtax/testing`. It is never reported as live. */
@@ -47,7 +49,7 @@ export class VirtaxProvider implements ForkProvider {
 
   async provision(name: string, files: FileSet): Promise<Machine> {
     this.#assertHarmless(files);
-    const machine = this.#known(await this.#run.boot(name, this.#image, ["sleep", "infinity"]), name);
+    const machine = this.#known(await this.#run.boot(name, this.#image, SHOP_COMMAND), name);
     await this.#run.once("fs.mkdir", () => this.#client.machine.fs.mkdir(this.#machine(machine), WORKSPACE, AS_ROOT));
     await this.write(machine, files);
     return machine;

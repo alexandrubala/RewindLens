@@ -205,11 +205,17 @@ describe("several forks of one point at once", () => {
   });
 
   test("none starts from a point that could not be kept, and what was made for them goes", SOON, async (t) => {
-    const { client, fake, run } = await running(t);
+    const { client, fake, faults, calls, run } = await running(t);
     const { point } = await captured(run);
-    Object.assign(fake.state["points"].get(point.id), { failed: "its machine stopped before all of it was in the pool", ready: false });
+    const lose = () => void Object.assign(fake.state["points"].get(point.id), { failed: "its machine stopped before all of it was in the pool", ready: false });
+    // Lost once a disk is being made for one of them, and so after each was looked at.
+    faults.set("Disk.Copy", { how: "slow", only: () => (lose(), false) });
     const ended = await Promise.allSettled(["one", "two", "three"].map((name) => run.fork(point, name)));
     for (const each of ended) assert.match(String((each as PromiseRejectedResult).reason), /never becomes ready/);
+    // And one that is known to be lost has nothing made for it.
+    const copies = calls.arrived.filter((name) => name === "Disk.Copy").length;
+    await assert.rejects(run.fork(point, "four"), /can never be used: its machine stopped before all of it was in the pool/);
+    assert.equal(calls.arrived.filter((name) => name === "Disk.Copy").length, copies);
     assert.deepEqual((await client.machine.list()).map(({ name }) => name), ["forklab-source"]);
     assert.deepEqual((await run.cleanup()).left, []);
     assert.deepEqual(await inventory(client), []);
