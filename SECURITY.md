@@ -32,6 +32,7 @@ then that branch. Older commits, and images made from them, get none. This page 
 | What the invariants say | An application that hides rows or shadows tables and functions | A role that no row policy binds, PostgreSQL's own schema first, its functions named in full |
 | This computer | A machine or a container | No network but loopback, no published port, no mounted directory, limits on memory, processors and processes. On Virtax a virtual machine without egress |
 | The source, and every other fork | A fork on Virtax | A network of its own for each machine. The smoke test tries it, with a control |
+| This computer's memory | What runs in a machine on Virtax | Limits on how much of a command's output, how many names and how large a file is taken, looked at before it is kept |
 | This computer's files | An adapter, a trace, a candidate or a report that somebody else wrote | Nothing outside its directory, no links, a size asked before reading, a limit on depth |
 | Other containers | A run's cleanup | The run's own label, and removal by id |
 | Private words in a report | Publishing them by accident | Named fields only, and [only words that were read](#before-a-report-gets-out) |

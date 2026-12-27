@@ -5,7 +5,7 @@ import type { BlockState, NetState, OciMachine } from "virtax";
 import { canonicalJson, digestOf, sha256 } from "../core/canonical.ts";
 import { asLines } from "../core/visible.ts";
 import { onTape, type Emit } from "../experiment/events.ts";
-import type { CleanupReceipt } from "../providers/provider.ts";
+import { problemOf, type CleanupReceipt } from "../providers/provider.ts";
 import { NOT_PINNED, pinnedIn } from "../providers/virtax/proven-image.ts";
 import type { Journal } from "../providers/virtax/journal.ts";
 import { AS_ROOT, messageOf, NET, RUN_LABEL, VirtaxRun, type Resource, type Timing } from "../providers/virtax/virtax-run.ts";
@@ -25,7 +25,7 @@ const OUTSIDE = { ipv4: { host: "1.1.1.1", port: 443 }, ipv6: { host: "2606:4700
 
 /** Everything that decides what a passed smoke test means. A proof made by other code is no proof for this one. */
 export const CODE_SHA256 = digestOf(
-  [...["virtax-run", "calls", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
+  [...["virtax-run", "calls", "guest-exec", "transport", "journal", "sweep", "proven-image"].map((name) => `src/providers/virtax/${name}.ts`), "src/core/secrets.ts", "src/live/smoke.ts", "fixtures/smoke/counter.mjs", "fixtures/smoke/probe.mjs"].map((path) =>
     sha256(readFileSync(join(ROOT, path))),
   ),
 );
@@ -224,8 +224,9 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeBody> {
     const started = performance.now();
     const ran = await run.exec(machine, ["node", "--input-type=module", "-e", PROBE], { input, timeoutMs });
     timed({ operation: `${name}.probe.${moment}`, ms: Math.round((performance.now() - started) * 10) / 10 });
-    if (ran.timedOut) throw new Error(`the probe in ${name} gave no answer within ${timeoutMs} ms`);
-    if (ran.code !== 0) throw new Error(`the probe in ${name} ended with code ${ran.code}: ${ran.stderr.trim().slice(-500) || "no message"}`);
+    const problem = problemOf(ran, timeoutMs);
+    if (ran.timedOut) throw new Error(`the probe in ${name} ${problem}`);
+    if (problem !== null) throw new Error(`the probe in ${name} ${problem}: ${ran.stderr.trim().slice(-500) || "no message"}`);
     const found = readProbe(ran.stdout, nonce);
     probes.push({ machine: machine.id, moment, found });
     return found;

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Client, Disk, Machine, Network, OciImage, OciMachine, OciPoint } from "virtax";
 import { assertNoSecret } from "../../core/secrets.ts";
 import type { CleanupReceipt, ExecResult } from "../provider.ts";
+import { execInGuest } from "./guest-exec.ts";
 import { CALL_MS, Calls, outcomeOf, TEARDOWN_MS, TookTooLong, type CallRecord } from "./calls.ts";
 import { Journal, OWNER_LABEL, type Entry } from "./journal.ts";
 import { assertProven } from "./proven-image.ts";
@@ -175,23 +176,7 @@ export class VirtaxRun {
     if (machine.kind !== "oci") throw new Error(`machine ${machine.id} is not an oci machine`);
     this.assertHarmless(`a command for machine ${machine.id}`, command.join("\n"));
     this.assertHarmless(`the input of a command for machine ${machine.id}`, options.input ?? "");
-    const started = performance.now();
-    const ran = await this.#client.machine.exec(machine, command, {
-      ...AS_ROOT,
-      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-      input: options.input ?? "",
-      timeout: Math.ceil(options.timeoutMs / 1000),
-      // The machine ends the command itself. This only frees the caller should the connection hang.
-      signal: AbortSignal.timeout(options.timeoutMs + 10_000),
-    });
-    const decoder = new TextDecoder();
-    return {
-      code: ran.code,
-      stdout: decoder.decode(ran.output),
-      stderr: decoder.decode(ran.errors),
-      // The SDK answers 128 for a command that any signal ended, so at or after the limit it is taken for a timeout.
-      timedOut: ran.code === 128 && performance.now() - started >= options.timeoutMs,
-    };
+    return await execInGuest(this.#client, machine, command, { ...AS_ROOT, ...options, signal: this.#signal });
   }
 
   /** Removes everything that carries the run's label, and nothing else. Safe to call twice. */

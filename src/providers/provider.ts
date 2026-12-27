@@ -35,7 +35,20 @@ export interface ExecResult {
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
+  /** Its time was up, and then a signal ended it. Never guessed from a code. */
   readonly timedOut: boolean;
+  /** Which signal ended it, where that is known. */
+  readonly signal?: string | null;
+  /** It wrote more than this many bytes, and nobody listens to it any more. What it wrote up to then is here, and is no answer. */
+  readonly tooMuchOutput?: number;
+}
+
+/** Why nothing can be concluded from what a command wrote, or null when it ended by itself with 0. */
+export function problemOf({ code, timedOut, signal, tooMuchOutput }: ExecResult, timeoutMs: number): string | null {
+  if (timedOut) return `gave no answer within ${timeoutMs} ms`;
+  if (tooMuchOutput !== undefined) return `wrote more than ${tooMuchOutput} bytes`;
+  if (code === null) return `ended with a signal${signal === undefined || signal === null ? "" : ` (${signal})`}`;
+  return code === 0 ? null : `ended with code ${code}`;
 }
 
 export interface CleanupReceipt {

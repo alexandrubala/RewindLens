@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digestOf } from "../core/canonical.ts";
 import type { Observation } from "../incidents/incident.ts";
-import type { CleanupReceipt, ExecResult, ProviderInfo } from "../providers/provider.ts";
+import { problemOf, type CleanupReceipt, type ExecResult, type ProviderInfo } from "../providers/provider.ts";
 import type { Adapter } from "./adapter.ts";
 import type { TraceEvent } from "./trace.ts";
 
@@ -90,8 +90,9 @@ export const fingerprintOf = ({ state, waiting }: Observation): string => digest
 export async function replay(lab: Lab, branch: Branch, job: Omit<Job, "nonce">, timeoutMs: number): Promise<Replayed> {
   const nonce = randomUUID();
   const ran = await lab.send(branch, { nonce, ...job }, timeoutMs);
-  if (ran.timedOut) throw new Error(`${branch.name} gave no answer within ${timeoutMs} ms`);
-  if (ran.code !== 0) throw new Error(`the replay in ${branch.name} ended with ${ran.code === null ? "a signal" : `code ${ran.code}`}: ${reasonIn(ran.stderr)}`);
+  const problem = problemOf(ran, timeoutMs);
+  if (ran.timedOut) throw new Error(`${branch.name} ${problem}`);
+  if (problem !== null) throw new Error(`the replay in ${branch.name} ${problem}: ${reasonIn(ran.stderr)}`);
   const prefix = `REWIND-REPLAY ${nonce} `;
   const lines = ran.stdout.split("\n").filter((line) => line.startsWith(prefix));
   if (lines.length !== 1) throw new Error(`expected one answer from ${branch.name}, found ${lines.length}`);

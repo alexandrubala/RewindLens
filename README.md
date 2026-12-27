@@ -806,6 +806,12 @@ candidates/                        repairs
 - **Virtax cleanup goes by label**, so it also finds a machine whose creation ended in `outcome-unknown`. It checks the
   label again before each removal, and stops machines that never started, which the cluster would go on trying to start.
 - **A machine that does not start is a failure with a reason:** the one the cluster gives.
+- **A command in a machine has a limit on its time and on its output.** The machine ends it when its time is up, in whole seconds.
+  Then it counts as timed out if a signal ended it after its time by the clock here. Exit code 128 is a code like any other, and a
+  signal before that time is no timeout. A command that writes more than 4 MiB is left, and its answer counts for nothing. Where
+  nobody can say how a command ended, there is no result.
+- **The files of a machine are read within limits too:** 32 directories deep, 10,000 names, 16 MiB for one file and 64 MiB for
+  all, in two minutes. Beyond one of them there is no manifest, and not half of one.
 
 ## What is confirmed and what is not
 
@@ -818,7 +824,7 @@ candidates/                        repairs
 | **Confirmed in a browser** | The viewer and the judge demo in a Chrome of the tests' own, without a network: a report, a changed one, a file that cannot be read, the keyboard alone, contrast in light and dark, reduced motion, and phone width. Not tried: Firefox, Safari, a screen reader |
 | **Confirmed as local processes** | The counter service and the probe, on macOS. No machine and no fork |
 | **Confirmed on real Virtax** | The smoke test (RAM and disk inheritance, source/fork isolation, egress blocking), the diagnoses of checkout, inventory and orders with their repairs, both benchmarks, and zero remaining resources, each with the version named [above](#recorded-on-real-virtax--26-and-27-december-2026) |
-| **Not yet verified live** | **Everything that was changed after `952b4a9`**, the newest version that ran on a cluster. Of that version, `checkout`, `inventory` and both benchmarks: their runs are by earlier ones. What only shows when something goes wrong was not provoked there: the time limit on a whole diagnosis, the refusal of another image than the proven one, and a stop halfway. The earlier experiment's distinct provider path and exactly how `exec` reports its own timeout (`TODO(live)` in `virtax-provider.ts`) |
+| **Not yet verified live** | **Everything that was changed after `952b4a9`**, the newest version that ran on a cluster. Of that version, `checkout`, `inventory` and both benchmarks: their runs are by earlier ones. What only shows when something goes wrong was not provoked there: the time limit on a whole diagnosis, the refusal of another image than the proven one, and a stop halfway. The earlier experiment's distinct provider path, and that a machine reports a signal for a command whose time limit it ended |
 
 ## Limitations
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { changedPaths, fileEntry, manifestOf, withFiles, type Manifest } from "../core/manifest.ts";
 import { isUnder } from "../core/paths.ts";
 import { mapLimit } from "../core/pool.ts";
-import type { CleanupReceipt, ForkProvider, Machine, Point } from "../providers/provider.ts";
+import { problemOf, type CleanupReceipt, type ForkProvider, type Machine, type Point } from "../providers/provider.ts";
 import type { Candidate } from "./candidate.ts";
 import { onTape, type Emit } from "./events.ts";
 import { digestOfBody, type CandidateReport, type ReportBody } from "./report.ts";
@@ -191,7 +191,9 @@ async function runStep(
   // Ctrl-C in a terminal reaches the commands too. That is the user's doing, and no fault of the candidate's.
   if (ran.code === null && signal?.aborted) throw new Error("the run was stopped while a command was running");
   if (ran.timedOut) return { checks: [], error: `no answer within ${execTimeoutMs} ms`, ...rest };
-  if (ran.code !== 0) return { checks: [], error: `the command ended with ${ran.code === null ? "a signal" : `exit code ${ran.code}`}`, ...rest };
+  if (ran.code !== null && ran.code !== 0) return { checks: [], error: `the command ended with exit code ${ran.code}`, ...rest };
+  const problem = problemOf(ran, execTimeoutMs);
+  if (problem !== null) return { checks: [], error: `the command ${problem}`, ...rest };
   try {
     return { checks: step.judge(ran.stdout, { nonce, baseline }), ...rest };
   } catch (error) {
